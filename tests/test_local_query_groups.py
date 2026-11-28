@@ -1,0 +1,82 @@
+"""Offline regressions for local grouped query prefetch limits."""
+
+from contextlib import closing
+
+from qdrant_client import QdrantClient, models
+
+
+def _create_client(points: list[models.PointStruct]) -> QdrantClient:
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        "points",
+        vectors_config={
+            name: models.VectorParams(size=2, distance=models.Distance.DOT)
+            for name in ("a", "b")
+        },
+    )
+    client.upsert("points", points)
+    return client
+
+
+def test_grouped_query_keeps_prefetch_limits_when_groups_are_sufficient():
+    points = [
+        models.PointStruct(
+            id=i,
+            vector={"a": [a, 0.0], "b": [b, 0.0]},
+            payload={"group": str(i)},
+        )
+        for i, (a, b) in enumerate([(1.0, 5.0), (5.0, 0.0), (4.0, 4.0), (2.0, 3.0)])
+    ]
+    with closing(_create_client(points)) as client:
+        prefetch = [
+            models.Prefetch(query=[1.0, 0.0], using=name, limit=3)
+            for name in ("a", "b")
+        ]
+        query = models.RrfQuery(rrf=models.Rrf(weights=[1.0, 0.75]))
+
+        top_point = client.query_points(
+            "points", query=query, prefetch=prefetch, limit=1
+        ).points[0]
+        top_group = (
+            client.query_points_groups(
+                "points",
+                query=query,
+                prefetch=prefetch,
+                group_by="group",
+                group_size=1,
+                limit=1,
+            )
+            .groups[0]
+            .hits[0]
+        )
+
+        assert top_group.id == top_point.id
+        assert [item.limit for item in prefetch] == [3, 3]
+
+
+def test_grouped_query_expands_prefetch_when_initial_groups_are_insufficient():
+    points = [
+        models.PointStruct(
+            id=i,
+            vector={"a": [a, 0.0], "b": [b, 0.0]},
+            payload={"group": group},
+        )
+        for i, (a, b, group) in enumerate(
+            [(5.0, 5.0, "g0"), (4.0, 4.0, "g1"), (3.0, 3.0, "g2")]
+        )
+    ]
+    with closing(_create_client(points)) as client:
+        result = client.query_points_groups(
+            "points",
+            query=models.RrfQuery(rrf=models.Rrf(weights=[1.0, 1.0])),
+            prefetch=[
+                models.Prefetch(query=[1.0, 0.0], using=name, limit=1)
+                for name in ("a", "b")
+            ],
+            group_by="group",
+            group_size=1,
+            limit=2,
+        )
+
+        assert [group.id for group in result.groups] == ["g0", "g1"]
+        assert [[hit.id for hit in group.hits] for group in result.groups] == [[0], [1]]

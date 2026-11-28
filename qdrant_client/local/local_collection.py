@@ -1436,48 +1436,51 @@ class LocalCollection:
             self._validate_with_payload(with_lookup.with_payload)
 
         max_limit = len(self.ids_inv)
-        # rewrite prefetch with larger limit
+        prefetch_variants: list[types.Prefetch | list[types.Prefetch] | None] = [prefetch]
         if prefetch is not None:
-            prefetch = deepcopy(
-                prefetch
-            )  # we're modifying Prefetch inplace, but we don't want to modify
-            # the original object, if users want to reuse it somehow
-            set_prefetch_limit_iteratively(prefetch, max_limit)
+            expanded_prefetch = deepcopy(prefetch)
+            set_prefetch_limit_iteratively(expanded_prefetch, max_limit)
+            prefetch_variants.append(expanded_prefetch)
 
-        points = self.query_points(
-            query=query,
-            query_filter=query_filter,
-            prefetch=prefetch,
-            using=using,
-            limit=len(self.ids_inv),
-            with_payload=True,
-            with_vectors=with_vectors,
-            score_threshold=score_threshold,
-            search_params=search_params,
-        )
+        for candidate_prefetch in prefetch_variants:
+            points = self.query_points(
+                query=query,
+                query_filter=query_filter,
+                prefetch=candidate_prefetch,
+                using=using,
+                limit=max_limit,
+                with_payload=True,
+                with_vectors=with_vectors,
+                score_threshold=score_threshold,
+                search_params=search_params,
+            )
 
-        groups = OrderedDict()
+            groups = OrderedDict()
 
-        for point in points.points:
-            if not isinstance(point.payload, dict):
-                continue
-
-            group_values = self._group_ids(point.payload, group_by)
-            if group_values is None:
-                continue
-
-            point.payload = self._process_payload(point.payload, with_payload)
-
-            for group_value in group_values:
-                if group_value not in groups:
-                    groups[group_value] = models.PointGroup(id=group_value, hits=[])
-
-                if len(groups[group_value].hits) >= group_size:
+            for point in points.points:
+                if not isinstance(point.payload, dict):
                     continue
 
-                groups[group_value].hits.append(point)
+                group_values = self._group_ids(point.payload, group_by)
+                if group_values is None:
+                    continue
 
-        groups_result: list[models.PointGroup] = list(groups.values())[:limit]
+                point.payload = self._process_payload(point.payload, with_payload)
+
+                for group_value in group_values:
+                    if group_value not in groups:
+                        groups[group_value] = models.PointGroup(id=group_value, hits=[])
+
+                    if len(groups[group_value].hits) >= group_size:
+                        continue
+
+                    groups[group_value].hits.append(point)
+
+            groups_result: list[models.PointGroup] = list(groups.values())[:limit]
+            if len(groups_result) >= limit and all(
+                len(group.hits) >= group_size for group in groups_result
+            ):
+                break
 
         if isinstance(with_lookup, str):
             with_lookup = models.WithLookup(
