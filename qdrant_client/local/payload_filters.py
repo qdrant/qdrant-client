@@ -174,7 +174,7 @@ def check_datetime_range(condition: models.DatetimeRange, value: Any) -> bool:
         if isinstance(dt, date) and not isinstance(dt, datetime):
             dt = datetime.combine(dt, datetime.min.time())
 
-        if dt is None or dt.tzinfo is not None:
+        if dt is None or dt.utcoffset() is not None:
             return dt
 
         # Assume UTC if no timezone is provided
