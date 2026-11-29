@@ -147,6 +147,7 @@ def calculate_distance_sparse(
             Simple nearest search requires `empty_is_zero` to be False, while methods like
             recommend, discovery, and context search require True.
     """
+    assert is_sorted(query), "Query sparse vector must be sorted"
     scores = []
 
     for vector in vectors:
@@ -162,14 +163,12 @@ def calculate_distance_sparse(
     return np.array(scores, dtype=np.float32)
 
 
-# Expects sorted indices
+# Expects sorted indices: stored vectors are sorted when written,
+# `calculate_distance_sparse` checks the query
 # Returns None if no overlap
 def sparse_dot_product(vector1: SparseVector, vector2: SparseVector) -> np.float32 | None:
     result = 0.0
     overlap = False
-
-    assert is_sorted(vector1), "Query sparse vector must be sorted"
-    assert is_sorted(vector2), "Sparse vector to compare with must be sorted"
 
     # Probe the longer vector from the previous match instead of walking its gaps.
     if len(vector1.indices) > len(vector2.indices):
