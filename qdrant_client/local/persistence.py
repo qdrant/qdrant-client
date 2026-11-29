@@ -48,8 +48,10 @@ class PointUnpickler(pickle.Unpickler):
         elif (module, name) in ALLOWED_GLOBALS:
             return super().find_class(module, name)
         raise pickle.UnpicklingError(
-            f"Refusing to load {module}.{name} from local storage, points can only hold models "
-            "and plain values"
+            f"Can't load a stored point that refers to {module}.{name}: local storage only "
+            "loads Qdrant models and plain values. qdrant-client 1.19 and older stored payload "
+            "values as given. To keep such points, open the storage with qdrant-client 1.20.0 "
+            "and upsert them again."
         )
 
 
@@ -117,9 +119,23 @@ class CollectionPersistence:
             point: point to persist
         """
         point_id = normalize_point_id(point.id)
-        point = construct(
-            models.PointStruct, id=point_id, vector=point.vector, payload=point.payload
-        )
+        vector = point.vector
+        if isinstance(vector, dict):
+            # pydantic 1 keeps float subclasses, such as np.float64, in sparse vector values,
+            # and `load` refuses them
+            vector = {
+                name: (
+                    construct(
+                        models.SparseVector,
+                        indices=value.indices,
+                        values=[float(v) for v in value.values],
+                    )
+                    if isinstance(value, models.SparseVector)
+                    else value
+                )
+                for name, value in vector.items()
+            }
+        point = construct(models.PointStruct, id=point_id, vector=vector, payload=point.payload)
         key = self.encode_key(point_id)
         value = pickle.dumps(point)
 
@@ -166,7 +182,10 @@ class CollectionPersistence:
         loaded = set()
         outdated = []
         for rowid, key, value in cursor.fetchall():
-            point = load_point(value)
+            try:
+                point = load_point(value)
+            except pickle.UnpicklingError as e:
+                raise pickle.UnpicklingError(f"{self.location}: {e}") from None
             point_id = normalize_point_id(point.id)
             if point_id in loaded:
                 outdated.append(rowid)
