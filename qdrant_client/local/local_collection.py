@@ -2656,7 +2656,8 @@ class LocalCollection:
         with_vectors: types.WithVector,
     ) -> list[models.ScoredPoint]:
         validate_expression(query.formula)
-        defaults = parse_defaults(query.defaults or {})
+        # REST and gRPC send defaults as JSON, so a `GeoPoint` or a `datetime` default works there
+        defaults = parse_defaults(to_jsonable_python(query.defaults or {}))
 
         # collect prefetches in vec of dicts for faster lookup
         prefetches_scores = [
