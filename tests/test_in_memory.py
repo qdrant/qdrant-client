@@ -383,10 +383,20 @@ def test_reupserting_identical_cosine_vector_stores_identical_vectors(qdrant: Qd
     assert updated == inserted
 
 
-@pytest.mark.parametrize("invalid_part", ["target", "feedback", "equal_score_feedback"])
+@pytest.mark.parametrize(
+    "invalid_part",
+    [
+        "target",
+        "feedback",
+        "equal_score_feedback",
+        "ragged_target",
+        "ragged_feedback",
+    ],
+)
 def test_multivector_relevance_feedback_validates_dimensions(
     qdrant: QdrantClient, invalid_part: str
 ):
+    """Reject wrong-width target and feedback rows before numpy conversion or scoring."""
     qdrant.create_collection(
         collection_name="test_collection",
         vectors_config=models.VectorParams(
@@ -409,6 +419,10 @@ def test_multivector_relevance_feedback_validates_dimensions(
     ]
     if invalid_part == "target":
         target = [[0.5]]
+    elif invalid_part == "ragged_target":
+        target = [[0.5, 0.5, 0.5], [0.5]]
+    elif invalid_part == "ragged_feedback":
+        feedback[0] = models.FeedbackItem(example=[[0.0, 1.0, 0.0], [0.5]], score=0.9)
     elif invalid_part == "equal_score_feedback":
         feedback[0] = models.FeedbackItem(example=[[0.5]], score=0.1)
     else:
@@ -429,3 +443,43 @@ def test_multivector_relevance_feedback_validates_dimensions(
         match="Vector dimension error: expected dim: 3, got 1",
     ):
         qdrant.query_points(collection_name="test_collection", query=query)
+
+
+def test_multivector_relevance_feedback_validates_dimensions_after_empty_prefetch(
+    qdrant: QdrantClient,
+):
+    """Validate feedback vectors even when prefetching produces no candidates."""
+    qdrant.create_collection(
+        collection_name="test_collection",
+        vectors_config=models.VectorParams(
+            size=3,
+            distance=models.Distance.EUCLID,
+            multivector_config=models.MultiVectorConfig(
+                comparator=models.MultiVectorComparator.MAX_SIM
+            ),
+        ),
+    )
+    qdrant.upsert(
+        collection_name="test_collection",
+        points=[models.PointStruct(id=1, vector=[[1.0, 2.0, 3.0]])],
+    )
+
+    query = models.RelevanceFeedbackQuery(
+        relevance_feedback=models.RelevanceFeedbackInput(
+            target=[[0.5]],
+            feedback=[models.FeedbackItem(example=[[0.0, 1.0, 0.0]], score=0.9)],
+            strategy=models.NaiveFeedbackStrategy(
+                naive=models.NaiveFeedbackStrategyParams(a=1.0, b=1.0, c=1.0)
+            ),
+        )
+    )
+    prefetch = models.Prefetch(
+        query=[[1.0, 2.0, 3.0]],
+        filter=models.Filter(must=[models.HasIdCondition(has_id=[2])]),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Vector dimension error: expected dim: 3, got 1",
+    ):
+        qdrant.query_points(collection_name="test_collection", query=query, prefetch=prefetch)
