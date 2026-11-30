@@ -16,6 +16,8 @@ from qdrant_client.hybrid.fusion import reciprocal_rank_fusion
         (0.0, 0, [1, 2, 3]),
         (0.3333334, 0, [1]),
         (0.5, 0, [1]),
+        (0.50000001, 0, [1]),
+        (0.50000006, 0, []),
     ],
 )
 def test_rrf_score_threshold_uses_float32_scores(

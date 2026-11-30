@@ -1075,6 +1075,8 @@ class LocalCollection:
 
             # Apply score_threshold filtering (matching server behavior)
             if score_threshold is not None:
+                if isinstance(query, models.RrfQuery) or query.fusion == models.Fusion.RRF:
+                    score_threshold = float(np.float32(score_threshold))
                 fused = [p for p in fused if p.score >= score_threshold]
 
             # Fetch payload and vectors
