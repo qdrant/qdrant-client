@@ -503,7 +503,7 @@ class QdrantLocal(QdrantBase):
             )
 
         mentioned_ids: set[types.PointId] = set()
-        if query is not None:
+        if query is not None or lookup_from is not None:
             query, mentioned_ids = self._resolve_query_input(
                 collection_name, query, using, lookup_from
             )
@@ -594,7 +594,7 @@ class QdrantLocal(QdrantBase):
             )
 
         mentioned_ids: set[types.PointId] = set()
-        if query is not None:
+        if query is not None or lookup_from is not None:
             query, mentioned_ids = self._resolve_query_input(
                 collection_name, query, using, lookup_from
             )
