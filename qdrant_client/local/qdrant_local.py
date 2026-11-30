@@ -337,6 +337,7 @@ class QdrantLocal(QdrantBase):
 
         lookup_collection_name = lookup_from.collection if lookup_from else collection_name
         collection = self._get_collection(lookup_collection_name)
+        searches_lookup_collection = self._get_collection(collection_name) is collection
 
         search_in_vector_name = using if using is not None else DEFAULT_VECTOR_NAME
         vector_name = (
@@ -356,7 +357,7 @@ class QdrantLocal(QdrantBase):
                     vector_input = str(vector_input)
                 point_id = vector_input  # rename for clarity
                 vec = collection._vector_by_point_id(vector_name, point_id)
-                if collection_name == lookup_collection_name:
+                if searches_lookup_collection:
                     mentioned_ids.add(point_id)
                 return vec
             else:
