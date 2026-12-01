@@ -1438,9 +1438,14 @@ class LocalCollection:
         max_limit = len(self.ids_inv)
         prefetch_variants: list[types.Prefetch | list[types.Prefetch] | None] = [prefetch]
         if prefetch is not None:
+            # The server scales every nested prefetch limit by group_size before fusion, so
+            # enough candidates survive to fill the requested group size. Mirror that on the
+            # first pass, otherwise a short candidate list fills the group before expansion.
+            scaled_prefetch = deepcopy(prefetch)
+            multiply_prefetch_limit_iteratively(scaled_prefetch, group_size)
             expanded_prefetch = deepcopy(prefetch)
             set_prefetch_limit_iteratively(expanded_prefetch, max_limit)
-            prefetch_variants.append(expanded_prefetch)
+            prefetch_variants = [scaled_prefetch, expanded_prefetch]
 
         for candidate_prefetch in prefetch_variants:
             points = self.query_points(
@@ -3815,6 +3820,34 @@ def record_to_scored_point(record: types.Record) -> types.ScoredPoint:
         vector=record.vector,
         order_value=record.order_value,
     )
+
+
+def multiply_prefetch_limit_iteratively(
+    prefetch: types.Prefetch | list[types.Prefetch], factor: int
+) -> None:
+    """Multiply .limit on all nested Prefetch objects by factor, without recursion."""
+    stack: list[types.Prefetch | list[types.Prefetch]] = [prefetch]
+
+    while stack:
+        current = stack.pop()
+
+        if isinstance(current, list):
+            # add all Prefetch items in the list to the stack
+            stack.extend(current)
+            continue
+
+        # must be a Prefetch instance
+        current.limit *= factor
+
+        # process its nested prefetch field
+        nested = current.prefetch
+        if nested is None:
+            continue
+
+        if isinstance(nested, list):
+            stack.extend(nested)
+        elif isinstance(nested, types.Prefetch):
+            stack.append(nested)
 
 
 def set_prefetch_limit_iteratively(

@@ -2,6 +2,8 @@
 
 from contextlib import closing
 
+import pytest
+
 from qdrant_client import QdrantClient, models
 
 
@@ -80,3 +82,34 @@ def test_grouped_query_expands_prefetch_when_initial_groups_are_insufficient():
 
         assert [group.id for group in result.groups] == ["g0", "g1"]
         assert [[hit.id for hit in group.hits] for group in result.groups] == [[0], [1]]
+
+
+def test_grouped_query_scales_prefetch_limits_by_group_size():
+    points = [
+        models.PointStruct(
+            id=i,
+            vector={"a": [a, 0.0], "b": [b, 0.0]},
+            payload={"group": "g"},
+        )
+        for i, (a, b) in enumerate([(1.0, 5.0), (5.0, 0.0), (4.0, 4.0), (2.0, 3.0)])
+    ]
+    with closing(_create_client(points)) as client:
+        prefetch = [
+            models.Prefetch(query=[1.0, 0.0], using=name, limit=3)
+            for name in ("a", "b")
+        ]
+
+        result = client.query_points_groups(
+            "points",
+            query=models.RrfQuery(rrf=models.Rrf(weights=[1.0, 0.75])),
+            prefetch=prefetch,
+            group_by="group",
+            group_size=2,
+            limit=1,
+        )
+
+        assert [hit.id for hit in result.groups[0].hits] == [1, 0]
+        assert [hit.score for hit in result.groups[0].hits] == pytest.approx(
+            [0.657895, 0.628571], abs=1e-6
+        )
+        assert [item.limit for item in prefetch] == [3, 3]
