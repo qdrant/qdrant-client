@@ -1959,7 +1959,9 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 id_tracker=id_tracker,
             )
             return (
-                await self.grpc_collections.Create(create_collection, timeout=self._timeout)
+                await self.grpc_collections.Create(
+                    create_collection, timeout=timeout if timeout is not None else self._timeout
+                )
             ).result
         if isinstance(hnsw_config, grpc.HnswConfigDiff):
             hnsw_config = GrpcToRest.convert_hnsw_config_diff(hnsw_config)
@@ -2241,7 +2243,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 timeout=timeout,
             )
             return GrpcToRest.convert_update_result(
-                (await self.grpc_points.CreateFieldIndex(request, timeout=self._timeout)).result
+                (
+                    await self.grpc_points.CreateFieldIndex(
+                        request, timeout=timeout if timeout is not None else self._timeout
+                    )
+                ).result
             )
         if isinstance(field_schema, int):
             field_schema = GrpcToRest.convert_payload_schema_type(field_schema)
@@ -2281,7 +2287,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 timeout=timeout,
             )
             return GrpcToRest.convert_update_result(
-                (await self.grpc_points.DeleteFieldIndex(request, timeout=self._timeout)).result
+                (
+                    await self.grpc_points.DeleteFieldIndex(
+                        request, timeout=timeout if timeout is not None else self._timeout
+                    )
+                ).result
             )
         result: types.UpdateResult | None = (
             await self.openapi_client.indexes_api.delete_field_index(
@@ -2347,7 +2357,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 ordering=grpc_ordering,
             )
             return GrpcToRest.convert_update_result(
-                (await self.grpc_points.CreateVectorName(request, timeout=self._timeout)).result
+                (
+                    await self.grpc_points.CreateVectorName(
+                        request, timeout=timeout if timeout is not None else self._timeout
+                    )
+                ).result
             )
         result: types.UpdateResult | None = (
             await self.http.collections_api.create_vector_name(
@@ -2385,7 +2399,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 ordering=grpc_ordering,
             )
             return GrpcToRest.convert_update_result(
-                (await self.grpc_points.DeleteVectorName(request, timeout=self._timeout)).result
+                (
+                    await self.grpc_points.DeleteVectorName(
+                        request, timeout=timeout if timeout is not None else self._timeout
+                    )
+                ).result
             )
         result: types.UpdateResult | None = (
             await self.openapi_client.collections_api.delete_vector_name(
