@@ -170,16 +170,20 @@ class QdrantRemote(QdrantBase):
                 )
 
             # http2 = True
-            if (
-                any([header_name == "api-key" for header_name, _ in self._grpc_headers])
-                or "api-key" in self._rest_headers
-            ):
+            if any(header_name.lower() == "api-key" for header_name in self._rest_headers):
                 show_warning_once(
                     message="`api-key` has been passed in `headers`, but it will be overridden with `api_key` "
                     "parameter value",
                     category=UserWarning,
                     stacklevel=4,
                 )
+            # header names are case-insensitive, and the server reads the first api-key value
+            self._rest_headers = {
+                key: value for key, value in self._rest_headers.items() if key.lower() != "api-key"
+            }
+            self._grpc_headers = [
+                (key, value) for key, value in self._grpc_headers if key.lower() != "api-key"
+            ]
             self._rest_headers["api-key"] = api_key
             self._grpc_headers.append(("api-key", api_key))
 
