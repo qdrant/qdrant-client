@@ -3836,8 +3836,8 @@ def multiply_prefetch_limit_iteratively(
             stack.extend(current)
             continue
 
-        # must be a Prefetch instance
-        current.limit *= factor
+        # must be a Prefetch instance; an omitted limit means the documented default of 10
+        current.limit = (current.limit if current.limit is not None else 10) * factor
 
         # process its nested prefetch field
         nested = current.prefetch

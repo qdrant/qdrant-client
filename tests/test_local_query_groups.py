@@ -113,3 +113,72 @@ def test_grouped_query_scales_prefetch_limits_by_group_size():
             [0.657895, 0.628571], abs=1e-6
         )
         assert [item.limit for item in prefetch] == [3, 3]
+
+
+def test_grouped_query_defaults_omitted_root_prefetch_limit():
+    points = [
+        models.PointStruct(
+            id=i,
+            vector={"a": [a, 0.0], "b": [b, 0.0]},
+            payload={"group": "g"},
+        )
+        for i, (a, b) in enumerate([(1.0, 5.0), (5.0, 0.0), (4.0, 4.0), (2.0, 3.0)])
+    ]
+    with closing(_create_client(points)) as client:
+        query = models.RrfQuery(rrf=models.Rrf(weights=[1.0, 0.75]))
+
+        def grouped(prefetch):
+            return client.query_points_groups(
+                "points",
+                query=query,
+                prefetch=prefetch,
+                group_by="group",
+                group_size=2,
+                limit=1,
+            )
+
+        implicit = [
+            models.Prefetch(query=[1.0, 0.0], using=name) for name in ("a", "b")
+        ]
+        explicit = [
+            models.Prefetch(query=[1.0, 0.0], using=name, limit=10)
+            for name in ("a", "b")
+        ]
+
+        assert grouped(implicit) == grouped(explicit)
+        assert [hit.id for hit in grouped(implicit).groups[0].hits] == [1, 0]
+        assert [item.limit for item in implicit] == [None, None]
+
+
+def test_grouped_query_defaults_omitted_nested_prefetch_limit():
+    points = [
+        models.PointStruct(
+            id=i,
+            vector={"a": [a, 0.0], "b": [b, 0.0]},
+            payload={"group": "g"},
+        )
+        for i, (a, b) in enumerate([(1.0, 5.0), (5.0, 0.0), (4.0, 4.0), (2.0, 3.0)])
+    ]
+    with closing(_create_client(points)) as client:
+        query = models.RrfQuery(rrf=models.Rrf(weights=[1.0]))
+
+        def grouped(child_limit):
+            return client.query_points_groups(
+                "points",
+                query=query,
+                prefetch=models.Prefetch(
+                    query=models.RrfQuery(rrf=models.Rrf(weights=[1.0])),
+                    limit=10,
+                    prefetch=[
+                        models.Prefetch(
+                            query=[1.0, 0.0], using="b", limit=child_limit
+                        )
+                    ],
+                ),
+                group_by="group",
+                group_size=2,
+                limit=1,
+            )
+
+        assert grouped(None) == grouped(10)
+        assert [hit.id for hit in grouped(None).groups[0].hits] == [0, 2]
