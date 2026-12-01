@@ -162,8 +162,7 @@ class RestBatchUploader(BaseUploader):
 
     def process(self, items: Iterable[Any]) -> Iterable[bool]:
         with SyncApis(host=self._uri, **self._kwargs) as openapi_client:
-            # like the client's own REST requests and the gRPC uploader, send the headers set
-            # with `qdrant_client.context_headers.headers` along with every batch
+            # headers set with `context_headers.headers`, as the client's own requests send them
             openapi_client.client.add_middleware(rest_headers_middleware)
             for batch in items:
                 yield upload_batch(
