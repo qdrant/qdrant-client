@@ -1,4 +1,3 @@
-import inspect
 import logging
 from typing import Any
 from collections import namedtuple
@@ -20,12 +19,6 @@ def get_server_version(
     timeout: int,
     **client_options: Any,
 ) -> str | None:
-    if auth_provider is not None and inspect.iscoroutinefunction(
-        auth_provider.auth_token_provider
-    ):
-        # a sync request can't await the token; the server serves "/" without auth
-        auth_provider = None
-
     with httpx.Client(**client_options) as client:
         response = client.get(rest_uri, headers=rest_headers, auth=auth_provider, timeout=timeout)
 
