@@ -2149,7 +2149,9 @@ class QdrantRemote(QdrantBase):
                 payload=payload,
                 id_tracker=id_tracker,
             )
-            return self.grpc_collections.Create(create_collection, timeout=self._timeout).result
+            return self.grpc_collections.Create(
+                create_collection, timeout=timeout if timeout is not None else self._timeout
+            ).result
 
         if isinstance(hnsw_config, grpc.HnswConfigDiff):
             hnsw_config = GrpcToRest.convert_hnsw_config_diff(hnsw_config)
@@ -2473,7 +2475,9 @@ class QdrantRemote(QdrantBase):
                 timeout=timeout,
             )
             return GrpcToRest.convert_update_result(
-                self.grpc_points.CreateFieldIndex(request, timeout=self._timeout).result
+                self.grpc_points.CreateFieldIndex(
+                    request, timeout=timeout if timeout is not None else self._timeout
+                ).result
             )
 
         if isinstance(field_schema, int):  # type(grpc.PayloadSchemaType) == int
@@ -2515,7 +2519,9 @@ class QdrantRemote(QdrantBase):
                 timeout=timeout,
             )
             return GrpcToRest.convert_update_result(
-                self.grpc_points.DeleteFieldIndex(request, timeout=self._timeout).result
+                self.grpc_points.DeleteFieldIndex(
+                    request, timeout=timeout if timeout is not None else self._timeout
+                ).result
             )
 
         result: types.UpdateResult | None = self.openapi_client.indexes_api.delete_field_index(
@@ -2586,7 +2592,9 @@ class QdrantRemote(QdrantBase):
                 ordering=grpc_ordering,
             )
             return GrpcToRest.convert_update_result(
-                self.grpc_points.CreateVectorName(request, timeout=self._timeout).result
+                self.grpc_points.CreateVectorName(
+                    request, timeout=timeout if timeout is not None else self._timeout
+                ).result
             )
 
         result: types.UpdateResult | None = self.http.collections_api.create_vector_name(
@@ -2623,7 +2631,9 @@ class QdrantRemote(QdrantBase):
                 ordering=grpc_ordering,
             )
             return GrpcToRest.convert_update_result(
-                self.grpc_points.DeleteVectorName(request, timeout=self._timeout).result
+                self.grpc_points.DeleteVectorName(
+                    request, timeout=timeout if timeout is not None else self._timeout
+                ).result
             )
 
         result: types.UpdateResult | None = self.openapi_client.collections_api.delete_vector_name(
