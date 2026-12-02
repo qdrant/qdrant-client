@@ -2564,11 +2564,8 @@ class LocalCollection:
         distance = (
             self.get_vector_params(using).distance if using not in self.sparse_vectors else None
         )
-        query_vector = (
-            np.array(query_vector)
-            if not isinstance(query_vector, SparseVector)
-            else sort_sparse_vector(query_vector)
-        )
+        if not isinstance(query_vector, SparseVector):
+            query_vector = np.array(query_vector)
 
         for candidate_id, candidate_vector in zip(candidate_ids, candidate_vectors):
             if isinstance(candidate_vector, list) and isinstance(candidate_vector[0], float):
@@ -2587,11 +2584,8 @@ class LocalCollection:
                     candidate_vectors,
                     empty_is_zero=True,
                 ).tolist()
-                query_raw_similarities[candidate_id] = calculate_distance_sparse(
-                    query_vector,
-                    [candidate_vector],
-                    empty_is_zero=True,
-                ).tolist()[0]
+                # Sparse search scores already include any IDF weighting.
+                query_raw_similarities[candidate_id] = id_to_point[candidate_id].score
             else:
                 candidate_vector_np = np.array(candidate_vector)
                 if not isinstance(candidate_vectors[0], np.ndarray):

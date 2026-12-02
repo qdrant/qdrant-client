@@ -357,6 +357,35 @@ def test_idf_statistics_after_deletion(qdrant: QdrantClient, operation: str):
     assert_scores(3)
 
 
+def test_sparse_mmr_preserves_idf_relevance(qdrant: QdrantClient):
+    qdrant.create_collection(
+        collection_name="test_collection",
+        vectors_config={},
+        sparse_vectors_config={"text": models.SparseVectorParams(modifier=models.Modifier.IDF)},
+    )
+    qdrant.upsert(
+        collection_name="test_collection",
+        points=[
+            models.PointStruct(
+                id=point_id, vector={"text": models.SparseVector(indices=[term], values=[weight])}
+            )
+            for point_id, term, weight in [(1, 1, 2.0), (2, 2, 1.5), (3, 1, 0.5)]
+        ],
+    )
+
+    vector = models.SparseVector(indices=[1, 2], values=[1.0, 1.0])
+    nearest = qdrant.query_points("test_collection", using="text", query=vector, limit=3)
+    reranked = qdrant.query_points(
+        "test_collection",
+        using="text",
+        query=models.NearestQuery(nearest=vector, mmr=models.Mmr(diversity=0.0)),
+        limit=3,
+    )
+
+    assert [point.id for point in nearest.points] == [2, 1, 3]
+    assert [point.id for point in reranked.points] == [2, 1, 3]
+
+
 def test_reupserting_identical_cosine_vector_stores_identical_vectors(qdrant: QdrantClient):
     """Re-upserting a point must store the same normalized cosine vectors as inserting it."""
     qdrant.create_collection(
