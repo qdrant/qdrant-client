@@ -95,9 +95,9 @@ class QdrantRemote(QdrantBase):
             )
 
         elif url:
-            if url.startswith("localhost"):
-                # Handle for a special case when url is localhost:port
-                # Which is not parsed correctly by urllib
+            if "://" not in url and not url.startswith("//"):
+                # Prefix // when scheme is omitted (e.g. localhost:6333 or qdrant:6333)
+                # so urllib3's parse_url does not treat the hostname as a scheme.
                 url = f"//{url}"
 
             parsed_url: Url = parse_url(url)
