@@ -871,6 +871,20 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         else:
             return None
 
+    def _check_collection_path_is_free(self, collection_name: str, collection_path: str) -> None:
+        if not os.path.exists(collection_path):
+            return
+        for name in self.collections:
+            other_path = self._collection_path(name)
+            if (
+                other_path is not None
+                and os.path.exists(other_path)
+                and os.path.samefile(collection_path, other_path)
+            ):
+                raise ValueError(
+                    f"Collection {collection_name} can't be created: it would use the same storage folder as collection {name}, the file system doesn't tell their names apart"
+                )
+
     async def delete_collection(self, collection_name: str, **kwargs: Any) -> bool:
         if self.closed:
             raise RuntimeError("QdrantLocal instance is closed. Please create a new instance.")
@@ -925,6 +939,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         metadata = to_jsonable_python(metadata)
         collection_path = self._collection_path(collection_name)
         if collection_path is not None:
+            self._check_collection_path_is_free(collection_name, collection_path)
             os.makedirs(collection_path, exist_ok=True)
         collection = LocalCollection(
             rest_models.CreateCollection(

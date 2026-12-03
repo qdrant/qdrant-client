@@ -671,3 +671,32 @@ def test_stored_point_with_legacy_payload_values_loads(tmp_path, protocol):
         assert list(persistence.load()) == [point]
     finally:
         persistence.close()
+
+
+@pytest.mark.parametrize("second_name", ["docs", "Docs.", "Docs "])
+def test_collection_names_sharing_storage_folder(second_name):
+    # case-insensitive file systems (Windows, macOS by default) and Windows, which drops trailing
+    # dots and spaces, store both names in one folder, other systems keep them apart
+    params = rest.VectorParams(size=2, distance=rest.Distance.COSINE)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        client = QdrantClient(path=tmpdir)
+        client.create_collection("Docs", vectors_config=params)
+        client.upsert("Docs", [rest.PointStruct(id=i, vector=[1.0, 0.5]) for i in range(3)])
+
+        if os.path.exists(os.path.join(tmpdir, "collection", second_name)):
+            with pytest.raises(ValueError, match="same storage folder as collection Docs"):
+                client.create_collection(second_name, vectors_config=params)
+            assert not client.collection_exists(second_name)
+        else:
+            client.create_collection(second_name, vectors_config=params)
+            client.upsert(
+                second_name, [rest.PointStruct(id=i, vector=[0.5, 1.0]) for i in range(10, 12)]
+            )
+            assert client.count(second_name).count == 2
+
+        assert client.count("Docs").count == 3
+        client.close()
+
+        client = QdrantClient(path=tmpdir)
+        assert client.count("Docs").count == 3
+        client.close()
