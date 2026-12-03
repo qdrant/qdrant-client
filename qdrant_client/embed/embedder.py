@@ -4,6 +4,7 @@ from typing import Sequence, Any, TypeVar, Generic
 from pydantic import BaseModel
 
 from qdrant_client.http import models
+from qdrant_client._pydantic_compat import to_dict
 from qdrant_client.embed.models import NumericVector
 from qdrant_client.fastembed_common import (
     OnnxProvider,
@@ -227,12 +228,16 @@ class Embedder:
         model_name: str,
         texts: list[str] | None = None,
         images: list[ImageInput] | None = None,
-        options: dict[str, Any] | None = None,
+        options: dict[str, Any] | models.Bm25Config | None = None,
         is_query: bool = False,
         batch_size: int = 8,
     ) -> NumericVector | list[models.Document]:
         if (texts is None) is (images is None):
             raise ValueError("Either documents or images should be provided")
+
+        if isinstance(options, models.Bm25Config):
+            # `Document.options` can be a `Bm25Config`, models take only the fields the caller set
+            options = to_dict(options, exclude_unset=True, exclude_none=True)
 
         embeddings: NumericVector  # define type for a static type checker
         if texts is not None:

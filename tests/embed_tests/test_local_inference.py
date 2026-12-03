@@ -1610,6 +1610,40 @@ def test_upsert_batch_with_different_options():
     )
 
 
+def test_bm25_config_options():
+    bm25_name = "Qdrant/bm25"
+    local_client = QdrantClient(":memory:")
+    if not local_client._FASTEMBED_INSTALLED:
+        pytest.skip("FastEmbed is not installed, skipping")
+
+    cache_dir = str(_get_cache_dir_name(bm25_name))
+    dict_doc = models.Document(
+        text="running run", model=bm25_name, options={"language": "german", "cache_dir": cache_dir}
+    )
+    config_doc = models.Document(
+        text="running run", model=bm25_name, options=models.Bm25Config(language="german")
+    )
+
+    local_client.create_collection(
+        COLLECTION_NAME,
+        vectors_config={},
+        sparse_vectors_config={
+            "dict": models.SparseVectorParams(),
+            "config": models.SparseVectorParams(),
+        },
+    )
+    local_client.upsert(
+        COLLECTION_NAME,
+        [models.PointStruct(id=0, vector={"dict": dict_doc, "config": config_doc})],
+    )
+
+    vectors = local_client.retrieve(COLLECTION_NAME, ids=[0], with_vectors=True)[0].vector
+    assert vectors["config"] == vectors["dict"]
+
+    hits = local_client.query_points(COLLECTION_NAME, query=config_doc, using="dict").points
+    assert [hit.id for hit in hits] == [0]
+
+
 def test_batch_size_propagation():
     def mock(func, kw_param_storage):
         def decorated(*args, **kwargs):
