@@ -486,12 +486,14 @@ async def test_async_auth():
         call_num += 1
         return token
 
+    # The version check, started during client init, awaits the provider on this event loop
     client = AsyncQdrantClient(timeout=3, auth_token_provider=async_auth_token_provider)
-    await client.get_collections()
-    assert token == "token_0"
-
+    await asyncio.sleep(1)  # let the version check get its token
     await client.get_collections()
     assert token == "token_1"
+
+    await client.get_collections()
+    assert token == "token_2"
 
     token = ""
     call_num = 0
@@ -499,14 +501,15 @@ async def test_async_auth():
     client = AsyncQdrantClient(
         prefer_grpc=True, timeout=3, auth_token_provider=async_auth_token_provider
     )
-    await client.get_collections()
-    assert token == "token_0"
-
+    await asyncio.sleep(1)  # let the version check get its token
     await client.get_collections()
     assert token == "token_1"
 
     await client.get_collections()
     assert token == "token_2"
+
+    await client.get_collections()
+    assert token == "token_3"
 
     sync_token = ""
     call_num = 0
