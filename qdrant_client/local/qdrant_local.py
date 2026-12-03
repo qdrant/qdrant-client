@@ -967,12 +967,12 @@ class QdrantLocal(QdrantBase):
         else:
             return None
 
-    def _check_collection_path_is_free(self, collection_name: str, collection_path: str) -> None:
-        # case-insensitive file systems (Windows, macOS by default) and Windows, which drops
-        # trailing dots and spaces, map different names to one folder: a second collection
-        # there would open the first one's storage and the two would mix their points
+    def _collection_sharing_path(self, collection_path: str) -> str | None:
+        # case-insensitive file systems (Windows, macOS by default), Windows dropping trailing dots
+        # and spaces, and symlinks can map different names to one folder: returns the existing
+        # collection whose storage is already in that folder, if any
         if not os.path.exists(collection_path):
-            return
+            return None
         for name in self.collections:
             other_path = self._collection_path(name)
             if (
@@ -980,10 +980,8 @@ class QdrantLocal(QdrantBase):
                 and os.path.exists(other_path)
                 and os.path.samefile(collection_path, other_path)
             ):
-                raise ValueError(
-                    f"Collection {collection_name} can't be created: it would use the same storage "
-                    f"folder as collection {name}, the file system doesn't tell their names apart"
-                )
+                return name
+        return None
 
     def delete_collection(self, collection_name: str, **kwargs: Any) -> bool:
         if self.closed:
@@ -998,7 +996,9 @@ class QdrantLocal(QdrantBase):
             if name != collection_name
         }
         collection_path = self._collection_path(collection_name)
-        if collection_path is not None:
+        # the folder can still hold another collection's storage, under a name the file system
+        # doesn't tell apart from this one
+        if collection_path is not None and self._collection_sharing_path(collection_path) is None:
             shutil.rmtree(collection_path, ignore_errors=True)
         self._save()
         return existed
@@ -1047,7 +1047,12 @@ class QdrantLocal(QdrantBase):
         metadata = to_jsonable_python(metadata)
         collection_path = self._collection_path(collection_name)
         if collection_path is not None:
-            self._check_collection_path_is_free(collection_name, collection_path)
+            other_name = self._collection_sharing_path(collection_path)
+            if other_name is not None:
+                raise ValueError(
+                    f"Collection {collection_name} can't be created: it would use the same storage "
+                    f"folder as collection {other_name}"
+                )
             os.makedirs(collection_path, exist_ok=True)
 
         collection = LocalCollection(
