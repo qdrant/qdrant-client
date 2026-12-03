@@ -19,7 +19,8 @@ from qdrant_client.parallel_processor import ParallelWorkerPool, Worker
 from qdrant_client.uploader.uploader import iter_batch
 
 _INFERENCE_OBJECT_TYPES = get_args(INFERENCE_OBJECT_TYPES)
-_NUMBER_OR_LIST_TYPES = {int, float, list}
+_NUMERIC_TYPES = (int, float)
+_NON_INFERENCE_LIST_TYPES = {int, float, list, models.SparseVector}
 
 
 class ModelEmbedderWorker(Worker):
@@ -218,7 +219,7 @@ class ModelEmbedder:
             A deepcopy of the method with embedded fields
         """
 
-        if isinstance(model, get_args(INFERENCE_OBJECT_TYPES)):
+        if isinstance(model, _INFERENCE_OBJECT_TYPES):
             if accumulating:
                 self._accumulate(model)  # type: ignore
             else:
@@ -260,7 +261,7 @@ class ModelEmbedder:
                 # e.g. `prefetch.query` can be a Document, while `prefetch.query.nearest`
                 # can be a Document as well. If an inference object is found at the current
                 # node, treat it as a leaf, otherwise continue traversing the tail.
-                if path.tail and not isinstance(current_model, get_args(INFERENCE_OBJECT_TYPES)):
+                if path.tail and not isinstance(current_model, _INFERENCE_OBJECT_TYPES):
                     self._process_model(
                         current_model,
                         path.tail,
@@ -307,7 +308,11 @@ class ModelEmbedder:
             return None
 
         if isinstance(data, list):
-            if set(map(type, data)) <= _NUMBER_OR_LIST_TYPES:
+            if not data or isinstance(data[0], _NUMERIC_TYPES):
+                return None
+            if not isinstance(data[0], _INFERENCE_OBJECT_TYPES) and (
+                set(map(type, data)) <= _NON_INFERENCE_LIST_TYPES
+            ):
                 return None
             for value in data:
                 if not isinstance(value, _INFERENCE_OBJECT_TYPES):
@@ -315,7 +320,7 @@ class ModelEmbedder:
                 self._accumulate(value)
             return None
 
-        if not isinstance(data, get_args(INFERENCE_OBJECT_TYPES)):
+        if not isinstance(data, _INFERENCE_OBJECT_TYPES):
             return None
 
         data = self._resolve_inference_object(data)
@@ -347,7 +352,11 @@ class ModelEmbedder:
             return data
 
         if isinstance(data, list):
-            if set(map(type, data)) <= _NUMBER_OR_LIST_TYPES:
+            if not data or isinstance(data[0], _NUMERIC_TYPES):
+                return data
+            if not isinstance(data[0], _INFERENCE_OBJECT_TYPES) and (
+                set(map(type, data)) <= _NON_INFERENCE_LIST_TYPES
+            ):
                 return data
             for i, value in enumerate(data):
                 if not isinstance(value, _INFERENCE_OBJECT_TYPES):
@@ -359,7 +368,7 @@ class ModelEmbedder:
             return data
 
         if not isinstance(
-            data, get_args(INFERENCE_OBJECT_TYPES)
+            data, _INFERENCE_OBJECT_TYPES
         ):  # ide type checker ignores `not` and scolds
             return data  # type: ignore
 
