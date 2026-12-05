@@ -133,3 +133,45 @@ def test_vector_dereferencing(client, query, using, lookup_from, expected, menti
 
     if mentioned:
         assert mentioned_ids == {1}
+
+
+def test_missing_lookup_from_collection_raises_without_query():
+    from qdrant_client import QdrantClient
+
+    client = QdrantClient(":memory:")
+    client.create_collection("docs", vectors_config={})
+    client.upsert("docs", [models.PointStruct(id=7, vector={}, payload={"g": "a"})])
+
+    missing_lookup = models.LookupLocation(collection="missing_lookup")
+
+    with pytest.raises(ValueError, match="missing_lookup"):
+        client.query_points("docs", lookup_from=missing_lookup)
+
+    with pytest.raises(ValueError, match="missing_lookup"):
+        client.query_batch_points("docs", [models.QueryRequest(lookup_from=missing_lookup)])
+
+    with pytest.raises(ValueError, match="missing_lookup"):
+        client.query_points_groups("docs", group_by="g", lookup_from=missing_lookup)
+
+
+def test_async_missing_lookup_from_collection_raises_without_query():
+    import asyncio
+    from qdrant_client import AsyncQdrantClient
+
+    async def _run():
+        client = AsyncQdrantClient(":memory:")
+        await client.create_collection("docs", vectors_config={})
+        await client.upsert("docs", [models.PointStruct(id=7, vector={}, payload={"g": "a"})])
+
+        missing_lookup = models.LookupLocation(collection="missing_lookup")
+
+        with pytest.raises(ValueError, match="missing_lookup"):
+            await client.query_points("docs", lookup_from=missing_lookup)
+
+        with pytest.raises(ValueError, match="missing_lookup"):
+            await client.query_batch_points("docs", [models.QueryRequest(lookup_from=missing_lookup)])
+
+        with pytest.raises(ValueError, match="missing_lookup"):
+            await client.query_points_groups("docs", group_by="g", lookup_from=missing_lookup)
+
+    asyncio.run(_run())
