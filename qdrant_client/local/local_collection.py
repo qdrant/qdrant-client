@@ -739,6 +739,10 @@ class LocalCollection:
         score_threshold: float | None = None,
         idf_corpus: types.Filter | None = None,
     ) -> list[models.ScoredPoint]:
+        # Scores are stored and compared as f32 on the server; narrow the
+        # threshold to its f32 representation so boundary scores match.
+        if score_threshold is not None:
+            score_threshold = float(np.float32(score_threshold))
         name, query_vector = self._resolve_query_vector_name(query_vector)
         result: list[models.ScoredPoint] = []
         sparse_scoring = False
@@ -1052,6 +1056,9 @@ class LocalCollection:
         with_vectors: types.WithVector = False,
         idf_corpus: types.Filter | None = None,
     ) -> list[types.ScoredPoint]:
+        # Match server f32 precision for score_threshold comparison.
+        if score_threshold is not None:
+            score_threshold = float(np.float32(score_threshold))
         if isinstance(query, (models.FusionQuery, models.RrfQuery)):
             # Fuse results
             if isinstance(query, models.RrfQuery):
@@ -1344,6 +1351,8 @@ class LocalCollection:
         score_threshold: float | None,
         idf_corpus: types.Filter | None,
     ) -> list[models.ScoredPoint]:
+        if score_threshold is not None:
+            score_threshold = float(np.float32(score_threshold))
         text, k1, b = self._text_query_params(query, field, idf_corpus)
         assert field is not None
 
