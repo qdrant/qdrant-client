@@ -17,6 +17,7 @@ from qdrant_client import grpc as grpc
 from qdrant_client.common.client_warnings import show_warning_once
 from qdrant_client.common.validation import validate_batch_lengths
 from qdrant_client._pydantic_compat import (
+    PYDANTIC_V2,
     construct,
     to_dict,
     to_jsonable_python as _to_jsonable_python,
@@ -50,6 +51,23 @@ _RANGE_PARAM_TYPES = (
     models.FloatIndexParams,
     models.DatetimeIndexParams,
 )
+
+
+def parse_payload_schema(
+    params: Any,
+) -> models.PayloadSchemaType | models.PayloadSchemaParams:
+    """Parse persisted payload index schema across Pydantic v1 and v2."""
+    if PYDANTIC_V2:
+        from pydantic import TypeAdapter
+
+        schema_adapter = TypeAdapter(models.PayloadSchemaType | models.PayloadSchemaParams)
+        return schema_adapter.validate_python(params)
+    from typing import Union
+    from pydantic import parse_obj_as
+
+    return parse_obj_as(
+        Union[models.PayloadSchemaType, models.PayloadSchemaParams], params  # type: ignore[arg-type]
+    )
 
 
 def _normalize_payload_schema(
@@ -2356,10 +2374,12 @@ class LocalCollection:
     ) -> tuple[list[types.Record], types.PointId | None]:
         self._validate_with_payload(with_payload)
 
-        if order_by is not None and offset is not None:
-            raise ValueError(
-                "Offset is not supported in conjunction with `order_by` scroll parameter"
-            )
+        if order_by is not None:
+            if offset is not None:
+                raise ValueError(
+                    "Offset is not supported in conjunction with `order_by` scroll parameter"
+                )
+            order_by = self._validate_order_by(order_by)
 
         if len(self.ids) == 0:
             validate_filter(
@@ -2430,14 +2450,7 @@ class LocalCollection:
         else:
             return result, None
 
-    def _scroll_by_value(
-        self,
-        order_by: types.OrderBy,
-        scroll_filter: types.Filter | None = None,
-        limit: int = 10,
-        with_payload: types.WithPayloadInterface = True,
-        with_vectors: types.WithVector = False,
-    ) -> tuple[list[types.Record], types.PointId | None]:
+    def _validate_order_by(self, order_by: types.OrderBy) -> models.OrderBy:
         if isinstance(order_by, grpc.OrderBy):
             order_by = GrpcToRest.convert_order_by(order_by)
         if isinstance(order_by, str):
@@ -2447,6 +2460,17 @@ class LocalCollection:
             raise ValueError(
                 f"No range index for 'order_by' key: '{order_by.key}'. Please create one to use 'order_by'."
             )
+        return order_by
+
+    def _scroll_by_value(
+        self,
+        order_by: types.OrderBy,
+        scroll_filter: types.Filter | None = None,
+        limit: int = 10,
+        with_payload: types.WithPayloadInterface = True,
+        with_vectors: types.WithVector = False,
+    ) -> tuple[list[types.Record], types.PointId | None]:
+        order_by = self._validate_order_by(order_by)
 
         value_and_ids: list[tuple[OrderValue, ExtendedPointId, int]] = []
 

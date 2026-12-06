@@ -1,3 +1,5 @@
+import pytest
+
 from qdrant_client.http import models
 from qdrant_client.local.qdrant_local import QdrantLocal
 
@@ -121,3 +123,22 @@ def test_facet_and_order_by_require_appropriate_payload_index(tmp_path):
     with pytest.raises(ValueError, match="No range index for 'order_by' key: 'n'"):
         reloaded.scroll(COLLECTION_NAME, order_by=models.OrderBy(key="n"))
     reloaded.close()
+
+
+def test_scroll_order_by_empty_collection_requires_index():
+    client = QdrantLocal(":memory:")
+    client.create_collection(
+        collection_name=COLLECTION_NAME,
+        vectors_config=models.VectorParams(size=4, distance=models.Distance.COSINE),
+    )
+
+    with pytest.raises(ValueError, match="No range index for 'order_by' key: 'n'"):
+        client.scroll(COLLECTION_NAME, order_by="n")
+
+    client.create_payload_index(
+        COLLECTION_NAME, field_name="n", field_schema=models.PayloadSchemaType.INTEGER
+    )
+    records, next_offset = client.scroll(COLLECTION_NAME, order_by="n")
+    assert records == []
+    assert next_offset is None
+    client.close()

@@ -27,6 +27,7 @@ from qdrant_client.local.local_collection import (
     LocalCollection,
     DEFAULT_VECTOR_NAME,
     ignore_mentioned_ids_filter,
+    parse_payload_schema,
     to_jsonable_python,
 )
 from qdrant_client.local.payload_value_setter import merge_payload
@@ -166,14 +167,9 @@ class QdrantLocal(QdrantBase):
                         for field_name, params in indexes.items()
                     }
                 if "payload_indexes" in meta:
-                    from pydantic import TypeAdapter
-
-                    schema_adapter = TypeAdapter(
-                        rest_models.PayloadSchemaType | rest_models.PayloadSchemaParams
-                    )
                     for collection_name, indexes in meta["payload_indexes"].items():
                         self.collections[collection_name].payload_indexes = {
-                            field_name: schema_adapter.validate_python(params)
+                            field_name: parse_payload_schema(params)
                             for field_name, params in indexes.items()
                         }
 
