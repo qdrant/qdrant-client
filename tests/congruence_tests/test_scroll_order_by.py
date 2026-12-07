@@ -104,6 +104,15 @@ def test_simple_scroll() -> None:
 
     local_client = init_local()
     init_client(local_client, fixture_points)
+    local_client.create_payload_index(
+        COLLECTION_NAME, "rand_digit", models.PayloadSchemaType.INTEGER
+    )
+    local_client.create_payload_index(
+        COLLECTION_NAME, "rand_number", models.PayloadSchemaType.FLOAT
+    )
+    local_client.create_payload_index(
+        COLLECTION_NAME, "rand_datetime", models.PayloadSchemaType.DATETIME
+    )
 
     http_client = init_remote()
     init_client(http_client, fixture_points)

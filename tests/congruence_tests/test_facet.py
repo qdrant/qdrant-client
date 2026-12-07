@@ -35,6 +35,15 @@ def fixture_points() -> list[models.PointStruct]:
 def local_client(fixture_points) -> QdrantClient:
     client = init_local()
     init_client(client, fixture_points)
+    for key, schema in [
+        (INT_KEY, models.PayloadSchemaType.INTEGER),
+        (INT_ID_KEY, models.PayloadSchemaType.INTEGER),
+        (UUID_KEY, models.PayloadSchemaType.UUID),
+        (STRING_KEY, models.PayloadSchemaType.KEYWORD),
+        (STRING_ID_KEY, models.PayloadSchemaType.KEYWORD),
+        (BOOL_KEY, models.PayloadSchemaType.BOOL),
+    ]:
+        client.create_payload_index(COLLECTION_NAME, key, schema)
     return client
 
 
@@ -204,6 +213,11 @@ def test_other_types_in_local():
         points=[models.PointStruct(id=3, vector={}, payload={"a": {"b": 1}})],
     )
 
+    client.create_payload_index(
+        collection_name=collection_name,
+        field_name="a",
+        field_schema=models.PayloadSchemaType.KEYWORD,
+    )
     # Assertion is that it doesn't raise an exception
     client.facet(collection_name=collection_name, key="a")
 

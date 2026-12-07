@@ -75,6 +75,8 @@ def _normalize_payload_schema(
 ) -> models.PayloadSchemaType | models.PayloadSchemaParams | None:
     if isinstance(field_schema, int):
         return GrpcToRest.convert_payload_schema_type(field_schema)
+    if isinstance(field_schema, grpc.PayloadIndexParams):
+        return GrpcToRest.convert_payload_schema_params(field_schema)
     if isinstance(field_schema, (models.PayloadSchemaType, *get_args(models.PayloadSchemaParams))):
         return field_schema
     return None
