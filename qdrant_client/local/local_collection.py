@@ -85,7 +85,22 @@ def _normalize_payload_schema(
 def _is_facet_index(schema: models.PayloadSchemaType | models.PayloadSchemaParams | None) -> bool:
     if schema is None:
         return False
+    if isinstance(schema, models.IntegerIndexParams) and schema.lookup is False:
+        return False
     return schema in _FACET_SCHEMA_TYPES or isinstance(schema, _FACET_PARAM_TYPES)
+
+
+def _validate_prefetch_order_by(
+    prefetch: types.Prefetch | list[types.Prefetch] | None,
+    validate_order_by: Any,
+) -> None:
+    if prefetch is None:
+        return
+    prefetches = prefetch if isinstance(prefetch, list) else [prefetch]
+    for item in prefetches:
+        if isinstance(item.query, models.OrderByQuery):
+            validate_order_by(item.query.order_by)
+        _validate_prefetch_order_by(item.prefetch, validate_order_by)
 
 
 def _is_range_index(schema: models.PayloadSchemaType | models.PayloadSchemaParams | None) -> bool:
@@ -1022,6 +1037,7 @@ class LocalCollection:
         self._validate_with_payload(with_payload)
         if isinstance(query, models.OrderByQuery):
             self._validate_order_by(query.order_by)
+        _validate_prefetch_order_by(prefetch, self._validate_order_by)
         self._validate_text_queries(query, using, prefetch, search_params)
 
         prefetches = []

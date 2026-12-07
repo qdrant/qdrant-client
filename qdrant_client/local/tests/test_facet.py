@@ -161,3 +161,22 @@ def test_scroll_order_by_empty_collection_requires_index():
     assert records == []
     assert next_offset is None
     client.close()
+
+
+def test_facet_requires_lookup_enabled_integer_index():
+    import pytest
+
+    client = QdrantLocal(":memory:")
+    client.create_collection(COLLECTION_NAME, vectors_config={})
+    client.upsert(
+        COLLECTION_NAME,
+        points=[models.PointStruct(id=1, vector={}, payload={"n": 3})],
+    )
+    client.create_payload_index(
+        COLLECTION_NAME,
+        field_name="n",
+        field_schema=models.IntegerIndexParams(type="integer", lookup=False),
+    )
+
+    with pytest.raises(ValueError, match="No appropriate index for faceting: 'n'"):
+        client.facet(COLLECTION_NAME, key="n")
