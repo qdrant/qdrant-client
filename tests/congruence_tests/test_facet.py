@@ -254,6 +254,8 @@ def test_mixed_scalar_types():
 
     local_client = init_local()
     init_client(local_client, points, collection_name, vectors_config=vectors_config)
+    for key, schema, _ in MIXED_TYPE_INDEXES:
+        local_client.create_payload_index(collection_name, key, field_schema=schema)
 
     remote_client = init_remote()
     init_client(remote_client, points, collection_name, vectors_config=vectors_config)

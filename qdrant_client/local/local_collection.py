@@ -1020,6 +1020,8 @@ class LocalCollection:
         Assumes all vectors have been homogenized so that there are no ids in the inputs
         """
         self._validate_with_payload(with_payload)
+        if isinstance(query, models.OrderByQuery):
+            self._validate_order_by(query.order_by)
         self._validate_text_queries(query, using, prefetch, search_params)
 
         prefetches = []
