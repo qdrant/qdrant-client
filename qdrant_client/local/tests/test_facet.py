@@ -97,6 +97,14 @@ def test_facet_and_order_by_require_appropriate_payload_index(tmp_path):
     with pytest.raises(ValueError, match="No range index for 'order_by' key: 'n'"):
         client.scroll(COLLECTION_NAME, order_by=models.OrderBy(key="n"))
 
+    client.create_payload_index(
+        COLLECTION_NAME,
+        field_name="n",
+        field_schema=models.IntegerIndexParams(type="integer", range=False),
+    )
+    with pytest.raises(ValueError, match="No range index for 'order_by' key: 'n'"):
+        client.scroll(COLLECTION_NAME, order_by=models.OrderBy(key="n"))
+
     # Incompatible index types are rejected as well.
     client.create_payload_index(COLLECTION_NAME, field_name="grp", field_schema=models.PayloadSchemaType.FLOAT)
     client.create_payload_index(COLLECTION_NAME, field_name="n", field_schema=models.PayloadSchemaType.KEYWORD)

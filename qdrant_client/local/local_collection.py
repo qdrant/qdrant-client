@@ -89,6 +89,8 @@ def _is_facet_index(schema: models.PayloadSchemaType | models.PayloadSchemaParam
 def _is_range_index(schema: models.PayloadSchemaType | models.PayloadSchemaParams | None) -> bool:
     if schema is None:
         return False
+    if isinstance(schema, models.IntegerIndexParams) and schema.range is False:
+        return False
     return schema in _RANGE_SCHEMA_TYPES or isinstance(schema, _RANGE_PARAM_TYPES)
 from qdrant_client.hybrid.formula import (
     evaluate_expression,
