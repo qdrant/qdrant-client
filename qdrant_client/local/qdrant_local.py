@@ -18,10 +18,12 @@ from uuid import uuid4
 
 import numpy as np
 
+from qdrant_client import grpc
 from qdrant_client.common.client_warnings import show_warning, show_warning_once
 from qdrant_client._pydantic_compat import to_dict
 from qdrant_client.client_base import QdrantBase
 from qdrant_client.conversions import common_types as types
+from qdrant_client.conversions.conversion import GrpcToRest
 from qdrant_client.http import models as rest_models
 from qdrant_client.local.local_collection import (
     LocalCollection,
@@ -334,6 +336,9 @@ class QdrantLocal(QdrantBase):
         Resolves any possible ids into vectors and returns a new query object, along with a set of the mentioned
         point ids that should be filtered when searching.
         """
+
+        if isinstance(lookup_from, grpc.LookupLocation):
+            lookup_from = GrpcToRest.convert_lookup_location(lookup_from)
 
         lookup_collection_name = lookup_from.collection if lookup_from else collection_name
         collection = self._get_collection(lookup_collection_name)
