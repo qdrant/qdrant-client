@@ -149,7 +149,10 @@ def _migrate_collection(
         batch_size (int, optional): Scroll page size. Points are uploaded in batches of 64, the
             `upload_points` default. Defaults to 100.
     """
-    records, next_offset = source_client.scroll(collection_name, limit=2, with_vectors=True)
+    # Probe with a small first page without exceeding the requested page size.
+    records, next_offset = source_client.scroll(
+        collection_name, limit=min(2, batch_size), with_vectors=True
+    )
     dest_client.upload_points(collection_name, records, wait=True)  # type: ignore
     while next_offset is not None:
         records, next_offset = source_client.scroll(
