@@ -268,9 +268,7 @@ def compare_group_hits(hits_1: list, hits_2: list, rel_tol: float = 1e-4) -> Non
     may be worse, but never better, and the remote group may not be larger.
     """
     compare_scored_record(hits_1[0], hits_2[0], 0)
-    assert len(hits_2) <= len(
-        hits_1
-    ), f"len(hits_1) = {len(hits_1)}, len(hits_2) = {len(hits_2)}"
+    assert len(hits_2) <= len(hits_1), f"len(hits_1) = {len(hits_1)}, len(hits_2) = {len(hits_2)}"
 
     # infer score ordering from the exact side
     larger_is_better = hits_1[0].score >= hits_1[-1].score
@@ -330,6 +328,7 @@ def compare_client_results(
 ) -> None:
     # context search can have many points with the same 0.0 score
     is_context_search = kwargs.pop("is_context_search", False)
+    abs_tol = kwargs.pop("abs_tol", 1e-6)
 
     # get results from both clients
     res1 = foo(client1, **kwargs)
@@ -348,14 +347,14 @@ def compare_client_results(
             sorted_2 = sorted(res2, key=lambda x: (x.id))
             compare_records(sorted_1, sorted_2, abs_tol=1e-5)
         else:
-            compare_records(res1, res2)
+            compare_records(res1, res2, abs_tol=abs_tol)
     elif isinstance(res1, models.QueryResponse) and isinstance(res2, models.QueryResponse):
         if is_context_search is True:
             sorted_1 = sorted(res1.points, key=lambda x: (x.id))
             sorted_2 = sorted(res2.points, key=lambda x: (x.id))
             compare_records(sorted_1, sorted_2, abs_tol=1e-5)
         else:
-            compare_records(res1.points, res2.points)
+            compare_records(res1.points, res2.points, abs_tol=abs_tol)
     elif isinstance(res1, models.SearchMatrixOffsetsResponse):
         assert res1.ids == res2.ids, f"res1.ids = {res1.ids}, res2.ids = {res2.ids}"
         # compare scores with margin
@@ -392,7 +391,7 @@ def compare_client_results(
             group_2 = groups_2[i]
 
             assert (
-                group_1.hits[0].score - group_2.hits[0].score < 1e-4
+                abs(group_1.hits[0].score - group_2.hits[0].score) < 1e-4
             ), f"groups_1[{i}].hits[0].score = {group_1.hits[0].score}, groups_2[{i}].hits[0].score = {group_2.hits[0].score}"
 
             # We can't assert ids because they are not stable, order of groups with same score is guaranteed
@@ -402,11 +401,41 @@ def compare_client_results(
 
             if group_1.id == group_2.id:
                 compare_group_hits(group_1.hits, group_2.hits)
+                if group_1.lookup is None or group_2.lookup is None:
+                    assert (
+                        group_1.lookup == group_2.lookup
+                    ), f"groups_1[{i}].lookup = {group_1.lookup}, groups_2[{i}].lookup = {group_2.lookup}"
+                else:
+                    compare_records([group_1.lookup], [group_2.lookup])
             else:
                 # If group ids are different, but scores are the same, we assume that the top hits are the same
                 compare_scored_record(group_1.hits[0], group_2.hits[0], 0)
     else:
         assert res1 == res2
+
+
+def has_near_tie_at_limit(
+    client: QdrantBase,
+    query: Any,
+    using: str,
+    limit: int,
+    query_filter: models.Filter | None = None,
+    rel_tol: float = 1e-5,
+) -> bool:
+    """Whether the last point kept by `limit` and the first one cut off score almost the same.
+
+    Local mode and core don't compute scores bit for bit alike (numpy against core's float32
+    SIMD), the same point's score differs by about 1e-7 relative. Two candidates closer than
+    that around a limit can be kept on one side and cut on the other. That is invisible in a
+    plain top-k, but a later stage, like rescoring prefetched candidates by another vector,
+    turns it into a large difference.
+    """
+    points = client.query_points(
+        COLLECTION_NAME, query=query, using=using, query_filter=query_filter, limit=limit + 1
+    ).points
+    return len(points) > limit and math.isclose(
+        points[limit - 1].score, points[limit].score, rel_tol=rel_tol
+    )
 
 
 def init_client(

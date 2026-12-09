@@ -18,6 +18,7 @@ from tests.congruence_tests.test_common import (
     text_vector_size,
 )
 from tests.fixtures.filters import one_random_filter_please
+from tests.utils import read_version
 
 LOOKUP_COLLECTION_NAME = "lookup_collection"
 
@@ -122,41 +123,19 @@ class TestGroupSearcher:
             group_size=self.group_size,
         )
 
-    def group_search_score_threshold(self, client: QdrantBase) -> models.GroupsResult:
-        res1 = client.query_points_groups(
+    def group_search_score_threshold(
+        self, client: QdrantBase, score_threshold: float
+    ) -> models.GroupsResult:
+        return client.query_points_groups(
             collection_name=COLLECTION_NAME,
             using="text",
             query=self.query_text,
             with_payload=models.PayloadSelectorExclude(exclude=["city.geo", "rand_number"]),
             limit=self.limit,
             group_by=self.group_by,
-            score_threshold=0.9,
+            score_threshold=score_threshold,
             group_size=self.group_size,
         )
-
-        res2 = client.query_points_groups(
-            collection_name=COLLECTION_NAME,
-            using="text",
-            query=self.query_text,
-            with_payload=models.PayloadSelectorExclude(exclude=["city.geo", "rand_number"]),
-            limit=self.limit,
-            group_by=self.group_by,
-            score_threshold=0.95,
-            group_size=self.group_size,
-        )
-
-        res3 = client.query_points_groups(
-            collection_name=COLLECTION_NAME,
-            using="text",
-            query=self.query_text,
-            with_payload=models.PayloadSelectorExclude(exclude=["city.geo", "rand_number"]),
-            limit=self.limit,
-            group_by=self.group_by,
-            score_threshold=0.1,
-            group_size=self.group_size,
-        )
-
-        return models.GroupsResult(groups=res1.groups + res2.groups + res3.groups)
 
     def group_search_text_select_payload(self, client: QdrantBase) -> models.GroupsResult:
         return client.query_points_groups(
@@ -224,7 +203,19 @@ class TestGroupSearcher:
 
 
 def group_by_keys():
-    return ["id", "rand_digit", "two_words", "city.name", "maybe", "maybe_null"]
+    keys = [
+        "id",
+        "rand_digit",
+        "two_words",
+        "city.name",
+        "maybe",
+        "maybe_null",
+        "nested_array[]",
+    ]
+    major, minor, patch, dev = read_version()
+    if not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 19, 2):
+        return keys  # group_by on a path with an array index finds no groups before 1.19.2
+    return keys + ["two_words[0]", "nested.array[0].word", "nested_array[0]"]
 
 
 def test_group_search_types():
@@ -284,9 +275,16 @@ def test_simple_group_search():
     compare_client_results(local_client, remote_client, searcher.group_search_text)
     compare_client_results(local_client, remote_client, searcher.group_search_image)
     compare_client_results(local_client, remote_client, searcher.group_search_code)
-    compare_client_results(local_client, remote_client, searcher.group_search_image_with_lookup)
-    compare_client_results(local_client, remote_client, searcher.group_search_image_with_lookup_2)
-    compare_client_results(local_client, remote_client, searcher.group_search_score_threshold)
+    # one comparison per response: a point in several groups (e.g. by `nested_array[]`) can tie
+    # them on score, the tied groups may differ between local and remote, and in merged responses
+    # the shifted pairing would compare a group with the same id from another threshold
+    for score_threshold in (0.9, 0.95, 0.1):
+        compare_client_results(
+            local_client,
+            remote_client,
+            searcher.group_search_score_threshold,
+            score_threshold=score_threshold,
+        )
     compare_client_results(local_client, remote_client, searcher.group_search_text_select_payload)
     compare_client_results(local_client, remote_client, searcher.group_search_image_select_vector)
     compare_client_results(local_client, remote_client, searcher.group_search_payload_exclude)
@@ -303,6 +301,12 @@ def test_simple_group_search():
         except AssertionError as e:
             print(f"\nFailed with filter {query_filter}")
             raise e
+
+    # lookup points have ids 0..6: group by all 10 digits so most groups have a lookup
+    searcher.group_by = "rand_digit"
+    searcher.limit = 10
+    compare_client_results(local_client, remote_client, searcher.group_search_image_with_lookup)
+    compare_client_results(local_client, remote_client, searcher.group_search_image_with_lookup_2)
 
 
 def test_single_vector():
@@ -425,3 +429,60 @@ def test_group_search_value_types():
             (type(group.id), group.id, tuple(hit.id for hit in group.hits))
             for group in result.groups
         } == expected_groups
+
+
+def test_group_by_array_index():
+    """`group_by` paths with an array index, and values which are arrays themselves.
+
+    The server fetches the group candidates with the path's indices widened to `[]` and reads
+    the values as from the full payload, then unwraps every value one level if it is an array.
+    So `m[1]` groups `{"m": [[1, 2], [3, 4]]}` by 3 and 4, and `m[]` by all four numbers.
+    """
+    points = [
+        models.PointStruct(
+            id=1,
+            vector=[1.0, 0.0],
+            payload={"arr": [{"x": "a"}, {"x": "b"}], "m": [[1, 2], [3, 4]]},
+        ),
+        models.PointStruct(
+            id=2,
+            vector=[2.0, 0.0],
+            payload={"arr": [{"x": "c"}, {"x": ["d", "e"]}], "m": [[5], [6, True]]},
+        ),
+        models.PointStruct(
+            id=3, vector=[3.0, 0.0], payload={"arr": [7, {"x": "f"}, [{"x": "g"}]], "m": [8]}
+        ),
+    ]
+    # point 3's `arr[1]` is not an object and `arr[2]` holds an array; a bool in point 2's
+    # `m[1]` drops the whole point for `m[1]` and `m[]`, but not for `m[0]`
+    expected = {
+        "arr[0].x": {("a", (1,)), ("c", (2,))},
+        "arr[1].x": {("b", (1,)), ("d", (2,)), ("e", (2,)), ("f", (3,))},
+        "arr[].x": {("a", (1,)), ("b", (1,)), ("c", (2,)), ("d", (2,)), ("e", (2,)), ("f", (3,))},
+        "arr[2][0].x": {("g", (3,))},
+        "m[0]": {(1, (1,)), (2, (1,)), (5, (2,)), (8, (3,))},
+        "m[1]": {(3, (1,)), (4, (1,))},
+        "m[]": {(1, (1,)), (2, (1,)), (3, (1,)), (4, (1,)), (8, (3,))},
+        "m[][0]": {(1, (1,)), (3, (1,)), (5, (2,)), (6, (2,))},
+    }
+    major, minor, patch, dev = read_version()
+    if not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 19, 2):
+        # group_by on a path with an array index finds no groups before 1.19.2
+        expected = {key: expected[key] for key in ("arr[].x", "m[]")}
+
+    vectors_config = models.VectorParams(size=2, distance=models.Distance.DOT)
+
+    local_client = init_local()
+    init_client(local_client, points, vectors_config=vectors_config)
+
+    remote_client = init_remote()
+    init_client(remote_client, points, vectors_config=vectors_config)
+
+    for group_by, expected_groups in expected.items():
+        for client in (local_client, remote_client):
+            result = client.query_points_groups(
+                COLLECTION_NAME, group_by=group_by, query=[1.0, 0.0], limit=10, group_size=10
+            )
+            assert {
+                (group.id, tuple(sorted(hit.id for hit in group.hits))) for group in result.groups
+            } == expected_groups, group_by

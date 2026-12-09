@@ -15,7 +15,7 @@ from httpx import Timeout
 from grpc import Compression, RpcError
 
 import qdrant_client.http.exceptions
-from qdrant_client import QdrantClient, models
+from qdrant_client import QdrantClient, grpc as q_grpc, models
 from qdrant_client._pydantic_compat import to_dict
 from qdrant_client.conversions.common_types import PointVectors, StrictModeConfig
 from qdrant_client.common.client_exceptions import ResourceExhaustedResponse
@@ -52,6 +52,7 @@ from qdrant_client.models import (
     VectorParamsDiff,
 )
 from qdrant_client.qdrant_remote import QdrantRemote
+from qdrant_client.uploader import grpc_uploader
 from qdrant_client.uploader.grpc_uploader import payload_to_grpc
 from tests.congruence_tests.test_common import (
     generate_fixtures,
@@ -1065,6 +1066,32 @@ def test_points_crud(prefer_grpc):
 
 
 @pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_url_reserved_chars_in_names(prefer_grpc):
+    client = QdrantClient(prefer_grpc=prefer_grpc, timeout=TIMEOUT)
+    # REST used to cut the name at `#` and send requests to `/collections/client_test`
+    collection_name = f"{COLLECTION_NAME}#1"
+    for name in (COLLECTION_NAME, collection_name):
+        if client.collection_exists(name):
+            client.delete_collection(name)
+        client.create_collection(
+            name, vectors_config=VectorParams(size=DIM, distance=Distance.DOT)
+        )
+
+    client.create_payload_index(collection_name, "user", PayloadSchemaType.KEYWORD)
+    client.create_payload_index(collection_name, '"user#id"', PayloadSchemaType.KEYWORD)
+    client.delete_payload_index(collection_name, '"user#id"')
+    assert list(client.get_collection(collection_name).payload_schema) == ["user"]
+
+    # `..` would turn the request into `DELETE /collections/client_test`
+    with pytest.raises(RpcError if prefer_grpc else ValueError):
+        client.delete_payload_index(COLLECTION_NAME, "..")
+
+    client.delete_collection(collection_name)
+    assert not client.collection_exists(collection_name)
+    assert client.collection_exists(COLLECTION_NAME)
+
+
+@pytest.mark.parametrize("prefer_grpc", [False, True])
 def test_quantization_config(prefer_grpc):
     client = QdrantClient(prefer_grpc=prefer_grpc, timeout=TIMEOUT)
     if client.collection_exists(COLLECTION_NAME):
@@ -1970,6 +1997,29 @@ def test_grpc_compression():
         QdrantClient(prefer_grpc=True, grpc_compression="gzip")
 
 
+def test_grpc_compression_upload(mocker):
+    """Check that upload_points sends batches over a channel with the client's compression."""
+    client = QdrantClient(prefer_grpc=True, grpc_compression=Compression.Gzip)
+    if client.collection_exists(COLLECTION_NAME):
+        client.delete_collection(COLLECTION_NAME)
+    client.create_collection(
+        COLLECTION_NAME,
+        vectors_config=VectorParams(size=DIM, distance=Distance.DOT),
+    )
+
+    get_channel_spy = mocker.spy(grpc_uploader, "get_channel")
+    client.upload_points(
+        COLLECTION_NAME,
+        points=[PointStruct(id=idx, vector=np.random.rand(DIM).tolist()) for idx in range(10)],
+        wait=True,
+    )
+    get_channel_spy.assert_called()
+    assert get_channel_spy.call_args.kwargs.get("compression") == Compression.Gzip
+    assert client.count(COLLECTION_NAME).count == 10
+
+    client.delete_collection(COLLECTION_NAME)
+
+
 def test_auth_token_provider():
     """Check that the token provided is called for both http and grpc clients."""
     token = ""
@@ -2029,6 +2079,37 @@ def test_auth_token_provider():
     assert token == "token_2"
 
 
+@pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_auth_token_provider_upload(prefer_grpc):
+    """Check that upload_points authenticates with the token provider."""
+    call_num = 0
+
+    def auth_token_provider():
+        nonlocal call_num
+        call_num += 1
+        return f"token_{call_num}"
+
+    client = QdrantClient(
+        prefer_grpc=prefer_grpc, check_compatibility=False, auth_token_provider=auth_token_provider
+    )
+    if client.collection_exists(COLLECTION_NAME):
+        client.delete_collection(COLLECTION_NAME)
+    client.create_collection(
+        COLLECTION_NAME,
+        vectors_config=VectorParams(size=DIM, distance=Distance.DOT),
+    )
+
+    calls_before = call_num
+    client.upload_points(
+        COLLECTION_NAME,
+        points=[PointStruct(id=idx, vector=np.random.rand(DIM).tolist()) for idx in range(10)],
+        wait=True,
+    )
+    assert call_num > calls_before
+
+    client.delete_collection(COLLECTION_NAME)
+
+
 def test_async_auth_token_provider():
     """Check that initialization fails if async auth_token_provider is provided to sync client."""
     token = ""
@@ -2046,6 +2127,8 @@ def test_async_auth_token_provider():
         match="Synchronous token provider is not set.",
     ):
         client.get_collections()
+    with pytest.raises(ValueError, match="require a synchronous auth_token_provider"):
+        client.upload_points(COLLECTION_NAME, points=[PointStruct(id=0, vector=[0.1] * DIM)])
 
     assert token == ""
 
@@ -2054,6 +2137,8 @@ def test_async_auth_token_provider():
         ValueError, match="Synchronous channel requires synchronous auth token provider."
     ):
         client.get_collections()
+    with pytest.raises(ValueError, match="require a synchronous auth_token_provider"):
+        client.upload_points(COLLECTION_NAME, points=[PointStruct(id=0, vector=[0.1] * DIM)])
 
     assert token == ""
 
@@ -2139,7 +2224,11 @@ def test_create_payload_index(prefer_grpc):
     initialize_fixture_collection(client, COLLECTION_NAME, vectors_config={})
 
     client.create_payload_index(
-        COLLECTION_NAME, "keyword", models.PayloadSchemaType.KEYWORD, wait=True
+        COLLECTION_NAME,
+        "keyword",
+        models.PayloadSchemaType.KEYWORD,
+        wait=True,
+        ordering=models.WriteOrdering.STRONG,
     )
     client.create_payload_index(
         COLLECTION_NAME, "integer", models.PayloadSchemaType.INTEGER, wait=True
@@ -2238,6 +2327,8 @@ def test_create_payload_index(prefer_grpc):
         models.BoolIndexParams(type=models.BoolIndexType.BOOL),
         wait=True,
     )
+
+    client.delete_payload_index(COLLECTION_NAME, "keyword", ordering=models.WriteOrdering.STRONG)
 
 
 @pytest.mark.parametrize("prefer_grpc", (False, True))
@@ -2671,6 +2762,40 @@ def test_create_payload_index_enable_hnsw(prefer_grpc: bool):
 
 
 @pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_create_text_payload_index_without_tokenizer(prefer_grpc: bool):
+    client = QdrantClient(prefer_grpc=prefer_grpc)
+    if client.collection_exists(COLLECTION_NAME):
+        client.delete_collection(COLLECTION_NAME, timeout=TIMEOUT)
+    client.create_collection(
+        collection_name=COLLECTION_NAME,
+        vectors_config=models.VectorParams(size=DIM, distance=models.Distance.DOT),
+        timeout=TIMEOUT,
+    )
+
+    # the server rejects an unset tokenizer over grpc, REST defaults it to word
+    client.create_payload_index(
+        COLLECTION_NAME,
+        field_name="text_field",
+        field_schema=models.TextIndexParams(type=models.TextIndexType.TEXT),
+        wait=True,
+    )
+
+    grpc_params = q_grpc.PayloadIndexParams(
+        text_index_params=q_grpc.TextIndexParams(lowercase=True)
+    )
+    client.create_payload_index(
+        COLLECTION_NAME, field_name="grpc_text_field", field_schema=grpc_params, wait=True
+    )
+    # the params passed by the user are not modified
+    assert grpc_params.text_index_params.tokenizer == q_grpc.TokenizerType.Unknown
+
+    payload_schema = client.get_collection(COLLECTION_NAME).payload_schema
+    assert payload_schema["text_field"].params.tokenizer == models.TokenizerType.WORD
+    assert payload_schema["grpc_text_field"].params.tokenizer == models.TokenizerType.WORD
+    assert payload_schema["grpc_text_field"].params.lowercase is True
+
+
+@pytest.mark.parametrize("prefer_grpc", [False, True])
 def test_memory_placement(prefer_grpc):
     """Memory placement can be set on every component that accepts it.
 
@@ -2728,6 +2853,36 @@ def test_memory_placement(prefer_grpc):
 
 
 @pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_id_tracker_memory_placement(prefer_grpc):
+    major, minor, patch, dev = read_version()
+    if not (major is None or dev):
+        if (major, minor, patch) < (1, 19, 2):
+            pytest.skip("Id tracker params are supported as of qdrant 1.19.2")
+
+    client = QdrantClient(prefer_grpc=prefer_grpc, timeout=TIMEOUT)
+    if client.collection_exists(COLLECTION_NAME):
+        client.delete_collection(COLLECTION_NAME)
+
+    client.create_collection(
+        COLLECTION_NAME,
+        vectors_config=models.VectorParams(size=DIM, distance=models.Distance.DOT),
+        id_tracker=models.IdTrackerParams(memory=models.Memory.COLD),
+    )
+    config = client.get_collection(COLLECTION_NAME).config
+    assert config.params.id_tracker.memory == models.Memory.COLD
+
+    # id tracker placement can also be updated through the collection params diff
+    client.update_collection(
+        COLLECTION_NAME,
+        collection_params=models.CollectionParamsDiff(
+            id_tracker=models.IdTrackerParams(memory=models.Memory.CACHED)
+        ),
+    )
+    config = client.get_collection(COLLECTION_NAME).config
+    assert config.params.id_tracker.memory == models.Memory.CACHED
+
+
+@pytest.mark.parametrize("prefer_grpc", [False, True])
 def test_keyword_index_prefix(prefer_grpc):
     major, minor, patch, dev = read_version()
     if not (major is None or dev):
@@ -2758,3 +2913,49 @@ def test_keyword_index_prefix(prefer_grpc):
     )
     schema = client.get_collection(COLLECTION_NAME).payload_schema["keyword_no_prefix"]
     assert not schema.params.prefix
+
+
+@pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_get_optimizations(prefer_grpc):
+    major, minor, patch, dev = read_version()
+    if not (major is None or dev):
+        if (major, minor, patch) < (1, 17, 0):
+            pytest.skip("Get optimizations is supported as of qdrant 1.17.0")
+
+    client = QdrantClient(prefer_grpc=prefer_grpc, timeout=TIMEOUT)
+    if client.collection_exists(COLLECTION_NAME):
+        client.delete_collection(COLLECTION_NAME)
+    client.create_collection(
+        COLLECTION_NAME,
+        vectors_config=models.VectorParams(size=DIM, distance=models.Distance.DOT),
+    )
+
+    optimizations = client.get_optimizations(COLLECTION_NAME)
+    assert optimizations.queued is None
+    assert optimizations.completed is None
+    assert optimizations.idle_segments is None
+
+    optimizations = client.get_optimizations(COLLECTION_NAME, with_="queued")
+    assert optimizations.queued is not None
+    assert optimizations.completed is None
+    assert optimizations.idle_segments is None
+
+    optimizations = client.get_optimizations(
+        COLLECTION_NAME, with_=["queued", "completed", "idle_segments"]
+    )
+    assert optimizations.queued is not None
+    assert optimizations.completed is not None
+    assert optimizations.idle_segments is not None
+
+    # server ignores `completed_limit` unless completed optimizations are requested
+    optimizations = client.get_optimizations(COLLECTION_NAME, completed_limit=1)
+    assert optimizations.queued is None
+    assert optimizations.completed is not None
+    assert optimizations.idle_segments is None
+
+    optimizations = client.get_optimizations(
+        COLLECTION_NAME, completed_limit=1, with_=["queued", "completed"]
+    )
+    assert optimizations.queued is not None
+    assert optimizations.completed is not None
+    assert optimizations.idle_segments is None
