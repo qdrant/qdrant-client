@@ -215,3 +215,56 @@ def test_get_collection_and_listing_expose_stats() -> None:
     summary = client.get_collections().collections[0]
     assert (summary.point_count, summary.size_bytes) == (None, 4096)
     client.close()
+
+
+def test_facet_sends_points_facet_and_converts_hits() -> None:
+    from qdrant_client import grpc
+    from qdrant_client.serverless.models import (
+        FacetValueHit,
+        FieldCondition,
+        Filter,
+        MatchValue,
+    )
+
+    class FakePoints:
+        def __init__(self) -> None:
+            self.requests: list[grpc.FacetCounts] = []
+
+        def Facet(
+            self, request: grpc.FacetCounts, timeout: Optional[float] = None
+        ) -> grpc.FacetResponse:
+            self.requests.append(request)
+            return grpc.FacetResponse(
+                hits=[
+                    grpc.FacetHit(value=grpc.FacetValue(string_value="Berlin"), count=3),
+                    grpc.FacetHit(value=grpc.FacetValue(integer_value=7), count=1),
+                ]
+            )
+
+    client = QdrantServerless(url="https://serverless.example.qdrant.io", api_key="secret")
+    fake = FakePoints()
+    client._remote._grpc_points_client_pool = [fake]  # type: ignore[list-item]
+
+    result = client.facet(
+        "a",
+        key="city",
+        facet_filter=Filter(must=[FieldCondition(key="country", match=MatchValue(value="DE"))]),
+        limit=5,
+        exact=True,
+    )
+
+    assert result.hits == [
+        FacetValueHit(value="Berlin", count=3),
+        FacetValueHit(value=7, count=1),
+    ]
+    (request,) = fake.requests
+    assert (request.collection_name, request.key, request.limit, request.exact) == (
+        "a",
+        "city",
+        5,
+        True,
+    )
+    assert request.filter.must[0].field.key == "country"
+    assert not request.HasField("read_consistency")
+    assert not request.HasField("shard_key_selector")
+    client.close()
