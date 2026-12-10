@@ -641,6 +641,47 @@ class QdrantServerless:
             timeout=timeout,
         )
 
+    def facet(
+        self,
+        collection_name: str,
+        key: str,
+        facet_filter: Optional[types.Filter] = None,
+        limit: int = 10,
+        exact: bool = False,
+        timeout: Optional[int] = None,
+    ) -> types.FacetResponse:
+        """Facet counts for the collection.
+
+        For a specific payload key, returns unique values along with their counts.
+        Higher counts come first in the results. Same as in the regular client,
+        minus `consistency` and `shard_key_selector`, which serverless does not support.
+
+        The key needs a payload index that supports exact match
+        (keyword, integer with lookup, uuid or bool).
+
+        Args:
+            collection_name: Name of the collection
+            key: Payload field to facet
+            facet_filter: Filter to apply
+            limit: Maximum number of hits to return
+            exact:
+                - If `True` - provide the exact count of points matching the filter.
+                - If `False` - provide the approximate count of points matching the filter.
+                  Works faster.
+            timeout: Overrides global timeout for this request. Unit is seconds.
+
+        Returns:
+            Unique values in the facet and the amount of points that they cover.
+        """
+        return self._remote.facet(
+            collection_name=collection_name,
+            key=key,
+            facet_filter=facet_filter,
+            limit=limit,
+            exact=exact,
+            timeout=timeout,
+        )
+
     def upsert(
         self,
         collection_name: str,
