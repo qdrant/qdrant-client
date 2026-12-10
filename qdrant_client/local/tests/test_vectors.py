@@ -39,3 +39,6 @@ def test_get_vectors_unknown_name_raises():
 
     with pytest.raises(ValueError, match="Not existing vector name error: missing"):
         collection._get_vectors(idx=0, with_vectors=["missing"])
+
+    with pytest.raises(ValueError, match="Not existing vector name error: x"):
+        collection._get_vectors(idx=0, with_vectors=["x", "y", "z"])

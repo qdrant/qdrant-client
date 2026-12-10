@@ -637,7 +637,7 @@ class LocalCollection:
             unknown = requested_names - all_names
             if unknown:
                 raise ValueError(
-                    f"Not existing vector name error: {next(iter(unknown))}"
+                    f"Not existing vector name error: {next(n for n in with_vectors if n not in all_names)}"
                 )
 
         def included(name: str) -> bool:
