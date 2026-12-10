@@ -222,7 +222,7 @@ def test_client_init():
 
     client = QdrantClient("localhost:6333/#http://example.com", check_compatibility=False)
     assert isinstance(client._client, QdrantRemote)
-    assert client._client.rest_uri == "http://localhost:6333"
+    assert client._client.rest_uri == "http://localhost:6333/"
 
     client = QdrantClient(":memory:", not_exist_param="test")
     assert isinstance(client._client, QdrantLocal)
