@@ -266,6 +266,34 @@ async def test_async_qdrant_client(prefer_grpc):
 
 
 @pytest.mark.asyncio
+async def test_async_qdrant_client_local_rejects_empty_relevance_feedback():
+    client = AsyncQdrantClient(":memory:")
+    try:
+        await client.create_collection(
+            collection_name=COLLECTION_NAME,
+            vectors_config=models.VectorParams(size=2, distance=models.Distance.EUCLID),
+        )
+        await client.upsert(
+            collection_name=COLLECTION_NAME,
+            points=[models.PointStruct(id=1, vector=[0.0, 1.0])],
+        )
+        query = models.RelevanceFeedbackQuery(
+            relevance_feedback=models.RelevanceFeedbackInput(
+                target=[1.0, 0.0],
+                feedback=[],
+                strategy=models.NaiveFeedbackStrategy(
+                    naive=models.NaiveFeedbackStrategyParams(a=0.5, b=1.0, c=0.7)
+                ),
+            )
+        )
+
+        with pytest.raises(ValueError, match="relevance feedback must not be empty"):
+            await client.query_points(collection_name=COLLECTION_NAME, query=query)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
 async def test_async_qdrant_client_local():
     major, minor, patch, dev = read_version()
     client = AsyncQdrantClient(":memory:")
