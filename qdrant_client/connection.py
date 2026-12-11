@@ -145,7 +145,7 @@ def header_adder_interceptor(
                         retry_after = None
                     break
             reason_phrase = response.details() if response.details() else ""
-            if retry_after:
+            if retry_after is not None:
                 raise ResourceExhaustedResponse(message=reason_phrase, retry_after_s=retry_after)
         return response
 
@@ -208,7 +208,7 @@ def header_adder_async_interceptor(
                             retry_after = None
                         break
                 reason_phrase = er.details() if er.details() else ""
-                if retry_after:
+                if retry_after is not None:
                     raise ResourceExhaustedResponse(
                         message=reason_phrase, retry_after_s=retry_after
                     ) from er
