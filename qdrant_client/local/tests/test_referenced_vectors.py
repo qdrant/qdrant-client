@@ -3,6 +3,7 @@ import copy
 import pytest
 
 
+from qdrant_client.local.async_qdrant_local import AsyncQdrantLocal
 from qdrant_client.local.qdrant_local import QdrantLocal
 from qdrant_client import models
 
@@ -133,3 +134,70 @@ def test_vector_dereferencing(client, query, using, lookup_from, expected, menti
 
     if mentioned:
         assert mentioned_ids == {1}
+
+
+def _listing_client():
+    client = QdrantLocal(":memory:")
+    client.create_collection(
+        "collection_default",
+        vectors_config=models.VectorParams(size=4, distance=models.Distance.DOT),
+    )
+    client.upsert(
+        "collection_default",
+        [models.PointStruct(id=1, vector=[0.25, 0.0, 0.0, 0.0], payload={"group": "a"})],
+    )
+    return client
+
+
+def test_listing_query_missing_lookup_from_raises():
+    client = _listing_client()
+    lookup_from = models.LookupLocation(collection="missing_lookup")
+
+    with pytest.raises(ValueError, match="Collection missing_lookup not found"):
+        client.query_points("collection_default", lookup_from=lookup_from)
+
+    with pytest.raises(ValueError, match="Collection missing_lookup not found"):
+        client.query_points_groups("collection_default", group_by="group", lookup_from=lookup_from)
+
+    with pytest.raises(ValueError, match="Collection missing_lookup not found"):
+        client.query_batch_points(
+            "collection_default", [models.QueryRequest(lookup_from=lookup_from)]
+        )
+
+
+def test_listing_query_existing_or_no_lookup_from():
+    client = _listing_client()
+
+    response = client.query_points(
+        "collection_default",
+        lookup_from=models.LookupLocation(collection="collection_default"),
+    )
+    assert [point.id for point in response.points] == [1]
+
+    response = client.query_points("collection_default")
+    assert [point.id for point in response.points] == [1]
+
+
+@pytest.mark.asyncio
+async def test_async_listing_query_missing_lookup_from_raises():
+    client = AsyncQdrantLocal(":memory:")
+    await client.create_collection(
+        "collection_default",
+        vectors_config=models.VectorParams(size=4, distance=models.Distance.DOT),
+    )
+    await client.upsert(
+        "collection_default",
+        [models.PointStruct(id=1, vector=[0.25, 0.0, 0.0, 0.0])],
+    )
+
+    with pytest.raises(ValueError, match="Collection missing_lookup not found"):
+        await client.query_points(
+            "collection_default",
+            lookup_from=models.LookupLocation(collection="missing_lookup"),
+        )
+
+    response = await client.query_points(
+        "collection_default",
+        lookup_from=models.LookupLocation(collection="collection_default"),
+    )
+    assert [point.id for point in response.points] == [1]

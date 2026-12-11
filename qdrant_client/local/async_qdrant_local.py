@@ -433,7 +433,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 idx="local_query_points_search_params_ignored",
                 stacklevel=5,
             )
-        if query is not None:
+        if query is not None or lookup_from is not None:
             (query, mentioned_ids) = self._resolve_query_input(
                 collection_name, query, using, lookup_from
             )
@@ -514,7 +514,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 idx="local_query_points_search_params_ignored",
                 stacklevel=5,
             )
-        if query is not None:
+        if query is not None or lookup_from is not None:
             (query, mentioned_ids) = self._resolve_query_input(
                 collection_name, query, using, lookup_from
             )
