@@ -298,6 +298,49 @@ def test_fusion_dbsf_score_threshold(qdrant: QdrantClient):
     )
 
 
+def test_score_threshold_f32_precision_bigger_is_better(qdrant: QdrantClient):
+    """Regression test for #1643.
+
+    Scores on the server are f32. A threshold like 2.9999999 rounds to 3.0 as
+    f32, so the server's strict comparison drops a point with score 3.0.
+    Local mode must do the same instead of comparing at float64 precision.
+    """
+    qdrant.create_collection(
+        "dot",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT),
+    )
+    qdrant.upsert(
+        "dot",
+        [models.PointStruct(id=i, vector=[float(i), 0.0]) for i in range(1, 6)],
+    )
+    result = qdrant.query_points(
+        "dot", query=[1.0, 0.0], limit=10, score_threshold=2.9999999
+    )
+    ids = [p.id for p in result.points]
+    assert ids == [5, 4], f"Expected [5, 4] (id=3 score=3.0 dropped), got {ids}"
+
+
+def test_score_threshold_f32_precision_smaller_is_better(qdrant: QdrantClient):
+    """Mirror case for Euclid distance (smaller-is-better).
+
+    A threshold of 3.0000001 rounds to 3.0 as f32, so the server drops a point
+    at distance 3.0. Local mode must do the same.
+    """
+    qdrant.create_collection(
+        "euclid",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.EUCLID),
+    )
+    qdrant.upsert(
+        "euclid",
+        [models.PointStruct(id=i, vector=[float(i), 0.0]) for i in range(1, 6)],
+    )
+    result = qdrant.query_points(
+        "euclid", query=[0.0, 0.0], limit=10, score_threshold=3.0000001
+    )
+    ids = [p.id for p in result.points]
+    assert 3 not in ids, f"id=3 (distance=3.0) should be dropped, got {ids}"
+
+
 @pytest.mark.parametrize("operation", ["points", "vectors_upsert", "vectors_update"])
 def test_idf_statistics_after_deletion(qdrant: QdrantClient, operation: str):
     """Deleting points or their sparse vectors has to take them out of the IDF statistics.
