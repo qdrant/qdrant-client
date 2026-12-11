@@ -1934,29 +1934,15 @@ class QdrantClient(QdrantFastembedMixin):
 
         """
 
-        def chain(*iterables: Iterable) -> Iterable:
-            for iterable in iterables:
-                yield from iterable
-
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
 
         if batch_size <= 0:
             raise ValueError(f"batch_size must be greater than 0, got {batch_size}")
 
         if not self.cloud_inference:
-            iter_points = iter(points)
-            requires_inference = False
-            try:
-                point = next(iter_points)
-                requires_inference = self._inference_inspector.inspect(point)
-                points = chain(iter([point]), iter_points)
-            except (StopIteration, StopAsyncIteration):
-                points = []
-
-            if requires_inference:
-                points = self._embed_models_strict(
-                    points, parallel=parallel, batch_size=self.local_inference_batch_size
-                )
+            points = self._embed_upload_items(
+                points, parallel=parallel, batch_size=self.local_inference_batch_size
+            )
 
         return self._client.upload_points(
             collection_name=collection_name,
@@ -2014,10 +2000,6 @@ class QdrantClient(QdrantFastembedMixin):
             update_mode: Allows to alter default upsert behavior, instead of inserting a point if it does not exist, or updating it if it does, can be set to insert-only or update-only strategies.
         """
 
-        def chain(*iterables: Iterable) -> Iterable:
-            for iterable in iterables:
-                yield from iterable
-
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
 
         if batch_size <= 0:
@@ -2029,21 +2011,10 @@ class QdrantClient(QdrantFastembedMixin):
             ids = require_length(ids, num_vectors, "ids")
             payload = require_length(payload, num_vectors, "payload")
 
-        if not self.cloud_inference:
-            if not isinstance(vectors, dict) and not isinstance(vectors, np.ndarray):
-                requires_inference = False
-                try:
-                    iter_vectors = iter(vectors)
-                    vector = next(iter_vectors)
-                    requires_inference = self._inference_inspector.inspect(vector)
-                    vectors = chain(iter([vector]), iter_vectors)
-                except (StopIteration, StopAsyncIteration):
-                    vectors = []
-
-                if requires_inference:
-                    vectors = self._embed_models_strict(
-                        vectors, parallel=parallel, batch_size=self.local_inference_batch_size
-                    )
+        if not self.cloud_inference and not isinstance(vectors, (dict, np.ndarray)):
+            vectors = self._embed_upload_items(
+                vectors, parallel=parallel, batch_size=self.local_inference_batch_size
+            )
 
         return self._client.upload_collection(
             collection_name=collection_name,
