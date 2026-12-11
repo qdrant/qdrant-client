@@ -454,6 +454,8 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             query, mentioned_ids = self._resolve_query_input(
                 collection_name, query, using, lookup_from
             )
+        elif lookup_from is not None:
+            self._get_collection(lookup_from.collection)
         prefetch = self._resolve_prefetches_input(prefetch, collection_name, mentioned_ids)
         query_filter = ignore_mentioned_ids_filter(query_filter, list(mentioned_ids))
         return collection.query_points(
@@ -536,6 +538,8 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             query, mentioned_ids = self._resolve_query_input(
                 collection_name, query, using, lookup_from
             )
+        elif lookup_from is not None:
+            self._get_collection(lookup_from.collection)
         prefetch = self._resolve_prefetches_input(prefetch, collection_name, mentioned_ids)
         query_filter = ignore_mentioned_ids_filter(query_filter, list(mentioned_ids))
         with_lookup_collection = None
@@ -999,7 +1003,6 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         update_mode: types.UpdateMode | None = None,
         **kwargs: Any,
     ) -> None:
-
         def uuid_generator() -> Generator[str, None, None]:
             while True:
                 yield str(uuid4())
