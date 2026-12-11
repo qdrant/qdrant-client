@@ -155,6 +155,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 (key, value) for key, value in self._grpc_headers if key.lower() != "api-key"
             ]
             self._rest_headers["api-key"] = api_key
+            self._grpc_headers = [
+                (name, value)
+                for name, value in self._grpc_headers
+                if name.lower() != "api-key"
+            ]
             self._grpc_headers.append(("api-key", api_key))
         client_version = importlib.metadata.version("qdrant-client")
         python_version = platform.python_version()
