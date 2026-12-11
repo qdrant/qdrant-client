@@ -407,6 +407,8 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         root filter.
         """
         if prefetch.query is None:
+            if prefetch.lookup_from is not None:
+                self._get_collection(prefetch.lookup_from.collection)
             return prefetch
         prefetch = deepcopy(prefetch)
         query, query_mentioned_ids = self._resolve_query_input(
@@ -454,6 +456,8 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             query, mentioned_ids = self._resolve_query_input(
                 collection_name, query, using, lookup_from
             )
+        elif lookup_from is not None:
+            self._get_collection(lookup_from.collection)
         prefetch = self._resolve_prefetches_input(prefetch, collection_name, mentioned_ids)
         query_filter = ignore_mentioned_ids_filter(query_filter, list(mentioned_ids))
         return collection.query_points(
@@ -536,6 +540,8 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             query, mentioned_ids = self._resolve_query_input(
                 collection_name, query, using, lookup_from
             )
+        elif lookup_from is not None:
+            self._get_collection(lookup_from.collection)
         prefetch = self._resolve_prefetches_input(prefetch, collection_name, mentioned_ids)
         query_filter = ignore_mentioned_ids_filter(query_filter, list(mentioned_ids))
         with_lookup_collection = None
