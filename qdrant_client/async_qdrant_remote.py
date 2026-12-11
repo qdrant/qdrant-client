@@ -2449,12 +2449,12 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         return snapshots
 
     async def create_snapshot(
-        self, collection_name: str, wait: bool = True, timeout: int | None = None, **kwargs: Any
+        self, collection_name: str, wait: bool = True, **kwargs: Any
     ) -> types.SnapshotDescription | None:
         if self._prefer_grpc:
             response = await self.grpc_snapshots.Create(
                 grpc.CreateSnapshotRequest(collection_name=collection_name, wait=wait),
-                timeout=timeout if timeout is not None else self._timeout,
+                timeout=self._timeout,
             )
             if not response.HasField("snapshot_description"):
                 return None
@@ -2475,7 +2475,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 ),
                 timeout=self._timeout,
             )
-            return True
+            return True if wait else None
         return (
             await self.openapi_client.snapshots_api.delete_snapshot(
                 collection_name=collection_name, snapshot_name=snapshot_name, wait=wait
@@ -2495,12 +2495,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         return snapshots
 
     async def create_full_snapshot(
-        self, wait: bool = True, timeout: int | None = None, **kwargs: Any
+        self, wait: bool = True, **kwargs: Any
     ) -> types.SnapshotDescription | None:
         if self._prefer_grpc:
             response = await self.grpc_snapshots.CreateFull(
-                grpc.CreateFullSnapshotRequest(wait=wait),
-                timeout=timeout if timeout is not None else self._timeout,
+                grpc.CreateFullSnapshotRequest(wait=wait), timeout=self._timeout
             )
             if not response.HasField("snapshot_description"):
                 return None
@@ -2515,7 +2514,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 grpc.DeleteFullSnapshotRequest(snapshot_name=snapshot_name, wait=wait),
                 timeout=self._timeout,
             )
-            return True
+            return True if wait else None
         return (
             await self.openapi_client.snapshots_api.delete_full_snapshot(
                 snapshot_name=snapshot_name, wait=wait
