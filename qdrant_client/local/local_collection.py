@@ -17,6 +17,7 @@ from qdrant_client import grpc as grpc
 from qdrant_client.common.client_warnings import show_warning_once
 from qdrant_client.common.validation import validate_batch_lengths
 from qdrant_client._pydantic_compat import (
+    PYDANTIC_V2,
     construct,
     to_dict,
     to_jsonable_python as _to_jsonable_python,
@@ -27,6 +28,87 @@ from qdrant_client.conversions.conversion import GrpcToRest
 from qdrant_client.http import models
 from qdrant_client.http.models import ScoredPoint
 from qdrant_client.http.models.models import Distance, ExtendedPointId, SparseVector, OrderValue
+
+_FACET_SCHEMA_TYPES = (
+    models.PayloadSchemaType.KEYWORD,
+    models.PayloadSchemaType.INTEGER,
+    models.PayloadSchemaType.UUID,
+    models.PayloadSchemaType.BOOL,
+)
+_FACET_PARAM_TYPES = (
+    models.KeywordIndexParams,
+    models.IntegerIndexParams,
+    models.UuidIndexParams,
+    models.BoolIndexParams,
+)
+_RANGE_SCHEMA_TYPES = (
+    models.PayloadSchemaType.INTEGER,
+    models.PayloadSchemaType.FLOAT,
+    models.PayloadSchemaType.DATETIME,
+)
+_RANGE_PARAM_TYPES = (
+    models.IntegerIndexParams,
+    models.FloatIndexParams,
+    models.DatetimeIndexParams,
+)
+
+
+def parse_payload_schema(
+    params: Any,
+) -> models.PayloadSchemaType | models.PayloadSchemaParams:
+    """Parse persisted payload index schema across Pydantic v1 and v2."""
+    if PYDANTIC_V2:
+        from pydantic import TypeAdapter
+
+        schema_adapter = TypeAdapter(models.PayloadSchemaType | models.PayloadSchemaParams)
+        return schema_adapter.validate_python(params)
+    from typing import Union
+    from pydantic import parse_obj_as
+
+    return parse_obj_as(
+        Union[models.PayloadSchemaType, models.PayloadSchemaParams], params  # type: ignore[arg-type]
+    )
+
+
+def _normalize_payload_schema(
+    field_schema: types.PayloadSchemaType,
+) -> models.PayloadSchemaType | models.PayloadSchemaParams | None:
+    if isinstance(field_schema, int):
+        return GrpcToRest.convert_payload_schema_type(field_schema)
+    if isinstance(field_schema, grpc.PayloadIndexParams):
+        return GrpcToRest.convert_payload_schema_params(field_schema)
+    if isinstance(field_schema, (models.PayloadSchemaType, *get_args(models.PayloadSchemaParams))):
+        return field_schema
+    return None
+
+
+def _is_facet_index(schema: models.PayloadSchemaType | models.PayloadSchemaParams | None) -> bool:
+    if schema is None:
+        return False
+    if isinstance(schema, models.IntegerIndexParams) and schema.lookup is False:
+        return False
+    return schema in _FACET_SCHEMA_TYPES or isinstance(schema, _FACET_PARAM_TYPES)
+
+
+def _validate_prefetch_order_by(
+    prefetch: types.Prefetch | list[types.Prefetch] | None,
+    validate_order_by: Any,
+) -> None:
+    if prefetch is None:
+        return
+    prefetches = prefetch if isinstance(prefetch, list) else [prefetch]
+    for item in prefetches:
+        if isinstance(item.query, models.OrderByQuery):
+            validate_order_by(item.query.order_by)
+        _validate_prefetch_order_by(item.prefetch, validate_order_by)
+
+
+def _is_range_index(schema: models.PayloadSchemaType | models.PayloadSchemaParams | None) -> bool:
+    if schema is None:
+        return False
+    if isinstance(schema, models.IntegerIndexParams) and schema.range is False:
+        return False
+    return schema in _RANGE_SCHEMA_TYPES or isinstance(schema, _RANGE_PARAM_TYPES)
 from qdrant_client.hybrid.formula import (
     evaluate_expression,
     parse_defaults,
@@ -248,8 +330,9 @@ class LocalCollection:
             name: [] for name in self.multivectors_config
         }
         self.payload: list[models.Payload] = []
-        # field name: params of its text index with scoring, the only index local mode uses
+        # field name: params of its text index with scoring, the only index local mode uses for text search
         self.text_indexes: dict[str, models.TextIndexParams] = {}
+        self.payload_indexes: dict[str, models.PayloadSchemaType | models.PayloadSchemaParams] = {}
         self.deleted: types.NumpyArray = np.zeros(0, dtype=bool)
         self._all_vectors_keys = (
             list(self.vectors.keys())
@@ -952,6 +1035,9 @@ class LocalCollection:
         Assumes all vectors have been homogenized so that there are no ids in the inputs
         """
         self._validate_with_payload(with_payload)
+        if isinstance(query, models.OrderByQuery):
+            self._validate_order_by(query.order_by)
+        _validate_prefetch_order_by(prefetch, self._validate_order_by)
         self._validate_text_queries(query, using, prefetch, search_params)
 
         prefetches = []
@@ -1578,6 +1664,11 @@ class LocalCollection:
         facet_filter: types.Filter | None = None,
         limit: int = 10,
     ) -> types.FacetResponse:
+        if not _is_facet_index(self.payload_indexes.get(key)):
+            raise ValueError(
+                f"No appropriate index for faceting: '{key}'. Please create one to facet on this field."
+            )
+
         # (bool, int, str). A value's position in this tuple is used as a type tag, so
         # that `False`/`0` and `True`/`1` (equal and same-hash in python) don't collapse
         # into a single bucket, and so that values of different types stay totally
@@ -2305,10 +2396,12 @@ class LocalCollection:
     ) -> tuple[list[types.Record], types.PointId | None]:
         self._validate_with_payload(with_payload)
 
-        if order_by is not None and offset is not None:
-            raise ValueError(
-                "Offset is not supported in conjunction with `order_by` scroll parameter"
-            )
+        if order_by is not None:
+            if offset is not None:
+                raise ValueError(
+                    "Offset is not supported in conjunction with `order_by` scroll parameter"
+                )
+            order_by = self._validate_order_by(order_by)
 
         if len(self.ids) == 0:
             validate_filter(
@@ -2379,6 +2472,18 @@ class LocalCollection:
         else:
             return result, None
 
+    def _validate_order_by(self, order_by: types.OrderBy) -> models.OrderBy:
+        if isinstance(order_by, grpc.OrderBy):
+            order_by = GrpcToRest.convert_order_by(order_by)
+        if isinstance(order_by, str):
+            order_by = models.OrderBy(key=order_by)
+
+        if not _is_range_index(self.payload_indexes.get(order_by.key)):
+            raise ValueError(
+                f"No range index for 'order_by' key: '{order_by.key}'. Please create one to use 'order_by'."
+            )
+        return order_by
+
     def _scroll_by_value(
         self,
         order_by: types.OrderBy,
@@ -2387,10 +2492,7 @@ class LocalCollection:
         with_payload: types.WithPayloadInterface = True,
         with_vectors: types.WithVector = False,
     ) -> tuple[list[types.Record], types.PointId | None]:
-        if isinstance(order_by, grpc.OrderBy):
-            order_by = GrpcToRest.convert_order_by(order_by)
-        if isinstance(order_by, str):
-            order_by = models.OrderBy(key=order_by)
+        order_by = self._validate_order_by(order_by)
 
         value_and_ids: list[tuple[OrderValue, ExtendedPointId, int]] = []
 
@@ -3537,12 +3639,16 @@ class LocalCollection:
 
     def create_payload_index(self, field_name: str, field_schema: types.PayloadSchemaType) -> None:
         # like on the server, a new index of a field replaces its previous one
+        normalized = _normalize_payload_schema(field_schema)
+        if normalized is not None:
+            self.payload_indexes[field_name] = deepcopy(normalized)
         if isinstance(field_schema, models.TextIndexParams) and field_schema.scoring:
             self.text_indexes[field_name] = deepcopy(field_schema)
         else:
             self.text_indexes.pop(field_name, None)
 
     def delete_payload_index(self, field_name: str) -> None:
+        self.payload_indexes.pop(field_name, None)
         self.text_indexes.pop(field_name, None)
 
     def update_sparse_vectors_config(
