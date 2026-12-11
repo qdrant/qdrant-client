@@ -13,6 +13,7 @@ import importlib.metadata
 import inspect
 import math
 import platform
+import re
 import sys
 from multiprocessing import get_all_start_methods
 from threading import Thread
@@ -86,7 +87,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 f"`host` param is not expected to contain protocol (http:// or https://). Try to use `url` parameter instead."
             )
         elif url:
-            if url.startswith("localhost"):
+            if not re.match(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?//", url):
                 url = f"//{url}"
             parsed_url: Url = parse_url(url)
             (self._host, self._port) = (parsed_url.host, parsed_url.port)
@@ -172,7 +173,8 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         self._grpc_compression = grpc_compression
         address = f"{self._host}:{self._port}" if self._port is not None else self._host
         base_url = f"{self._scheme}://{address}"
-        self.rest_uri = urljoin(base_url, self._prefix)
+        prefix = f"/{self._prefix.lstrip('/')}" if self._prefix.startswith("//") else self._prefix
+        self.rest_uri = urljoin(base_url, prefix)
         self._rest_args = {"headers": self._rest_headers, "http2": http2, **kwargs}
         if limits is not None:
             self._rest_args["limits"] = limits

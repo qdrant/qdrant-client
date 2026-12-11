@@ -2,6 +2,7 @@ import importlib.metadata
 import inspect
 import math
 import platform
+import re
 import sys
 from multiprocessing import get_all_start_methods
 from threading import Thread
@@ -95,9 +96,9 @@ class QdrantRemote(QdrantBase):
             )
 
         elif url:
-            if url.startswith("localhost"):
-                # Handle for a special case when url is localhost:port
-                # Which is not parsed correctly by urllib
+            if not re.match(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?//", url):
+                # Prefix // when scheme is omitted (e.g. localhost:6333 or qdrant:6333)
+                # so urllib3's parse_url does not treat the hostname as a scheme.
                 url = f"//{url}"
 
             parsed_url: Url = parse_url(url)
@@ -211,7 +212,8 @@ class QdrantRemote(QdrantBase):
 
         address = f"{self._host}:{self._port}" if self._port is not None else self._host
         base_url = f"{self._scheme}://{address}"
-        self.rest_uri = urljoin(base_url, self._prefix)
+        prefix = f"/{self._prefix.lstrip('/')}" if self._prefix.startswith("//") else self._prefix
+        self.rest_uri = urljoin(base_url, prefix)
 
         self._rest_args = {"headers": self._rest_headers, "http2": http2, **kwargs}
 
