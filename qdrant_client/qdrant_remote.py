@@ -2662,13 +2662,20 @@ class QdrantRemote(QdrantBase):
         return snapshots
 
     def create_snapshot(
-        self, collection_name: str, wait: bool = True, **kwargs: Any
+        self,
+        collection_name: str,
+        wait: bool = True,
+        timeout: int | None = None,
+        **kwargs: Any,
     ) -> types.SnapshotDescription | None:
         if self._prefer_grpc:
-            snapshot = self.grpc_snapshots.Create(
-                grpc.CreateSnapshotRequest(collection_name=collection_name), timeout=self._timeout
-            ).snapshot_description
-            return GrpcToRest.convert_snapshot_description(snapshot)
+            response = self.grpc_snapshots.Create(
+                grpc.CreateSnapshotRequest(collection_name=collection_name, wait=wait),
+                timeout=timeout if timeout is not None else self._timeout,
+            )
+            if not response.HasField("snapshot_description"):  # wait=False
+                return None
+            return GrpcToRest.convert_snapshot_description(response.snapshot_description)
 
         return self.openapi_client.snapshots_api.create_snapshot(
             collection_name=collection_name, wait=wait
@@ -2680,7 +2687,7 @@ class QdrantRemote(QdrantBase):
         if self._prefer_grpc:
             self.grpc_snapshots.Delete(
                 grpc.DeleteSnapshotRequest(
-                    collection_name=collection_name, snapshot_name=snapshot_name
+                    collection_name=collection_name, snapshot_name=snapshot_name, wait=wait
                 ),
                 timeout=self._timeout,
             )
@@ -2704,12 +2711,17 @@ class QdrantRemote(QdrantBase):
         assert snapshots is not None, "List full snapshots API returned None result"
         return snapshots
 
-    def create_full_snapshot(self, wait: bool = True, **kwargs: Any) -> types.SnapshotDescription:
+    def create_full_snapshot(
+        self, wait: bool = True, timeout: int | None = None, **kwargs: Any
+    ) -> types.SnapshotDescription | None:
         if self._prefer_grpc:
-            snapshot_description = self.grpc_snapshots.CreateFull(
-                grpc.CreateFullSnapshotRequest(), timeout=self._timeout
-            ).snapshot_description
-            return GrpcToRest.convert_snapshot_description(snapshot_description)
+            response = self.grpc_snapshots.CreateFull(
+                grpc.CreateFullSnapshotRequest(wait=wait),
+                timeout=timeout if timeout is not None else self._timeout,
+            )
+            if not response.HasField("snapshot_description"):  # wait=False
+                return None
+            return GrpcToRest.convert_snapshot_description(response.snapshot_description)
 
         return self.openapi_client.snapshots_api.create_full_snapshot(wait=wait).result
 
@@ -2718,7 +2730,7 @@ class QdrantRemote(QdrantBase):
     ) -> bool | None:
         if self._prefer_grpc:
             self.grpc_snapshots.DeleteFull(
-                grpc.DeleteFullSnapshotRequest(snapshot_name=snapshot_name),
+                grpc.DeleteFullSnapshotRequest(snapshot_name=snapshot_name, wait=wait),
                 timeout=self._timeout,
             )
             return True

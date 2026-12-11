@@ -2167,7 +2167,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         return await self._client.list_snapshots(collection_name=collection_name, **kwargs)
 
     async def create_snapshot(
-        self, collection_name: str, wait: bool = True, **kwargs: Any
+        self, collection_name: str, wait: bool = True, timeout: int | None = None, **kwargs: Any
     ) -> types.SnapshotDescription | None:
         """Create snapshot for a given collection.
 
@@ -2177,13 +2177,18 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
                 - If `true`, result will be returned only when a snapshot is created
                 - If `false`, result will be returned immediately after the confirmation of receiving.
+                  Over gRPC, older servers that don't support it wait anyway.
+            timeout:
+                Overrides global timeout for this operation. Unit is seconds. gRPC only: it is the
+                deadline of this call. A call that times out does not stop the server, which keeps
+                creating the snapshot.
 
         Returns:
-            Snapshot description
+            Snapshot description, or None if the server did not wait for the snapshot
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.create_snapshot(
-            collection_name=collection_name, wait=wait, **kwargs
+            collection_name=collection_name, wait=wait, timeout=timeout, **kwargs
         )
 
     async def delete_snapshot(
@@ -2217,7 +2222,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         return await self._client.list_full_snapshots(**kwargs)
 
     async def create_full_snapshot(
-        self, wait: bool = True, **kwargs: Any
+        self, wait: bool = True, timeout: int | None = None, **kwargs: Any
     ) -> types.SnapshotDescription | None:
         """Create snapshot for a whole storage.
 
@@ -2226,12 +2231,17 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
                 - If `true`, result will be returned only when the snapshot is created
                 - If `false`, result will be returned immediately after the confirmation of receiving.
+                  Over gRPC, older servers that don't support it wait anyway.
+            timeout:
+                Overrides global timeout for this operation. Unit is seconds. gRPC only: it is the
+                deadline of this call. A call that times out does not stop the server, which keeps
+                creating the snapshot.
 
         Returns:
-            Snapshot description
+            Snapshot description, or None if the server did not wait for the snapshot
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
-        return await self._client.create_full_snapshot(wait=wait, **kwargs)
+        return await self._client.create_full_snapshot(wait=wait, timeout=timeout, **kwargs)
 
     async def delete_full_snapshot(
         self, snapshot_name: str, wait: bool = True, **kwargs: Any
