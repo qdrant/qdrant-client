@@ -2462,17 +2462,18 @@ class LocalCollection:
     ) -> list[types.ScoredPoint]:
         mask = self._payload_and_non_deleted_mask(query_filter)
 
-        random_scores = np.random.rand(len(self.ids))
-        random_order = np.argsort(random_scores)
+        eligible = np.flatnonzero(mask)
+        random_scores = np.random.rand(len(self.ids))[eligible]
+        if 0 < limit < len(eligible):
+            # Select the smallest scores before sorting so small samples avoid sorting
+            # every eligible point.
+            sample = np.argpartition(random_scores, limit - 1)[:limit]
+            eligible = eligible[sample]
+            random_scores = random_scores[sample]
+        random_order = eligible[np.argsort(random_scores)[: max(0, limit)]]
 
         result: list[types.ScoredPoint] = []
         for idx in random_order:
-            if len(result) >= limit:
-                break
-
-            if not mask[idx]:
-                continue
-
             point_id = self.ids_inv[idx]
 
             scored_point = construct(
