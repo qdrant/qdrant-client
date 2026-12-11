@@ -100,9 +100,7 @@ class QdrantRemote(QdrantBase):
             )
 
         elif url:
-            if url.startswith("localhost"):
-                # Handle for a special case when url is localhost:port
-                # Which is not parsed correctly by urllib
+            if "://" not in url:
                 url = f"//{url}"
 
             parsed_url: Url = parse_url(url)
