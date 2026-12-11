@@ -54,6 +54,77 @@ def test_evaluate_variable_rejects_negative_score_index() -> None:
         evaluate_variable("$score[-9]", 1, scores, {}, {})
 
 
+@pytest.mark.parametrize(
+    "default_value",
+    [True, False, "2.5", "not_a_number", [1.0], {"a": 1}, None],
+    ids=["bool_true", "bool_false", "numeric_str", "str", "list", "dict", "none"],
+)
+def test_evaluate_variable_non_numeric_score_default_falls_back_to_default_score(
+    default_value: Any,
+) -> None:
+    """Non-numeric `$score` defaults fall back to 0.0, matching qdrant core's `value.as_f64()`."""
+    scores: list[dict[models.ExtendedPointId, float]] = [{1: 0.75}]
+    defaults = {"$score[0]": default_value, "$score[1]": default_value}
+
+    # Existing score takes precedence over any default
+    assert evaluate_variable("$score", 1, scores, {}, defaults) == 0.75
+    # Missing point or missing prefetch falls back to DEFAULT_SCORE (0.0)
+    missing_point_score = evaluate_variable("$score", 2, scores, {}, defaults)
+    assert missing_point_score == 0.0 and type(missing_point_score) is float
+    missing_prefetch_score = evaluate_variable("$score[1]", 1, scores, {}, defaults)
+    assert missing_prefetch_score == 0.0 and type(missing_prefetch_score) is float
+
+
+def test_formula_query_non_numeric_score_defaults() -> None:
+    """End-to-end local query_points with non-numeric `$score` defaults falls back to 0.0."""
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        "test_collection",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT),
+    )
+    client.upsert(
+        "test_collection",
+        points=[
+            models.PointStruct(id=1, vector=[1.0, 0.0]),
+            models.PointStruct(id=2, vector=[0.5, 0.0]),
+        ],
+    )
+
+    # Point 1 is in both prefetches; point 2 is only in the second prefetch so `$score[0]` uses its default
+    prefetch = [
+        models.Prefetch(
+            query=[1.0, 0.0],
+            filter=models.Filter(must=[models.HasIdCondition(has_id=[1])]),
+        ),
+        models.Prefetch(query=[1.0, 0.0]),
+    ]
+
+    for bad_default in (True, "2.5", "not_a_number", [1.0], {"a": 1}):
+        response = client.query_points(
+            "test_collection",
+            prefetch=prefetch,
+            query=models.FormulaQuery(
+                formula=models.SumExpression(sum=["$score", 1.0]),
+                defaults={"$score": bad_default},
+            ),
+        )
+        scores_by_id = {point.id: point.score for point in response.points}
+        assert scores_by_id == {1: 2.0, 2: 1.0}
+
+    # Valid numeric defaults (int and float) are still applied
+    for numeric_default, expected_p2 in ((3, 4.0), (2.5, 3.5)):
+        response = client.query_points(
+            "test_collection",
+            prefetch=prefetch,
+            query=models.FormulaQuery(
+                formula=models.SumExpression(sum=["$score", 1.0]),
+                defaults={"$score": numeric_default},
+            ),
+        )
+        scores_by_id = {point.id: point.score for point in response.points}
+        assert scores_by_id == {1: 2.0, 2: expected_p2}
+
+
 def _pow(
     base: models.Expression, exponent: models.Expression, payload: models.Payload | None = None
 ) -> float:

@@ -3071,6 +3071,11 @@ def test_formula_query_score_defaults():
     formulas = [
         models.FormulaQuery(formula="$score", defaults={"$score[0]": 7.0}),
         models.FormulaQuery(formula="$score[0]", defaults={"$score": 7.0}),
+        models.FormulaQuery(formula="$score", defaults={"$score": True}),
+        models.FormulaQuery(formula="$score", defaults={"$score": "2.5"}),
+        models.FormulaQuery(formula="$score", defaults={"$score": "not_a_number"}),
+        models.FormulaQuery(formula="$score", defaults={"$score": [1.0]}),
+        models.FormulaQuery(formula="$score", defaults={"$score": {"a": 1}}),
     ]
 
     for formula in formulas:
