@@ -2948,16 +2948,15 @@ class LocalCollection:
                     self._validate_dense_or_multivector(vector, vector_name)
             normalized_vector = normalized_vectors
         else:
-            vector_names = list(self.vectors.keys())
-            multivector_names = list(self.multivectors.keys())
-            if (vector_names and vector_names != [""]) or (
-                multivector_names and multivector_names != [""]
+            if (
+                DEFAULT_VECTOR_NAME not in self.vectors
+                and DEFAULT_VECTOR_NAME not in self.multivectors
             ):
-                raise ValueError(
-                    "Wrong input: Unnamed vectors are not allowed when a collection has named vectors or multivectors: "
-                    f"{vector_names}, {multivector_names}"
-                )
-            if not self.vectors and not self.multivectors:
+                if self.vectors or self.multivectors:
+                    raise ValueError(
+                        "Wrong input: Unnamed vectors are not allowed when a collection has named vectors or multivectors: "
+                        f"{list(self.vectors)}, {list(self.multivectors)}"
+                    )
                 raise ValueError("Wrong input: Not existing vector name error")
             self._validate_dense_or_multivector(point.vector, DEFAULT_VECTOR_NAME)
 
