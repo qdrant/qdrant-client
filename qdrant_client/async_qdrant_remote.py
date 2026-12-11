@@ -28,7 +28,11 @@ from qdrant_client._pydantic_compat import construct, model_copy
 from qdrant_client.auth import BearerAuth
 from qdrant_client.async_client_base import AsyncQdrantBase
 from qdrant_client.common.validation import validate_batch_lengths
-from qdrant_client.common.version_check import is_compatible, get_server_version
+from qdrant_client.common.version_check import (
+    CHECK_CLIENT_OPTIONS,
+    is_compatible,
+    get_server_version,
+)
 from qdrant_client.connection import get_async_channel as get_channel
 from qdrant_client.conversions import common_types as types
 from qdrant_client.conversions.common_types import get_args_subscribed
@@ -138,15 +142,18 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                     category=UserWarning,
                     stacklevel=4,
                 )
-            if (
-                any([header_name == "api-key" for header_name, _ in self._grpc_headers])
-                or "api-key" in self._rest_headers
-            ):
+            if any((header_name.lower() == "api-key" for header_name in self._rest_headers)):
                 show_warning_once(
                     message="`api-key` has been passed in `headers`, but it will be overridden with `api_key` parameter value",
                     category=UserWarning,
                     stacklevel=4,
                 )
+            self._rest_headers = {
+                key: value for key, value in self._rest_headers.items() if key.lower() != "api-key"
+            }
+            self._grpc_headers = [
+                (key, value) for key, value in self._grpc_headers if key.lower() != "api-key"
+            ]
             self._rest_headers["api-key"] = api_key
             self._grpc_headers.append(("api-key", api_key))
         client_version = importlib.metadata.version("qdrant-client")
@@ -215,17 +222,24 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                     self._rest_headers,
                     self._rest_args.get("auth"),
                     self._timeout,
+                    {k: v for k, v in self._rest_args.items() if k in CHECK_CLIENT_OPTIONS},
                 ),
                 daemon=True,
             ).start()
 
     @staticmethod
     def _check_compatibility(
-        rest_uri: str, rest_headers: dict[str, Any], auth: Any, timeout: int
+        rest_uri: str,
+        rest_headers: dict[str, Any],
+        auth: Any,
+        timeout: int,
+        client_options: dict[str, Any],
     ) -> None:
         try:
             client_version = importlib.metadata.version("qdrant-client")
-            server_version = get_server_version(rest_uri, rest_headers, auth, timeout)
+            server_version = get_server_version(
+                rest_uri, rest_headers, auth, timeout, **client_options
+            )
             if not server_version:
                 show_warning(
                     message="Failed to obtain server version. Unable to check client-server compatibility. Set check_compatibility=False to skip version check.",
@@ -1959,7 +1973,9 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 id_tracker=id_tracker,
             )
             return (
-                await self.grpc_collections.Create(create_collection, timeout=self._timeout)
+                await self.grpc_collections.Create(
+                    create_collection, timeout=timeout if timeout is not None else self._timeout
+                )
             ).result
         if isinstance(hnsw_config, grpc.HnswConfigDiff):
             hnsw_config = GrpcToRest.convert_hnsw_config_diff(hnsw_config)
@@ -2241,7 +2257,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 timeout=timeout,
             )
             return GrpcToRest.convert_update_result(
-                (await self.grpc_points.CreateFieldIndex(request, timeout=self._timeout)).result
+                (
+                    await self.grpc_points.CreateFieldIndex(
+                        request, timeout=timeout if timeout is not None else self._timeout
+                    )
+                ).result
             )
         if isinstance(field_schema, int):
             field_schema = GrpcToRest.convert_payload_schema_type(field_schema)
@@ -2281,7 +2301,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 timeout=timeout,
             )
             return GrpcToRest.convert_update_result(
-                (await self.grpc_points.DeleteFieldIndex(request, timeout=self._timeout)).result
+                (
+                    await self.grpc_points.DeleteFieldIndex(
+                        request, timeout=timeout if timeout is not None else self._timeout
+                    )
+                ).result
             )
         result: types.UpdateResult | None = (
             await self.openapi_client.indexes_api.delete_field_index(
@@ -2347,7 +2371,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 ordering=grpc_ordering,
             )
             return GrpcToRest.convert_update_result(
-                (await self.grpc_points.CreateVectorName(request, timeout=self._timeout)).result
+                (
+                    await self.grpc_points.CreateVectorName(
+                        request, timeout=timeout if timeout is not None else self._timeout
+                    )
+                ).result
             )
         result: types.UpdateResult | None = (
             await self.http.collections_api.create_vector_name(
@@ -2385,7 +2413,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 ordering=grpc_ordering,
             )
             return GrpcToRest.convert_update_result(
-                (await self.grpc_points.DeleteVectorName(request, timeout=self._timeout)).result
+                (
+                    await self.grpc_points.DeleteVectorName(
+                        request, timeout=timeout if timeout is not None else self._timeout
+                    )
+                ).result
             )
         result: types.UpdateResult | None = (
             await self.openapi_client.collections_api.delete_vector_name(
