@@ -1,4 +1,7 @@
 import asyncio
+import multiprocessing
+from collections.abc import Iterable
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -11,6 +14,7 @@ from qdrant_client.context_headers import (
     headers,
     rest_headers_middleware,
 )
+from qdrant_client.parallel_processor import ParallelWorkerPool, Worker
 
 
 class TestContextHeaders:
@@ -199,3 +203,47 @@ class TestGrpcInterceptor:
         new_details, _, _ = await intercept_fn(details, iter(["request"]), False, False)
         metadata_dict = dict(new_details.metadata)
         assert "x-tracing-id" not in metadata_dict
+
+
+class _ContextHeadersWorker(Worker):
+    @classmethod
+    def start(cls, **kwargs: Any) -> "_ContextHeadersWorker":
+        return cls()
+
+    def process(self, items: Iterable[Any]) -> Iterable[tuple[Any, dict[str, str]]]:
+        for item in items:
+            yield (item, dict(get_context_headers()))
+
+
+class TestParallelWorkerContextHeaders:
+    def test_spawn_worker_propagates_sync_headers(self) -> None:
+        pool_without = ParallelWorkerPool(2, _ContextHeadersWorker, start_method="spawn")
+        results_without = list(pool_without.unordered_map(["batch-1", "batch-2"]))
+        assert sorted(results_without) == [("batch-1", {}), ("batch-2", {})]
+
+        expected = {"x-tracing-id": "parallel-trace-1", "x-tenant": "acme"}
+        with headers(expected):
+            pool = ParallelWorkerPool(2, _ContextHeadersWorker, start_method="spawn")
+            results = list(pool.unordered_map(["batch-1", "batch-2"]))
+
+        assert sorted(results) == [("batch-1", expected), ("batch-2", expected)]
+
+    @pytest.mark.asyncio
+    async def test_spawn_worker_propagates_async_headers(self) -> None:
+        expected = {"x-tracing-id": "async-parallel-trace"}
+        async with async_headers(expected):
+            pool = ParallelWorkerPool(2, _ContextHeadersWorker, start_method="spawn")
+            results = list(pool.unordered_map(["batch-1", "batch-2"]))
+
+        assert sorted(results) == [("batch-1", expected), ("batch-2", expected)]
+
+    def test_fork_worker_preserves_headers_without_error(self) -> None:
+        if "fork" not in multiprocessing.get_all_start_methods():
+            pytest.skip("fork start method not available")
+
+        expected = {"x-tracing-id": "fork-trace-1"}
+        with headers(expected):
+            pool = ParallelWorkerPool(2, _ContextHeadersWorker, start_method="fork")
+            results = list(pool.unordered_map(["batch-1", "batch-2"]))
+
+        assert sorted(results) == [("batch-1", expected), ("batch-2", expected)]
