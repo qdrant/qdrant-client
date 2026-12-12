@@ -46,6 +46,18 @@ class TestContextHeaders:
                 assert h["x-request-id"] == "req-1"
             assert get_context_headers() == {"x-tracing-id": "trace-1"}
 
+    def test_nested_headers_case_insensitive_override(self):
+        with headers({"X-Tracing-Id": "outer", "X-Keep": "1"}):
+            with headers({"x-tracing-id": "inner"}):
+                assert get_context_headers() == {"x-tracing-id": "inner", "X-Keep": "1"}
+            assert get_context_headers() == {"X-Tracing-Id": "outer", "X-Keep": "1"}
+        assert get_context_headers() == {}
+
+    def test_single_call_case_variant_headers_deduplicated(self):
+        with headers({"X-Tracing-Id": "first", "x-tracing-id": "second"}):
+            assert get_context_headers() == {"x-tracing-id": "second"}
+        assert get_context_headers() == {}
+
     def test_sync_headers_resets_on_exception(self):
         with pytest.raises(RuntimeError):
             with headers({"x-tracing-id": "error-trace"}):
@@ -67,6 +79,14 @@ class TestContextHeaders:
             async with async_headers({"x-tracing-id": "inner"}):
                 assert get_context_headers()["x-tracing-id"] == "inner"
             assert get_context_headers()["x-tracing-id"] == "outer"
+        assert get_context_headers() == {}
+
+    @pytest.mark.asyncio
+    async def test_nested_async_headers_case_insensitive_override(self):
+        async with async_headers({"X-Tracing-Id": "outer", "X-Keep": "1"}):
+            async with async_headers({"x-tracing-id": "inner"}):
+                assert get_context_headers() == {"x-tracing-id": "inner", "X-Keep": "1"}
+            assert get_context_headers() == {"X-Tracing-Id": "outer", "X-Keep": "1"}
         assert get_context_headers() == {}
 
     @pytest.mark.asyncio
@@ -199,3 +219,178 @@ class TestGrpcInterceptor:
         new_details, _, _ = await intercept_fn(details, iter(["request"]), False, False)
         metadata_dict = dict(new_details.metadata)
         assert "x-tracing-id" not in metadata_dict
+
+    def test_sync_grpc_context_headers_override_existing_metadata(self):
+        from qdrant_client.connection import header_adder_interceptor
+
+        interceptor = header_adder_interceptor(
+            new_metadata=[
+                ("api-key", "default-key"),
+                ("X-Tenant", "default-tenant"),
+                ("X-Static", "keep"),
+            ]
+        )
+        intercept_fn = interceptor._fn
+
+        class FakeCallDetails:
+            method = "/qdrant.Points/Search"
+            timeout = 5
+            metadata = (
+                ("x-multi", "one"),
+                ("x-multi", "two"),
+                ("x-call-header", "from-call"),
+                ("custom-bin", b"\x01\x02"),
+            )
+            credentials = None
+
+        details = FakeCallDetails()
+
+        with (
+            headers(
+                {
+                    "API-Key": "scoped-key",
+                    "x-tenant": "tenant-b",
+                    "X-Call-Header": "from-context",
+                    "X-Tracing-Id": "outer-trace",
+                }
+            ),
+            headers({"x-tracing-id": "inner-trace"}),
+        ):
+            new_details, _, _ = intercept_fn(details, iter(["request"]), False, False)
+
+        assert new_details.metadata == [
+            ("x-multi", "one"),
+            ("x-multi", "two"),
+            ("custom-bin", b"\x01\x02"),
+            ("x-static", "keep"),
+            ("api-key", "scoped-key"),
+            ("x-tenant", "tenant-b"),
+            ("x-call-header", "from-context"),
+            ("x-tracing-id", "inner-trace"),
+        ]
+
+    def test_sync_grpc_auth_token_provider_overrides_authorization(self):
+        from qdrant_client.connection import header_adder_interceptor
+
+        interceptor = header_adder_interceptor(
+            new_metadata=[("Authorization", "Bearer static-token"), ("x-keep", "1")],
+            auth_token_provider=lambda: "dynamic-token",
+        )
+        intercept_fn = interceptor._fn
+
+        class FakeCallDetails:
+            method = "/qdrant.Points/Search"
+            timeout = 5
+            metadata = None
+            credentials = None
+
+        details = FakeCallDetails()
+
+        # auth_token_provider replaces static Authorization header instead of duplicating it
+        new_details, _, _ = intercept_fn(details, iter(["request"]), False, False)
+        assert new_details.metadata == [
+            ("x-keep", "1"),
+            ("authorization", "Bearer dynamic-token"),
+        ]
+
+        # auth_token_provider also wins over context Authorization (matching REST BearerAuth)
+        with headers({"Authorization": "Bearer context-token", "x-tracing-id": "trace-1"}):
+            new_details, _, _ = intercept_fn(details, iter(["request"]), False, False)
+        assert new_details.metadata == [
+            ("x-keep", "1"),
+            ("x-tracing-id", "trace-1"),
+            ("authorization", "Bearer dynamic-token"),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_async_grpc_context_headers_override_existing_metadata(self):
+        import grpc
+
+        from qdrant_client.connection import header_adder_async_interceptor
+
+        interceptor = header_adder_async_interceptor(
+            new_metadata=[
+                ("api-key", "default-key"),
+                ("X-Tenant", "default-tenant"),
+                ("X-Static", "keep"),
+            ]
+        )
+        intercept_fn = interceptor._fn
+
+        details = grpc.aio.ClientCallDetails(
+            method=b"/qdrant.Points/Search",
+            timeout=5,
+            metadata=grpc.aio.Metadata(
+                ("x-multi", "one"),
+                ("x-multi", "two"),
+                ("x-call-header", "from-call"),
+                ("custom-bin", b"\x01\x02"),
+            ),
+            credentials=None,
+            wait_for_ready=None,
+        )
+
+        async with (
+            async_headers(
+                {
+                    "API-Key": "scoped-key",
+                    "x-tenant": "tenant-b",
+                    "X-Call-Header": "from-context",
+                    "X-Tracing-Id": "outer-trace",
+                }
+            ),
+            async_headers({"x-tracing-id": "inner-trace"}),
+        ):
+            new_details, _, _ = await intercept_fn(details, iter(["request"]), False, False)
+
+        assert new_details.metadata == [
+            ("x-multi", "one"),
+            ("x-multi", "two"),
+            ("custom-bin", b"\x01\x02"),
+            ("x-static", "keep"),
+            ("api-key", "scoped-key"),
+            ("x-tenant", "tenant-b"),
+            ("x-call-header", "from-context"),
+            ("x-tracing-id", "inner-trace"),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_async_grpc_auth_token_provider_overrides_authorization(self):
+        import grpc
+
+        from qdrant_client.connection import header_adder_async_interceptor
+
+        async def get_token() -> str:
+            return "async-dynamic-token"
+
+        interceptor = header_adder_async_interceptor(
+            new_metadata=[("Authorization", "Bearer static-token"), ("x-keep", "1")],
+            auth_token_provider=get_token,
+        )
+        intercept_fn = interceptor._fn
+
+        details = grpc.aio.ClientCallDetails(
+            method=b"/qdrant.Points/Search",
+            timeout=5,
+            metadata=None,
+            credentials=None,
+            wait_for_ready=None,
+        )
+
+        # auth_token_provider replaces static Authorization header instead of duplicating it
+        new_details, _, _ = await intercept_fn(details, iter(["request"]), False, False)
+        assert new_details.metadata == [
+            ("x-keep", "1"),
+            ("authorization", "Bearer async-dynamic-token"),
+        ]
+
+        # auth_token_provider also wins over context Authorization (matching REST BearerAuth)
+        async with async_headers(
+            {"Authorization": "Bearer context-token", "x-tracing-id": "trace-1"}
+        ):
+            new_details, _, _ = await intercept_fn(details, iter(["request"]), False, False)
+        assert new_details.metadata == [
+            ("x-keep", "1"),
+            ("x-tracing-id", "trace-1"),
+            ("authorization", "Bearer async-dynamic-token"),
+        ]
