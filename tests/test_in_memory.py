@@ -56,6 +56,56 @@ def test_dense_in_memory_key_filter_returns_results(qdrant: QdrantClient):
     assert [r.id for r in search_result] == [4, 2]
 
 
+@pytest.mark.parametrize("distance", [models.Distance.DOT, models.Distance.EUCLID])
+@pytest.mark.parametrize("tied", [False, True])
+def test_dense_search_small_page_matches_full_ranking(
+    qdrant: QdrantClient, distance: models.Distance, tied: bool
+):
+    size = 4200
+    qdrant.create_collection(
+        "vectors", vectors_config=models.VectorParams(size=1, distance=distance)
+    )
+    values = list(range(size))
+    if tied:
+        # Put ties within the first page and across its boundary in either direction.
+        values[:30] = [0] * 30
+        values[-30:] = [size] * 30
+    qdrant.upsert(
+        "vectors",
+        models.Batch(
+            ids=list(range(size)),
+            vectors=[[float(value)] for value in values],
+            payloads=[{"usable": i % 2 == 0} for i in range(size)],
+        ),
+    )
+    qdrant.delete("vectors", points_selector=models.PointIdsList(points=[0, size - 2]))
+
+    query = [1.0] if distance == models.Distance.DOT else [0.0]
+    query_filter = models.Filter(
+        must=models.FieldCondition(key="usable", match=models.MatchValue(value=True))
+    )
+    full = qdrant.query_points(
+        "vectors", query=query, query_filter=query_filter, limit=size, with_vectors=True
+    ).points
+    page = qdrant.query_points(
+        "vectors", query=query, query_filter=query_filter, limit=5, offset=2, with_vectors=True
+    ).points
+    assert len(full) == size // 2 - 2
+    assert page == full[2:7]
+    assert len(page) == 5
+
+    if not tied:
+        above_threshold = qdrant.query_points(
+            "vectors",
+            query=query,
+            query_filter=query_filter,
+            limit=5,
+            score_threshold=full[3].score,
+            with_vectors=True,
+        ).points
+        assert above_threshold == full[:3]
+
+
 def test_sparse_in_memory_key_filter_returns_results(qdrant: QdrantClient):
     qdrant.create_collection(
         collection_name="test_collection",

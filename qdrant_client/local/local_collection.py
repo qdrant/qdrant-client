@@ -892,12 +892,15 @@ class LocalCollection:
         bigger_is_better = (
             custom_scoring or distance_to_order(distance) == DistanceOrder.BIGGER_IS_BETTER
         )
-        if bigger_is_better:
-            order = np.argsort(scores)[::-1]
-        else:
-            order = np.argsort(scores)
-
         offset = offset if offset is not None else 0
+        order = None
+        if isinstance(query_vector, np.ndarray) and query_vector.ndim == 1:
+            order = self._dense_top_k_order(scores, mask, limit + offset, bigger_is_better)
+        if order is None:
+            order = np.argsort(scores)
+            if bigger_is_better:
+                order = order[::-1]
+
         for idx in order:
             if len(result) >= limit + offset:
                 break
@@ -931,6 +934,39 @@ class LocalCollection:
             result.append(scored_point)
 
         return result[offset:]
+
+    @staticmethod
+    def _dense_top_k_order(
+        scores: types.NumpyArray, mask: np.ndarray, count: int, descending: bool
+    ) -> np.ndarray | None:
+        if (
+            scores.size < 4096
+            or not isinstance(count, (int, np.integer))
+            or not 0 < count < scores.size // 8
+        ):
+            return None
+
+        candidates = np.flatnonzero(mask)
+        if count >= candidates.size // 8:
+            return None
+        candidate_scores = scores[candidates]
+
+        # Keep one extra candidate to detect a tie at the selection boundary.
+        if descending:
+            boundary = candidates.size - count - 1
+            selected = np.argpartition(candidate_scores, boundary)[boundary:]
+        else:
+            selected = np.argpartition(candidate_scores, count)[: count + 1]
+
+        selected_scores = candidate_scores[selected]
+        order = np.argsort(selected_scores)
+        sorted_scores = selected_scores[order]
+        if np.isnan(sorted_scores).any() or np.any(sorted_scores[1:] == sorted_scores[:-1]):
+            # Partitioning can change the order of equal scores from the full sort.
+            return None
+        if descending:
+            order = order[::-1]
+        return candidates[selected[order[:-1]]]
 
     def query_points(
         self,
