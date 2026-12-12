@@ -381,3 +381,42 @@ def test_reupserting_identical_cosine_vector_stores_identical_vectors(qdrant: Qd
     updated = qdrant.retrieve("test_collection", [1], with_vectors=True)[0].vector
 
     assert updated == inserted
+
+
+@pytest.mark.parametrize("out_of_range", [-(2**63) - 1, 2**64])
+def test_grouping_ignores_integers_outside_json_range(qdrant: QdrantClient, out_of_range: int):
+    qdrant.create_collection(
+        "test_collection",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT),
+    )
+    values = [
+        out_of_range,
+        [42, out_of_range],
+        -(2**63),
+        2**63 - 1,
+        2**63,
+        2**64 - 1,
+        "group",
+        42,
+    ]
+    qdrant.upsert(
+        "test_collection",
+        [
+            models.PointStruct(id=i, vector=[float(i), 0.0], payload={"group": value})
+            for i, value in enumerate(values, 1)
+        ],
+    )
+
+    result = qdrant.query_points_groups(
+        "test_collection", query=[1.0, 0.0], group_by="group", group_size=10, limit=10
+    )
+
+    # An unsupported value also excludes the valid group of the same point's array.
+    assert {group.id: [point.id for point in group.hits] for group in result.groups} == {
+        -(2**63): [3],
+        2**63 - 1: [4],
+        2**63: [5],
+        2**64 - 1: [6],
+        "group": [7],
+        42: [8],
+    }
