@@ -297,6 +297,12 @@ def parse_ssl_credentials(options: dict[str, Any] | None = None) -> dict[str, by
     return ssl_options
 
 
+def format_host_port(host: str, port: int | None = None) -> str:
+    """Format a host and optional port, bracketing bare IPv6 literals."""
+    formatted_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    return f"{formatted_host}:{port}" if port is not None else formatted_host
+
+
 def get_channel(
     host: str,
     port: int,
@@ -316,12 +322,13 @@ def get_channel(
         new_metadata=metadata or [], auth_token_provider=auth_token_provider
     )
 
+    target = format_host_port(host, port)
     if ssl:
         ssl_creds = grpc.ssl_channel_credentials(**_ssl_cred_options)
-        channel = grpc.secure_channel(f"{host}:{port}", ssl_creds, _options, compression)
+        channel = grpc.secure_channel(target, ssl_creds, _options, compression)
         return grpc.intercept_channel(channel, metadata_interceptor)
     else:
-        channel = grpc.insecure_channel(f"{host}:{port}", _options, compression)
+        channel = grpc.insecure_channel(target, _options, compression)
         return grpc.intercept_channel(channel, metadata_interceptor)
 
 
@@ -346,10 +353,11 @@ def get_async_channel(
         new_metadata=metadata or [], auth_token_provider=auth_token_provider
     )
 
+    target = format_host_port(host, port)
     if ssl:
         ssl_creds = grpc.ssl_channel_credentials(**_ssl_cred_options)
         return grpc.aio.secure_channel(
-            f"{host}:{port}",
+            target,
             ssl_creds,
             _options,
             compression,
@@ -357,5 +365,5 @@ def get_async_channel(
         )
     else:
         return grpc.aio.insecure_channel(
-            f"{host}:{port}", _options, compression, interceptors=[metadata_interceptor]
+            target, _options, compression, interceptors=[metadata_interceptor]
         )

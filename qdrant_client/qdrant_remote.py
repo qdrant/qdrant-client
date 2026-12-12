@@ -29,7 +29,7 @@ from qdrant_client.auth import BearerAuth
 from qdrant_client.client_base import QdrantBase
 from qdrant_client.common.validation import validate_batch_lengths
 from qdrant_client.common.version_check import is_compatible, get_server_version
-from qdrant_client.connection import get_channel
+from qdrant_client.connection import format_host_port, get_channel
 from qdrant_client.conversions import common_types as types
 from qdrant_client.conversions.common_types import get_args_subscribed
 from qdrant_client.conversions.conversion import (
@@ -99,6 +99,15 @@ class QdrantRemote(QdrantBase):
                 # Handle for a special case when url is localhost:port
                 # Which is not parsed correctly by urllib
                 url = f"//{url}"
+            elif "://" not in url and not url.startswith("[") and ":" in url:
+                # Bracket bare IPv6 literals so urllib3 does not treat the first hextet as a scheme
+                import ipaddress
+
+                try:
+                    if ipaddress.ip_address(url).version == 6:
+                        url = f"//[{url}]"
+                except ValueError:
+                    pass
 
             parsed_url: Url = parse_url(url)
             self._host, self._port = parsed_url.host, parsed_url.port
@@ -209,7 +218,7 @@ class QdrantRemote(QdrantBase):
             )
         self._grpc_compression = grpc_compression
 
-        address = f"{self._host}:{self._port}" if self._port is not None else self._host
+        address = format_host_port(self._host, self._port)
         base_url = f"{self._scheme}://{address}"
         self.rest_uri = urljoin(base_url, self._prefix)
 
