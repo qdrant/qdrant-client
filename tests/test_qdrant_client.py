@@ -263,6 +263,20 @@ def test_client_init():
     assert client.init_options["verify"] is ssl_context
 
 
+def test_client_init_user_agent_header_case_insensitive():
+    with pytest.warns(UserWarning, match="`User-Agent` has been passed in `headers`"):
+        client = QdrantClient(
+            url="http://localhost:6333",
+            headers={"user-agent": "my-app"},
+            check_compatibility=False,
+        )
+    user_agents = [
+        value for key, value in client._client._rest_headers.items() if key.lower() == "user-agent"
+    ]
+    assert len(user_agents) == 1
+    assert user_agents[0].startswith("python-client/")
+
+
 @pytest.mark.parametrize("prefer_grpc", [False, True])
 @pytest.mark.parametrize("parallel", [1, 2])
 def test_point_upload(prefer_grpc, parallel):
