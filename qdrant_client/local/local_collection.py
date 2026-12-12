@@ -2392,9 +2392,15 @@ class LocalCollection:
         if isinstance(order_by, str):
             order_by = models.OrderBy(key=order_by)
 
+        # Validate the path even when no point passes the filter.
+        parse_json_path(order_by.key)
+        mask = self._payload_and_non_deleted_mask(scroll_filter)
         value_and_ids: list[tuple[OrderValue, ExtendedPointId, int]] = []
 
         for external_id, internal_id in self.ids.items():
+            if not mask[internal_id]:
+                continue
+
             # get order-by values for id
             payload_values = value_by_key(self.payload[internal_id], order_by.key)
             if payload_values is None:
@@ -2412,8 +2418,6 @@ class LocalCollection:
 
         # sort by value only
         value_and_ids.sort(key=lambda x: x[0], reverse=should_reverse)
-
-        mask = self._payload_and_non_deleted_mask(scroll_filter)
 
         result: list[types.Record] = []
 
@@ -2433,9 +2437,6 @@ class LocalCollection:
 
             if len(result) >= limit:
                 break
-
-            if not mask[internal_id]:
-                continue
 
             if (value, external_id) in seen_tuples:
                 continue
