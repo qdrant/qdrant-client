@@ -61,4 +61,9 @@ INPUT_YAML="openapi-qdrant.yaml" ROOT_PACKAGE_NAME="qdrant_client" IMPORT_NAME="
 rm -rf "${PROJECT_ROOT}/qdrant_client/http/"
 mv scripts/output/qdrant_openapi_client "${PROJECT_ROOT}/qdrant_client/http/"
 
+# OpenAPI Generator drops nullable array elements. A missing prefetch hit is a JSON null.
+MODELS="$PROJECT_ROOT/qdrant_client/http/models/models.py"
+sed 's/List\["PrefetchResult"\]/List[Optional["PrefetchResult"]]/g' "$MODELS" > "$TEMP_ENV/models.py"
+mv "$TEMP_ENV/models.py" "$MODELS"
+
 deactivate

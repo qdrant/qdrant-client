@@ -526,6 +526,7 @@ class QdrantRemote(QdrantBase):
         consistency: types.ReadConsistency | None = None,
         shard_key_selector: types.ShardKeySelector | None = None,
         timeout: int | None = None,
+        with_prefetch_scores: bool | None = None,
         **kwargs: Any,
     ) -> types.QueryResponse:
         with_payload = self._normalize_selector(with_payload)
@@ -574,6 +575,11 @@ class QdrantRemote(QdrantBase):
                     limit=limit,
                     offset=offset,
                     with_vectors=with_vectors,
+                    with_prefetch_scores=(
+                        grpc.WithPrefetchScoresSelector(enable=with_prefetch_scores)
+                        if with_prefetch_scores is not None
+                        else None
+                    ),
                     with_payload=with_payload,
                     params=search_params,
                     score_threshold=score_threshold,
@@ -613,6 +619,7 @@ class QdrantRemote(QdrantBase):
                 limit=limit,
                 offset=offset,
                 with_vector=with_vectors,
+                with_prefetch_scores=with_prefetch_scores,
                 with_payload=with_payload,
                 lookup_from=lookup_from,
             )
@@ -634,8 +641,10 @@ class QdrantRemote(QdrantBase):
         requests: Sequence[types.QueryRequest],
         consistency: types.ReadConsistency | None = None,
         timeout: int | None = None,
+        on_error: types.BatchErrorMode | None = None,
         **kwargs: Any,
     ) -> list[types.QueryResponse]:
+        mode = models.BatchErrorMode(on_error) if on_error is not None else None
         if self._prefer_grpc:
             requests = [
                 (
@@ -653,6 +662,11 @@ class QdrantRemote(QdrantBase):
                 grpc.QueryBatchPoints(
                     collection_name=collection_name,
                     query_points=requests,
+                    on_error=(
+                        grpc.FailQuery if mode == models.BatchErrorMode.QUERY else grpc.FailBatch
+                    )
+                    if mode is not None
+                    else None,
                     read_consistency=consistency,
                     timeout=timeout,
                 ),
@@ -661,7 +675,10 @@ class QdrantRemote(QdrantBase):
 
             return [
                 models.QueryResponse(
-                    points=[GrpcToRest.convert_scored_point(hit) for hit in r.result]
+                    points=[GrpcToRest.convert_scored_point(hit) for hit in r.result],
+                    error=GrpcToRest.convert_query_batch_error(r.error)
+                    if r.HasField("error")
+                    else None,
                 )
                 for r in grpc_res.result
             ]
@@ -670,7 +687,7 @@ class QdrantRemote(QdrantBase):
                 collection_name=collection_name,
                 consistency=consistency,
                 timeout=timeout,
-                query_request_batch=models.QueryRequestBatch(searches=requests),
+                query_request_batch=models.QueryRequestBatch(searches=requests, on_error=mode),
             ).result
             assert http_res is not None, "Query batch returned None"
             return http_res
@@ -2941,6 +2958,18 @@ class QdrantRemote(QdrantBase):
         status_result = self.rest.distributed_api.cluster_status().result
         assert status_result is not None, "Cluster status returned None"
         return status_result
+
+    def get_shared_indexing(self) -> types.SharedIndexingStatus:
+        result = self.rest.distributed_api.get_shared_indexing().result
+        assert result is not None, "Get shared indexing returned None"
+        return result
+
+    def update_shared_indexing(self, enabled: bool, wait: bool | None = None) -> bool:
+        result = self.rest.distributed_api.update_shared_indexing(
+            set_shared_indexing=models.SetSharedIndexing(enabled=enabled), wait=wait
+        ).result
+        assert result is not None, "Update shared indexing returned None"
+        return result
 
     def recover_current_peer(self) -> bool:
         # grpc does not have recover peer api

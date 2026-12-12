@@ -59,7 +59,7 @@ class _QuotasApi:
         """
         headers = {}
         return self.api_client.request(
-            type_=m.InlineResponse2005,
+            type_=m.InlineResponse2006,
             method="GET",
             url="/quotas",
             headers=headers if headers else None,
@@ -94,7 +94,7 @@ class _QuotasApi:
 class AsyncQuotasApi(_QuotasApi):
     async def get_quotas(
         self,
-    ) -> m.InlineResponse2005:
+    ) -> m.InlineResponse2006:
         """
         Get the cluster-wide resource quota configuration, together with the current utilization it is measured against. The configuration is the same on every peer, but the reported utilization is for the node serving this request only - memory and disk are node-local, so query each peer to see where the whole cluster stands.
         """
@@ -117,7 +117,7 @@ class AsyncQuotasApi(_QuotasApi):
 class SyncQuotasApi(_QuotasApi):
     def get_quotas(
         self,
-    ) -> m.InlineResponse2005:
+    ) -> m.InlineResponse2006:
         """
         Get the cluster-wide resource quota configuration, together with the current utilization it is measured against. The configuration is the same on every peer, but the reported utilization is for the node serving this request only - memory and disk are node-local, so query each peer to see where the whole cluster stands.
         """

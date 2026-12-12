@@ -103,6 +103,7 @@ InferenceObject: TypeAlias = rest.InferenceObject
 StrictModeConfig: TypeAlias = rest.StrictModeConfig
 UpdateMode: TypeAlias = rest.UpdateMode
 
+BatchErrorMode: TypeAlias = rest.BatchErrorMode | Literal["fail_batch", "fail_query"]
 QueryRequest: TypeAlias = rest.QueryRequest
 
 Mmr: TypeAlias = rest.Mmr
@@ -128,6 +129,7 @@ VersionInfo: TypeAlias = rest.VersionInfo
 ReplicaState: TypeAlias = rest.ReplicaState
 ClusterOperations: TypeAlias = rest.ClusterOperations
 ClusterStatus: TypeAlias = rest.ClusterStatus
+SharedIndexingStatus: TypeAlias = rest.SharedIndexingStatus
 CollectionClusterInfo: TypeAlias = rest.CollectionClusterInfo
 OptimizationsResponse: TypeAlias = rest.OptimizationsResponse
 OptimizationsWith: TypeAlias = Literal["queued", "completed", "idle_segments"]

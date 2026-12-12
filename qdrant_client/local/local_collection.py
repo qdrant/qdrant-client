@@ -207,6 +207,25 @@ def _validate_vector_names_to_delete(vector_names: Sequence[str]) -> None:
         raise ValueError("must specify vector names to delete")
 
 
+class QueryError(ValueError):
+    """A failure that can be returned for one query in a batch."""
+
+    def __init__(self, message: str, point_id: ExtendedPointId | None = None) -> None:
+        super().__init__(message)
+        self.point_id = point_id
+
+    def as_batch_error(self) -> models.QueryBatchError:
+        if self.point_id is not None:
+            return models.QueryBatchError(
+                code=models.QueryBatchErrorCode.POINT_NOT_FOUND,
+                message=f"No point with id {self.point_id} found",
+                point_id=self.point_id,
+            )
+        return models.QueryBatchError(
+            code=models.QueryBatchErrorCode.BAD_REQUEST, message=str(self)
+        )
+
+
 class LocalCollection:
     """
     LocalCollection is a class that represents a collection of vectors in the local storage.
@@ -944,6 +963,7 @@ class LocalCollection:
         score_threshold: float | None = None,
         using: str | None = None,
         search_params: types.SearchParams | None = None,
+        with_prefetch_scores: bool | None = None,
         **kwargs: Any,
     ) -> types.QueryResponse:
         """
@@ -960,7 +980,10 @@ class LocalCollection:
 
         if len(prefetches) > 0:
             # It is a hybrid/re-scoring query
-            sources = [self._prefetch(prefetch, query_filter) for prefetch in prefetches]
+            sources = [
+                self._prefetch(prefetch, query_filter, with_prefetch_scores)
+                for prefetch in prefetches
+            ]
 
             # Merge sources
             scored_points = self._merge_sources(
@@ -975,6 +998,8 @@ class LocalCollection:
                 score_threshold=score_threshold,
                 idf_corpus=self._idf_corpus_of(search_params),
             )
+            if with_prefetch_scores:
+                self._attach_prefetch_scores(scored_points, sources, prefetches)
         else:
             # Same as the server: a random sample without prefetches ignores offset, since its output is not stable
             offset = 0 if isinstance(query, models.SampleQuery) else offset
@@ -993,8 +1018,33 @@ class LocalCollection:
 
         return types.QueryResponse(points=scored_points)
 
+    @staticmethod
+    def _attach_prefetch_scores(
+        points: list[types.ScoredPoint],
+        sources: list[list[types.ScoredPoint]],
+        prefetches: list[types.Prefetch],
+    ) -> None:
+        # A missing hit is None, while an unscored hit has a result with score=None.
+        results: dict[ExtendedPointId, list[models.PrefetchResult | None]] = {
+            point.id: [None] * len(sources) for point in points
+        }
+        for i, (source, prefetch) in enumerate(zip(sources, prefetches)):
+            unscored = prefetch.query is None or isinstance(
+                prefetch.query, (models.OrderByQuery, models.SampleQuery)
+            )
+            for hit in source:
+                if hit.id in results:
+                    results[hit.id][i] = models.PrefetchResult(
+                        score=None if unscored else hit.score, prefetch=hit.prefetch
+                    )
+        for point in points:
+            point.prefetch = results[point.id]
+
     def _prefetch(
-        self, prefetch: types.Prefetch, propagated_filter: types.Filter | None = None
+        self,
+        prefetch: types.Prefetch,
+        propagated_filter: types.Filter | None = None,
+        with_prefetch_scores: bool | None = None,
     ) -> list[types.ScoredPoint]:
         # The server propagates the filter of each level down into the leaves of the prefetch
         # tree, so prefetch limits are applied to already filtered candidates.
@@ -1008,12 +1058,12 @@ class LocalCollection:
 
         if len(inner_prefetches) > 0:
             sources = [
-                self._prefetch(inner_prefetch, prefetch_filter)
+                self._prefetch(inner_prefetch, prefetch_filter, with_prefetch_scores)
                 for inner_prefetch in inner_prefetches
             ]
 
             # Merge sources
-            return self._merge_sources(
+            points = self._merge_sources(
                 sources=sources,
                 query=prefetch.query,
                 limit=prefetch.limit if prefetch.limit is not None else 10,
@@ -1025,6 +1075,9 @@ class LocalCollection:
                 score_threshold=prefetch.score_threshold,
                 idf_corpus=self._idf_corpus_of(prefetch.params),
             )
+            if with_prefetch_scores:
+                self._attach_prefetch_scores(points, sources, inner_prefetches)
+            return points
         else:
             # Base case: fetch from collection
             return self._query_collection(
@@ -1052,7 +1105,7 @@ class LocalCollection:
         with_vectors: types.WithVector = False,
         idf_corpus: types.Filter | None = None,
     ) -> list[types.ScoredPoint]:
-        if isinstance(query, (models.FusionQuery, models.RrfQuery)):
+        if isinstance(query, (models.FusionQuery, models.RrfQuery, models.DbsfQuery)):
             # Fuse results
             if isinstance(query, models.RrfQuery):
                 fused = reciprocal_rank_fusion(
@@ -1060,6 +1113,10 @@ class LocalCollection:
                     limit=limit + offset,
                     ranking_constant_k=query.rrf.k,
                     weights=query.rrf.weights,
+                )
+            elif isinstance(query, models.DbsfQuery):
+                fused = distribution_based_score_fusion(
+                    responses=sources, limit=limit + offset, weights=query.dbsf.weights
                 )
             else:
                 if query.fusion == models.Fusion.RRF:
@@ -1254,7 +1311,7 @@ class LocalCollection:
                 )[offset:]
             else:
                 raise ValueError(f"Unknown Sample variant: {query.sample}")
-        elif isinstance(query, models.FusionQuery):
+        elif isinstance(query, (models.FusionQuery, models.DbsfQuery)):
             raise ValueError("Cannot perform fusion without prefetches")
         elif isinstance(query, models.FormulaQuery):
             raise ValueError("Cannot perform formula without prefetches")
@@ -1305,10 +1362,10 @@ class LocalCollection:
     ) -> tuple[str, float, float]:
         """Text, k1 and b of a valid text query"""
         if field is None:
-            raise ValueError("A text query needs `using` to name the payload field to search")
+            raise QueryError("A text query needs `using` to name the payload field to search")
         params = self.text_indexes.get(field)
         if params is None:
-            raise ValueError(f"A text query needs a text index with `scoring` on `{field}`")
+            raise QueryError(f"A text query needs a text index with `scoring` on `{field}`")
         if not has_default_tokenization(params):
             raise NotImplementedError(
                 "Text queries in the local Qdrant only support text indexes with the default"
@@ -1327,9 +1384,9 @@ class LocalCollection:
         k1 = bm25.k if bm25.k is not None else DEFAULT_K1
         b = bm25.b if bm25.b is not None else DEFAULT_B
         if k1 < 0:
-            raise ValueError(f"BM25 k value {k1} is invalid. Must be 0.0 or larger.")
+            raise QueryError(f"BM25 k value {k1} is invalid. Must be 0.0 or larger.")
         if not 0 <= b <= 1:
-            raise ValueError(f"BM25 b value {b} is invalid. Must be from 0.0 to 1.0.")
+            raise QueryError(f"BM25 b value {b} is invalid. Must be from 0.0 to 1.0.")
         return query.text.query, k1, b
 
     def _query_text(
@@ -2083,7 +2140,10 @@ class LocalCollection:
     ) -> list[float] | SparseVector | list[list[float]]:
         idx = self._existing_idx(point_id)
         if idx is None:
-            raise ValueError(f"Point {point_id} is not found in the collection")
+            raise QueryError(
+                f"Point {point_id} is not found in the collection",
+                point_id=normalize_point_id(point_id),
+            )
 
         if vector_name in self.vectors:
             vector = self.vectors[vector_name][idx].tolist()

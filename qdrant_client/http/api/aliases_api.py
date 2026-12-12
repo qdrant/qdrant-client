@@ -64,7 +64,7 @@ class _AliasesApi:
 
         headers = {}
         return self.api_client.request(
-            type_=m.InlineResponse20012,
+            type_=m.InlineResponse20013,
             method="GET",
             url="/collections/{collection_name}/aliases",
             headers=headers if headers else None,
@@ -79,7 +79,7 @@ class _AliasesApi:
         """
         headers = {}
         return self.api_client.request(
-            type_=m.InlineResponse20012,
+            type_=m.InlineResponse20013,
             method="GET",
             url="/aliases",
             headers=headers if headers else None,
@@ -112,7 +112,7 @@ class AsyncAliasesApi(_AliasesApi):
     async def get_collection_aliases(
         self,
         collection_name: str,
-    ) -> m.InlineResponse20012:
+    ) -> m.InlineResponse20013:
         """
         Get list of all aliases for a collection
         """
@@ -122,7 +122,7 @@ class AsyncAliasesApi(_AliasesApi):
 
     async def get_collections_aliases(
         self,
-    ) -> m.InlineResponse20012:
+    ) -> m.InlineResponse20013:
         """
         Get list of all existing collections aliases
         """
@@ -143,7 +143,7 @@ class SyncAliasesApi(_AliasesApi):
     def get_collection_aliases(
         self,
         collection_name: str,
-    ) -> m.InlineResponse20012:
+    ) -> m.InlineResponse20013:
         """
         Get list of all aliases for a collection
         """
@@ -153,7 +153,7 @@ class SyncAliasesApi(_AliasesApi):
 
     def get_collections_aliases(
         self,
-    ) -> m.InlineResponse20012:
+    ) -> m.InlineResponse20013:
         """
         Get list of all existing collections aliases
         """

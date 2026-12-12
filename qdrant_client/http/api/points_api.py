@@ -79,7 +79,7 @@ class _PointsApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse20018,
+            type_=m.InlineResponse20019,
             method="POST",
             url="/collections/{collection_name}/points/batch",
             headers=headers if headers else None,
@@ -116,7 +116,7 @@ class _PointsApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse2008,
+            type_=m.InlineResponse2009,
             method="POST",
             url="/collections/{collection_name}/points/payload/clear",
             headers=headers if headers else None,
@@ -150,7 +150,7 @@ class _PointsApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse20020,
+            type_=m.InlineResponse20021,
             method="POST",
             url="/collections/{collection_name}/points/count",
             headers=headers if headers else None,
@@ -187,7 +187,7 @@ class _PointsApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse2008,
+            type_=m.InlineResponse2009,
             method="POST",
             url="/collections/{collection_name}/points/payload/delete",
             headers=headers if headers else None,
@@ -224,7 +224,7 @@ class _PointsApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse2008,
+            type_=m.InlineResponse2009,
             method="POST",
             url="/collections/{collection_name}/points/delete",
             headers=headers if headers else None,
@@ -261,7 +261,7 @@ class _PointsApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse2008,
+            type_=m.InlineResponse2009,
             method="POST",
             url="/collections/{collection_name}/points/vectors/delete",
             headers=headers if headers else None,
@@ -295,7 +295,7 @@ class _PointsApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse20021,
+            type_=m.InlineResponse20022,
             method="POST",
             url="/collections/{collection_name}/facet",
             headers=headers if headers else None,
@@ -327,7 +327,7 @@ class _PointsApi:
 
         headers = {}
         return self.api_client.request(
-            type_=m.InlineResponse20016,
+            type_=m.InlineResponse20017,
             method="GET",
             url="/collections/{collection_name}/points/{id}",
             headers=headers if headers else None,
@@ -360,7 +360,7 @@ class _PointsApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse20017,
+            type_=m.InlineResponse20018,
             method="POST",
             url="/collections/{collection_name}/points",
             headers=headers if headers else None,
@@ -397,7 +397,7 @@ class _PointsApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse2008,
+            type_=m.InlineResponse2009,
             method="PUT",
             url="/collections/{collection_name}/points/payload",
             headers=headers if headers else None,
@@ -431,7 +431,7 @@ class _PointsApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse20019,
+            type_=m.InlineResponse20020,
             method="POST",
             url="/collections/{collection_name}/points/scroll",
             headers=headers if headers else None,
@@ -468,7 +468,7 @@ class _PointsApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse2008,
+            type_=m.InlineResponse2009,
             method="POST",
             url="/collections/{collection_name}/points/payload",
             headers=headers if headers else None,
@@ -505,7 +505,7 @@ class _PointsApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse2008,
+            type_=m.InlineResponse2009,
             method="PUT",
             url="/collections/{collection_name}/points/vectors",
             headers=headers if headers else None,
@@ -542,7 +542,7 @@ class _PointsApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse2008,
+            type_=m.InlineResponse2009,
             method="PUT",
             url="/collections/{collection_name}/points",
             headers=headers if headers else None,
@@ -560,7 +560,7 @@ class AsyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         update_operations: m.UpdateOperations = None,
-    ) -> m.InlineResponse20018:
+    ) -> m.InlineResponse20019:
         """
         Apply a series of update operations for points, vectors and payloads
         """
@@ -579,7 +579,7 @@ class AsyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         points_selector: m.PointsSelector = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Remove all payload for specified points
         """
@@ -597,7 +597,7 @@ class AsyncPointsApi(_PointsApi):
         consistency: m.ReadConsistency = None,
         timeout: int = None,
         count_request: m.CountRequest = None,
-    ) -> m.InlineResponse20020:
+    ) -> m.InlineResponse20021:
         """
         Count points which matches given filtering condition
         """
@@ -615,7 +615,7 @@ class AsyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         delete_payload: m.DeletePayload = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Delete specified key payload for points
         """
@@ -634,7 +634,7 @@ class AsyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         points_selector: m.PointsSelector = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Delete points
         """
@@ -653,7 +653,7 @@ class AsyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         delete_vectors: m.DeleteVectors = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Delete named vectors from the given points.
         """
@@ -671,7 +671,7 @@ class AsyncPointsApi(_PointsApi):
         consistency: m.ReadConsistency = None,
         timeout: int = None,
         facet_request: m.FacetRequest = None,
-    ) -> m.InlineResponse20021:
+    ) -> m.InlineResponse20022:
         """
         Count points that satisfy the given filter for each unique value of a payload key.
         """
@@ -688,7 +688,7 @@ class AsyncPointsApi(_PointsApi):
         id: m.ExtendedPointId,
         consistency: m.ReadConsistency = None,
         timeout: int = None,
-    ) -> m.InlineResponse20016:
+    ) -> m.InlineResponse20017:
         """
         Retrieve full information of single point by id
         """
@@ -705,7 +705,7 @@ class AsyncPointsApi(_PointsApi):
         consistency: m.ReadConsistency = None,
         timeout: int = None,
         point_request: m.PointRequest = None,
-    ) -> m.InlineResponse20017:
+    ) -> m.InlineResponse20018:
         """
         Retrieve multiple points by specified IDs
         """
@@ -723,7 +723,7 @@ class AsyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         set_payload: m.SetPayload = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Replace full payload of points with new one
         """
@@ -741,7 +741,7 @@ class AsyncPointsApi(_PointsApi):
         consistency: m.ReadConsistency = None,
         timeout: int = None,
         scroll_request: m.ScrollRequest = None,
-    ) -> m.InlineResponse20019:
+    ) -> m.InlineResponse20020:
         """
         Scroll request - paginate over all points which matches given filtering condition
         """
@@ -759,7 +759,7 @@ class AsyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         set_payload: m.SetPayload = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Set payload values for points
         """
@@ -778,7 +778,7 @@ class AsyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         update_vectors: m.UpdateVectors = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Update specified named vectors on points, keep unspecified vectors intact.
         """
@@ -797,7 +797,7 @@ class AsyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         point_insert_operations: m.PointInsertOperations = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Perform insert + updates on points. If point with given ID already exists - it will be overwritten.
         """
@@ -818,7 +818,7 @@ class SyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         update_operations: m.UpdateOperations = None,
-    ) -> m.InlineResponse20018:
+    ) -> m.InlineResponse20019:
         """
         Apply a series of update operations for points, vectors and payloads
         """
@@ -837,7 +837,7 @@ class SyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         points_selector: m.PointsSelector = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Remove all payload for specified points
         """
@@ -855,7 +855,7 @@ class SyncPointsApi(_PointsApi):
         consistency: m.ReadConsistency = None,
         timeout: int = None,
         count_request: m.CountRequest = None,
-    ) -> m.InlineResponse20020:
+    ) -> m.InlineResponse20021:
         """
         Count points which matches given filtering condition
         """
@@ -873,7 +873,7 @@ class SyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         delete_payload: m.DeletePayload = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Delete specified key payload for points
         """
@@ -892,7 +892,7 @@ class SyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         points_selector: m.PointsSelector = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Delete points
         """
@@ -911,7 +911,7 @@ class SyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         delete_vectors: m.DeleteVectors = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Delete named vectors from the given points.
         """
@@ -929,7 +929,7 @@ class SyncPointsApi(_PointsApi):
         consistency: m.ReadConsistency = None,
         timeout: int = None,
         facet_request: m.FacetRequest = None,
-    ) -> m.InlineResponse20021:
+    ) -> m.InlineResponse20022:
         """
         Count points that satisfy the given filter for each unique value of a payload key.
         """
@@ -946,7 +946,7 @@ class SyncPointsApi(_PointsApi):
         id: m.ExtendedPointId,
         consistency: m.ReadConsistency = None,
         timeout: int = None,
-    ) -> m.InlineResponse20016:
+    ) -> m.InlineResponse20017:
         """
         Retrieve full information of single point by id
         """
@@ -963,7 +963,7 @@ class SyncPointsApi(_PointsApi):
         consistency: m.ReadConsistency = None,
         timeout: int = None,
         point_request: m.PointRequest = None,
-    ) -> m.InlineResponse20017:
+    ) -> m.InlineResponse20018:
         """
         Retrieve multiple points by specified IDs
         """
@@ -981,7 +981,7 @@ class SyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         set_payload: m.SetPayload = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Replace full payload of points with new one
         """
@@ -999,7 +999,7 @@ class SyncPointsApi(_PointsApi):
         consistency: m.ReadConsistency = None,
         timeout: int = None,
         scroll_request: m.ScrollRequest = None,
-    ) -> m.InlineResponse20019:
+    ) -> m.InlineResponse20020:
         """
         Scroll request - paginate over all points which matches given filtering condition
         """
@@ -1017,7 +1017,7 @@ class SyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         set_payload: m.SetPayload = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Set payload values for points
         """
@@ -1036,7 +1036,7 @@ class SyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         update_vectors: m.UpdateVectors = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Update specified named vectors on points, keep unspecified vectors intact.
         """
@@ -1055,7 +1055,7 @@ class SyncPointsApi(_PointsApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         point_insert_operations: m.PointInsertOperations = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Perform insert + updates on points. If point with given ID already exists - it will be overwritten.
         """

@@ -380,6 +380,8 @@ collection_params_4 = grpc.CollectionParams(
 )
 
 hnsw_config = grpc.HnswConfigDiff(
+    indexing_algorithm=grpc.IndexingAlgorithmHnsw,
+    indexing_effort=grpc.IndexingEffortXHigh,
     m=16,
     ef_construct=100,
     full_scan_threshold=10000,
@@ -389,6 +391,8 @@ hnsw_config = grpc.HnswConfigDiff(
 )
 
 hnsw_config_2 = grpc.HnswConfigDiff(
+    indexing_algorithm=grpc.IndexingAlgorithmAuto,
+    indexing_effort=grpc.IndexingEffortLow,
     m=16,
     ef_construct=100,
     full_scan_threshold=10000,
@@ -568,7 +572,21 @@ named_vectors_output = grpc.VectorsOutput(
 )
 
 scored_point = grpc.ScoredPoint(
-    id=point_id, payload=payload, score=0.99, vectors=single_vector_output, version=12
+    id=point_id,
+    payload=payload,
+    score=0.99,
+    vectors=single_vector_output,
+    version=12,
+    prefetch=[
+        grpc.PrefetchResult(),
+        grpc.PrefetchResult(
+            score=0.0,
+            prefetch=[
+                grpc.PrefetchResult(unscored=grpc.PrefetchResultUnscored()),
+                grpc.PrefetchResult(score=0.75),
+            ],
+        ),
+    ],
 )
 scored_point_order_value_int = grpc.ScoredPoint(
     id=point_id,
@@ -1396,6 +1414,7 @@ lookup_location_4 = grpc.LookupLocation(
 )
 
 query_points = grpc.QueryPoints(
+    with_prefetch_scores=grpc.WithPrefetchScoresSelector(enable=False),
     collection_name="collection-123",
     prefetch=[grpc.PrefetchQuery(using="cba")],
     query=grpc.Query(nearest=grpc.VectorInput(dense=grpc.DenseVector(data=[0.1, 0.2, 0.3]))),
@@ -2322,6 +2341,8 @@ fixtures = {
         query_formula,
         query_nearest_with_mmr,
         query_nearest_with_mmr_default,
+        grpc.Query(dbsf=grpc.Dbsf(weights=[0.5, 2.0])),
+        grpc.Query(dbsf=grpc.Dbsf()),
         query_rrf,
         query_rrf_default,
         query_rrf_explicit_none,

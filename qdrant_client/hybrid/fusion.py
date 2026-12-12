@@ -1,3 +1,4 @@
+from qdrant_client._pydantic_compat import model_copy
 from qdrant_client.http import models
 
 
@@ -36,49 +37,45 @@ def reciprocal_rank_fusion(
     sorted_scores = sorted(scores.items(), key=lambda item: item[1], reverse=True)
     sorted_points = []
     for point_id, score in sorted_scores[:limit]:
-        point = point_pile[point_id]
-        point.score = score
-        sorted_points.append(point)
+        sorted_points.append(model_copy(point_pile[point_id], update={"score": score}))
     return sorted_points
 
 
 def distribution_based_score_fusion(
-    responses: list[list[models.ScoredPoint]], limit: int
+    responses: list[list[models.ScoredPoint]], limit: int, weights: list[float] | None = None
 ) -> list[models.ScoredPoint]:
-    def normalize(response: list[models.ScoredPoint]) -> list[models.ScoredPoint]:
+    if weights is not None:
+        if len(weights) != len(responses):
+            raise ValueError("Length of weights must match the number of responses in DBSF")
+        if any(weight < 0 for weight in weights):
+            raise ValueError("DBSF weights must be non-negative")
+
+    def normalize(response: list[models.ScoredPoint]) -> list[float]:
         if len(response) == 1:
-            response[0].score = 0.5
-            return response
+            return [0.5]
 
-        total = sum([point.score for point in response])
-        mean = total / len(response)
-        variance = sum([(point.score - mean) ** 2 for point in response]) / (len(response) - 1)
-
+        mean = sum(point.score for point in response) / len(response)
+        variance = sum((point.score - mean) ** 2 for point in response) / (len(response) - 1)
         if variance == 0:
-            for point in response:
-                point.score = 0.5
-            return response
+            return [0.5] * len(response)
 
         std_dev = variance**0.5
         low = mean - 3 * std_dev
         high = mean + 3 * std_dev
-
-        for point in response:
-            point.score = (point.score - low) / (high - low)
-
-        return response
+        return [(point.score - low) / (high - low) for point in response]
 
     points_map: dict[models.ExtendedPointId, models.ScoredPoint] = {}
-    for response in responses:
+    for i, response in enumerate(responses):
         if not response:
             continue
-        normalized = normalize(response)
-        for point in normalized:
+        weight = weights[i] if weights is not None else 1.0
+        for point, normalized in zip(response, normalize(response)):
+            score = normalized * weight
             entry = points_map.get(point.id)
             if entry is None:
-                points_map[point.id] = point
+                points_map[point.id] = model_copy(point, update={"score": score})
             else:
-                entry.score += point.score
+                entry.score += score
 
     sorted_points = sorted(points_map.values(), key=lambda item: item.score, reverse=True)
 

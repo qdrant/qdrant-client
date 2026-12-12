@@ -79,7 +79,7 @@ class _IndexesApi:
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/json"
         return self.api_client.request(
-            type_=m.InlineResponse2008,
+            type_=m.InlineResponse2009,
             method="PUT",
             url="/collections/{collection_name}/index",
             headers=headers if headers else None,
@@ -114,7 +114,7 @@ class _IndexesApi:
 
         headers = {}
         return self.api_client.request(
-            type_=m.InlineResponse2008,
+            type_=m.InlineResponse2009,
             method="DELETE",
             url="/collections/{collection_name}/index/{field_name}",
             headers=headers if headers else None,
@@ -131,7 +131,7 @@ class AsyncIndexesApi(_IndexesApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         create_field_index: m.CreateFieldIndex = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Create index for field in collection
         """
@@ -150,7 +150,7 @@ class AsyncIndexesApi(_IndexesApi):
         wait: bool = None,
         ordering: WriteOrdering = None,
         timeout: int = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Delete field index for collection
         """
@@ -171,7 +171,7 @@ class SyncIndexesApi(_IndexesApi):
         ordering: WriteOrdering = None,
         timeout: int = None,
         create_field_index: m.CreateFieldIndex = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Create index for field in collection
         """
@@ -190,7 +190,7 @@ class SyncIndexesApi(_IndexesApi):
         wait: bool = None,
         ordering: WriteOrdering = None,
         timeout: int = None,
-    ) -> m.InlineResponse2008:
+    ) -> m.InlineResponse2009:
         """
         Delete field index for collection
         """

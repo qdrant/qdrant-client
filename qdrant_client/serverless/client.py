@@ -335,6 +335,7 @@ class QdrantServerless:
         with_vectors: bool | Sequence[str] = False,
         score_threshold: Optional[float] = None,
         timeout: Optional[int] = None,
+        with_prefetch_scores: bool | None = None,
     ) -> types.QueryResponse:
         """Universal endpoint to run any available operation, such as search,
         recommendation, discovery, context search. Same as in the regular
@@ -379,6 +380,9 @@ class QdrantServerless:
                 - If `False` - Do not attach vector.
                 - If List of string - include only specified fields
                 - Default: `False`
+            with_prefetch_scores:
+                Include the original scores in each hit's `prefetch` field, in request order.
+                Missing hits are None. Unscored hits have a None score.
             score_threshold:
                 Define a minimal score threshold for the result.
                 If defined, less similar results will not be returned.
@@ -407,6 +411,7 @@ class QdrantServerless:
             with_vectors=with_vectors,
             score_threshold=score_threshold,
             timeout=timeout,
+            with_prefetch_scores=with_prefetch_scores,
         )
 
     def query_batch_points(
@@ -414,6 +419,7 @@ class QdrantServerless:
         collection_name: str,
         requests: Sequence[types.QueryRequest],
         timeout: Optional[int] = None,
+        on_error: types.BatchErrorMode | None = None,
     ) -> list[types.QueryResponse]:
         """Performs several queries in one request, same as in the regular
         client, minus `consistency`, which serverless does not support.
@@ -422,6 +428,8 @@ class QdrantServerless:
             collection_name: Name of the collection
             requests: List of query requests
             timeout: Overrides global timeout for this request. Unit is seconds.
+            on_error: Use "fail_query" to return query-specific errors in each response's error field.
+                By default ("fail_batch"), one error fails the whole batch.
 
         Returns:
             List of query responses, in the same order as the requests
@@ -436,6 +444,7 @@ class QdrantServerless:
             collection_name=collection_name,
             requests=resolved_requests,
             timeout=timeout,
+            on_error=on_error,
         )
 
     def query_points_groups(

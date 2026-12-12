@@ -231,6 +231,7 @@ class QdrantClient(QdrantFastembedMixin):
         requests: Sequence[types.QueryRequest],
         consistency: types.ReadConsistency | None = None,
         timeout: int | None = None,
+        on_error: types.BatchErrorMode | None = None,
         **kwargs: Any,
     ) -> list[types.QueryResponse]:
         """Perform any search, recommend, discovery, context search operations in batch, and mitigate network overhead
@@ -247,6 +248,8 @@ class QdrantClient(QdrantFastembedMixin):
                 - 'all' - query all replicas, and return values present in all replicas
             timeout:
                 Overrides global timeout for this search. Unit is seconds.
+            on_error: Use "fail_query" to return query-specific errors in each response's error field.
+                By default ("fail_batch"), one error fails the whole batch.
 
         Returns:
             List of query responses
@@ -266,6 +269,7 @@ class QdrantClient(QdrantFastembedMixin):
             requests=requests,
             consistency=consistency,
             timeout=timeout,
+            on_error=on_error,
             **kwargs,
         )
 
@@ -295,6 +299,7 @@ class QdrantClient(QdrantFastembedMixin):
         consistency: types.ReadConsistency | None = None,
         shard_key_selector: types.ShardKeySelector | None = None,
         timeout: int | None = None,
+        with_prefetch_scores: bool | None = None,
         **kwargs: Any,
     ) -> types.QueryResponse:
         """Universal endpoint to run any available operation, such as search, recommendation, discovery, context search.
@@ -333,6 +338,9 @@ class QdrantClient(QdrantFastembedMixin):
                 - If `False` - Do not attach vector.
                 - If List of string - include only specified fields
                 - Default: `False`
+            with_prefetch_scores:
+                Include the original scores in each hit's `prefetch` field, in request order.
+                Missing hits are None. Unscored hits have a None score.
             score_threshold:
                 Define a minimal score threshold for the result.
                 If defined, less similar results will not be returned.
@@ -439,6 +447,7 @@ class QdrantClient(QdrantFastembedMixin):
             consistency=consistency,
             shard_key_selector=shard_key_selector,
             timeout=timeout,
+            with_prefetch_scores=with_prefetch_scores,
             **kwargs,
         )
 
@@ -2652,6 +2661,19 @@ class QdrantClient(QdrantFastembedMixin):
         Returns: types.ClusterStatus
         """
         return self._client.cluster_status()
+
+    def get_shared_indexing(self) -> types.SharedIndexingStatus:
+        """Return whether shared indexing is configured on this peer and enabled."""
+        return self._client.get_shared_indexing()
+
+    def update_shared_indexing(self, enabled: bool, wait: bool | None = None) -> bool:
+        """Enable or disable shared indexing for new index builds across the cluster.
+
+        Args:
+            enabled: Whether to send new builds to the configured indexing service.
+            wait: Wait for consensus confirmation on this peer before returning.
+        """
+        return self._client.update_shared_indexing(enabled=enabled, wait=wait)
 
     def recover_current_peer(self) -> bool:
         """Attempts to restore or synchronize the node's current state with that of its peers.

@@ -40,7 +40,12 @@ class AsyncQdrantBase:
         raise NotImplementedError()
 
     async def query_batch_points(
-        self, collection_name: str, requests: Sequence[types.QueryRequest], **kwargs: Any
+        self,
+        collection_name: str,
+        requests: Sequence[types.QueryRequest],
+        *,
+        on_error: types.BatchErrorMode | None = None,
+        **kwargs: Any,
     ) -> list[types.QueryResponse]:
         raise NotImplementedError()
 
@@ -67,6 +72,8 @@ class AsyncQdrantBase:
         with_vectors: types.WithVector = False,
         score_threshold: float | None = None,
         lookup_from: types.LookupLocation | None = None,
+        *,
+        with_prefetch_scores: bool | None = None,
         **kwargs: Any,
     ) -> types.QueryResponse:
         raise NotImplementedError()
@@ -385,6 +392,12 @@ class AsyncQdrantBase:
         raise NotImplementedError()
 
     async def cluster_status(self) -> types.ClusterStatus:
+        raise NotImplementedError()
+
+    async def get_shared_indexing(self) -> types.SharedIndexingStatus:
+        raise NotImplementedError()
+
+    async def update_shared_indexing(self, enabled: bool, wait: bool | None = None) -> bool:
         raise NotImplementedError()
 
     async def recover_current_peer(self) -> bool:

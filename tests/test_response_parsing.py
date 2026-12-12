@@ -32,7 +32,7 @@ POINTS = [
     scored(2, vector=MULTI_SHORT, shard_key="a", order_value=3),
     scored(3, payload={}, vector={"dense": DENSE, "multi": MULTI, "sparse": SPARSE}),
     scored(4, vector=None),
-    scored(5),
+    scored(5, prefetch=[None, {"score": 0.0, "prefetch": [{"score": None}]}]),
 ]
 RECORDS = [
     {"id": 1, "payload": PAYLOAD, "vector": DENSE},
@@ -44,16 +44,16 @@ def response(result: Any) -> bytes:
     return json.dumps({"result": result, "status": "ok", "time": 0.001}).encode()
 
 
-QUERY = (models.InlineResponse20022, response({"points": POINTS}))  # query_points
-SCROLL = (models.InlineResponse20019, response({"points": RECORDS, "next_page_offset": UUID}))
+QUERY = (models.InlineResponse20023, response({"points": POINTS}))  # query_points
+SCROLL = (models.InlineResponse20020, response({"points": RECORDS, "next_page_offset": UUID}))
 GROUPS = (  # query_points_groups: hits and lookup share models, which exercises definition refs
-    models.InlineResponse20024,
+    models.InlineResponse20025,
     response(
         {"groups": [{"id": "g", "hits": POINTS, "lookup": RECORDS[0]}, {"id": 7, "hits": []}]}
     ),
 )
-RETRIEVE = (models.InlineResponse20017, response(RECORDS))
-COUNT = (models.InlineResponse20020, response({"count": 5}))
+RETRIEVE = (models.InlineResponse20018, response(RECORDS))
+COUNT = (models.InlineResponse20021, response({"count": 5}))
 
 
 @pytest.mark.parametrize(
@@ -88,7 +88,7 @@ def test_vectors_and_payloads_are_not_copied() -> None:
 
 
 def test_invalid_body_raises_the_regular_error() -> None:
-    type_ = models.InlineResponse20022
+    type_ = models.InlineResponse20023
     body = response({"points": [scored(1.5, vector=DENSE)]})
 
     with pytest.raises(ValidationError) as fast:

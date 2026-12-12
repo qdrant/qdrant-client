@@ -218,6 +218,36 @@ class Sample(_Sample, metaclass=_SampleEnumTypeWrapper):
 Random: Sample.ValueType  # 0
 global___Sample = Sample
 
+class _BatchErrorMode:
+    ValueType = typing.NewType("ValueType", builtins.int)
+    V: typing_extensions.TypeAlias = ValueType
+
+class _BatchErrorModeEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._EnumTypeWrapper[_BatchErrorMode.ValueType], builtins.type):  # noqa: F821
+    DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
+    FailBatch: _BatchErrorMode.ValueType  # 0
+    """Default - an error in any query fails the whole batch request"""
+    FailQuery: _BatchErrorMode.ValueType  # 1
+    """An error caused by a query itself (e.g. a referenced point is not found)
+    fails only that query. Its result has the `error` field set,
+    other queries are executed normally.
+    Errors not related to a specific query (e.g. timeout, unavailable shards, strict mode)
+    still fail the whole batch.
+    """
+
+class BatchErrorMode(_BatchErrorMode, metaclass=_BatchErrorModeEnumTypeWrapper):
+    """Defines how an error in one of the queries of a batch affects the whole batch"""
+
+FailBatch: BatchErrorMode.ValueType  # 0
+"""Default - an error in any query fails the whole batch request"""
+FailQuery: BatchErrorMode.ValueType  # 1
+"""An error caused by a query itself (e.g. a referenced point is not found)
+fails only that query. Its result has the `error` field set,
+other queries are executed normally.
+Errors not related to a specific query (e.g. timeout, unavailable shards, strict mode)
+still fail the whole batch.
+"""
+global___BatchErrorMode = BatchErrorMode
+
 class _UpdateStatus:
     ValueType = typing.NewType("ValueType", builtins.int)
     V: typing_extensions.TypeAlias = ValueType
@@ -246,6 +276,34 @@ ClockRejected: UpdateStatus.ValueType  # 3
 WaitTimeout: UpdateStatus.ValueType  # 4
 """Timeout of awaited operations"""
 global___UpdateStatus = UpdateStatus
+
+class _QueryBatchErrorCode:
+    ValueType = typing.NewType("ValueType", builtins.int)
+    V: typing_extensions.TypeAlias = ValueType
+
+class _QueryBatchErrorCodeEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._EnumTypeWrapper[_QueryBatchErrorCode.ValueType], builtins.type):  # noqa: F821
+    DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
+    Other: _QueryBatchErrorCode.ValueType  # 0
+    """Any other error"""
+    PointNotFound: _QueryBatchErrorCode.ValueType  # 1
+    """A point referenced by the query (e.g. as a recommend example) does not exist"""
+    NotFound: _QueryBatchErrorCode.ValueType  # 2
+    """Some other object referenced by the query does not exist"""
+    BadRequest: _QueryBatchErrorCode.ValueType  # 3
+    """The query is invalid"""
+
+class QueryBatchErrorCode(_QueryBatchErrorCode, metaclass=_QueryBatchErrorCodeEnumTypeWrapper):
+    """Category of an error of a single query in a batch"""
+
+Other: QueryBatchErrorCode.ValueType  # 0
+"""Any other error"""
+PointNotFound: QueryBatchErrorCode.ValueType  # 1
+"""A point referenced by the query (e.g. as a recommend example) does not exist"""
+NotFound: QueryBatchErrorCode.ValueType  # 2
+"""Some other object referenced by the query does not exist"""
+BadRequest: QueryBatchErrorCode.ValueType  # 3
+"""The query is invalid"""
+global___QueryBatchErrorCode = QueryBatchErrorCode
 
 class WriteOrdering(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
@@ -1573,6 +1631,23 @@ class WithVectorsSelector(google.protobuf.message.Message):
     def WhichOneof(self, oneof_group: typing_extensions.Literal["selector_options", b"selector_options"]) -> typing_extensions.Literal["enable", "include"] | None: ...
 
 global___WithVectorsSelector = WithVectorsSelector
+
+class WithPrefetchScoresSelector(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    ENABLE_FIELD_NUMBER: builtins.int
+    enable: builtins.bool
+    """If `true` - return the score of each point in every prefetch, if `false` - none"""
+    def __init__(
+        self,
+        *,
+        enable: builtins.bool = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["enable", b"enable", "selector_options", b"selector_options"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["enable", b"enable", "selector_options", b"selector_options"]) -> None: ...
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["selector_options", b"selector_options"]) -> typing_extensions.Literal["enable"] | None: ...
+
+global___WithPrefetchScoresSelector = WithPrefetchScoresSelector
 
 class QuantizationSearchParams(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
@@ -3237,6 +3312,29 @@ class Rrf(google.protobuf.message.Message):
 
 global___Rrf = Rrf
 
+class Dbsf(google.protobuf.message.Message):
+    """Parameterized distribution-based score fusion"""
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    WEIGHTS_FIELD_NUMBER: builtins.int
+    @property
+    def weights(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.float]:
+        """Weights for each prefetch source.
+        Normalized scores of each prefetch are multiplied by its weight before being summed.
+        Higher weight gives more influence on the final ranking.
+        If not specified, all prefetches are weighted equally.
+        The number of weights should match the number of prefetches. Weights must be non-negative.
+        """
+    def __init__(
+        self,
+        *,
+        weights: collections.abc.Iterable[builtins.float] | None = ...,
+    ) -> None: ...
+    def ClearField(self, field_name: typing_extensions.Literal["weights", b"weights"]) -> None: ...
+
+global___Dbsf = Dbsf
+
 class Query(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
@@ -3252,6 +3350,7 @@ class Query(google.protobuf.message.Message):
     RRF_FIELD_NUMBER: builtins.int
     RELEVANCE_FEEDBACK_FIELD_NUMBER: builtins.int
     TEXT_FIELD_NUMBER: builtins.int
+    DBSF_FIELD_NUMBER: builtins.int
     @property
     def nearest(self) -> global___VectorInput:
         """Find the nearest neighbors to this vector."""
@@ -3286,6 +3385,9 @@ class Query(google.protobuf.message.Message):
     @property
     def text(self) -> global___TextQuery:
         """Rank by BM25 over the text index of the payload field named by `using`."""
+    @property
+    def dbsf(self) -> global___Dbsf:
+        """Parameterized distribution-based score fusion"""
     def __init__(
         self,
         *,
@@ -3301,10 +3403,11 @@ class Query(google.protobuf.message.Message):
         rrf: global___Rrf | None = ...,
         relevance_feedback: global___RelevanceFeedbackInput | None = ...,
         text: global___TextQuery | None = ...,
+        dbsf: global___Dbsf | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["context", b"context", "discover", b"discover", "formula", b"formula", "fusion", b"fusion", "nearest", b"nearest", "nearest_with_mmr", b"nearest_with_mmr", "order_by", b"order_by", "recommend", b"recommend", "relevance_feedback", b"relevance_feedback", "rrf", b"rrf", "sample", b"sample", "text", b"text", "variant", b"variant"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["context", b"context", "discover", b"discover", "formula", b"formula", "fusion", b"fusion", "nearest", b"nearest", "nearest_with_mmr", b"nearest_with_mmr", "order_by", b"order_by", "recommend", b"recommend", "relevance_feedback", b"relevance_feedback", "rrf", b"rrf", "sample", b"sample", "text", b"text", "variant", b"variant"]) -> None: ...
-    def WhichOneof(self, oneof_group: typing_extensions.Literal["variant", b"variant"]) -> typing_extensions.Literal["nearest", "recommend", "discover", "context", "order_by", "fusion", "sample", "formula", "nearest_with_mmr", "rrf", "relevance_feedback", "text"] | None: ...
+    def HasField(self, field_name: typing_extensions.Literal["context", b"context", "dbsf", b"dbsf", "discover", b"discover", "formula", b"formula", "fusion", b"fusion", "nearest", b"nearest", "nearest_with_mmr", b"nearest_with_mmr", "order_by", b"order_by", "recommend", b"recommend", "relevance_feedback", b"relevance_feedback", "rrf", b"rrf", "sample", b"sample", "text", b"text", "variant", b"variant"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["context", b"context", "dbsf", b"dbsf", "discover", b"discover", "formula", b"formula", "fusion", b"fusion", "nearest", b"nearest", "nearest_with_mmr", b"nearest_with_mmr", "order_by", b"order_by", "recommend", b"recommend", "relevance_feedback", b"relevance_feedback", "rrf", b"rrf", "sample", b"sample", "text", b"text", "variant", b"variant"]) -> None: ...
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["variant", b"variant"]) -> typing_extensions.Literal["nearest", "recommend", "discover", "context", "order_by", "fusion", "sample", "formula", "nearest_with_mmr", "rrf", "relevance_feedback", "text", "dbsf"] | None: ...
 
 global___Query = Query
 
@@ -3449,6 +3552,7 @@ class QueryPoints(google.protobuf.message.Message):
     SHARD_KEY_SELECTOR_FIELD_NUMBER: builtins.int
     LOOKUP_FROM_FIELD_NUMBER: builtins.int
     TIMEOUT_FIELD_NUMBER: builtins.int
+    WITH_PREFETCH_SCORES_FIELD_NUMBER: builtins.int
     collection_name: builtins.str
     """Name of the collection"""
     @property
@@ -3497,6 +3601,9 @@ class QueryPoints(google.protobuf.message.Message):
         """
     timeout: builtins.int
     """If set, overrides global timeout setting for this request. Unit is seconds."""
+    @property
+    def with_prefetch_scores(self) -> global___WithPrefetchScoresSelector:
+        """Options for returning the score of each point in every prefetch of the request. Default is false."""
     def __init__(
         self,
         *,
@@ -3515,9 +3622,10 @@ class QueryPoints(google.protobuf.message.Message):
         shard_key_selector: global___ShardKeySelector | None = ...,
         lookup_from: global___LookupLocation | None = ...,
         timeout: builtins.int | None = ...,
+        with_prefetch_scores: global___WithPrefetchScoresSelector | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["_filter", b"_filter", "_limit", b"_limit", "_lookup_from", b"_lookup_from", "_offset", b"_offset", "_params", b"_params", "_query", b"_query", "_read_consistency", b"_read_consistency", "_score_threshold", b"_score_threshold", "_shard_key_selector", b"_shard_key_selector", "_timeout", b"_timeout", "_using", b"_using", "_with_payload", b"_with_payload", "_with_vectors", b"_with_vectors", "filter", b"filter", "limit", b"limit", "lookup_from", b"lookup_from", "offset", b"offset", "params", b"params", "query", b"query", "read_consistency", b"read_consistency", "score_threshold", b"score_threshold", "shard_key_selector", b"shard_key_selector", "timeout", b"timeout", "using", b"using", "with_payload", b"with_payload", "with_vectors", b"with_vectors"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_filter", b"_filter", "_limit", b"_limit", "_lookup_from", b"_lookup_from", "_offset", b"_offset", "_params", b"_params", "_query", b"_query", "_read_consistency", b"_read_consistency", "_score_threshold", b"_score_threshold", "_shard_key_selector", b"_shard_key_selector", "_timeout", b"_timeout", "_using", b"_using", "_with_payload", b"_with_payload", "_with_vectors", b"_with_vectors", "collection_name", b"collection_name", "filter", b"filter", "limit", b"limit", "lookup_from", b"lookup_from", "offset", b"offset", "params", b"params", "prefetch", b"prefetch", "query", b"query", "read_consistency", b"read_consistency", "score_threshold", b"score_threshold", "shard_key_selector", b"shard_key_selector", "timeout", b"timeout", "using", b"using", "with_payload", b"with_payload", "with_vectors", b"with_vectors"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_filter", b"_filter", "_limit", b"_limit", "_lookup_from", b"_lookup_from", "_offset", b"_offset", "_params", b"_params", "_query", b"_query", "_read_consistency", b"_read_consistency", "_score_threshold", b"_score_threshold", "_shard_key_selector", b"_shard_key_selector", "_timeout", b"_timeout", "_using", b"_using", "_with_payload", b"_with_payload", "_with_prefetch_scores", b"_with_prefetch_scores", "_with_vectors", b"_with_vectors", "filter", b"filter", "limit", b"limit", "lookup_from", b"lookup_from", "offset", b"offset", "params", b"params", "query", b"query", "read_consistency", b"read_consistency", "score_threshold", b"score_threshold", "shard_key_selector", b"shard_key_selector", "timeout", b"timeout", "using", b"using", "with_payload", b"with_payload", "with_prefetch_scores", b"with_prefetch_scores", "with_vectors", b"with_vectors"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_filter", b"_filter", "_limit", b"_limit", "_lookup_from", b"_lookup_from", "_offset", b"_offset", "_params", b"_params", "_query", b"_query", "_read_consistency", b"_read_consistency", "_score_threshold", b"_score_threshold", "_shard_key_selector", b"_shard_key_selector", "_timeout", b"_timeout", "_using", b"_using", "_with_payload", b"_with_payload", "_with_prefetch_scores", b"_with_prefetch_scores", "_with_vectors", b"_with_vectors", "collection_name", b"collection_name", "filter", b"filter", "limit", b"limit", "lookup_from", b"lookup_from", "offset", b"offset", "params", b"params", "prefetch", b"prefetch", "query", b"query", "read_consistency", b"read_consistency", "score_threshold", b"score_threshold", "shard_key_selector", b"shard_key_selector", "timeout", b"timeout", "using", b"using", "with_payload", b"with_payload", "with_prefetch_scores", b"with_prefetch_scores", "with_vectors", b"with_vectors"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_filter", b"_filter"]) -> typing_extensions.Literal["filter"] | None: ...
     @typing.overload
@@ -3543,6 +3651,8 @@ class QueryPoints(google.protobuf.message.Message):
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_with_payload", b"_with_payload"]) -> typing_extensions.Literal["with_payload"] | None: ...
     @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_with_prefetch_scores", b"_with_prefetch_scores"]) -> typing_extensions.Literal["with_prefetch_scores"] | None: ...
+    @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_with_vectors", b"_with_vectors"]) -> typing_extensions.Literal["with_vectors"] | None: ...
 
 global___QueryPoints = QueryPoints
@@ -3554,6 +3664,7 @@ class QueryBatchPoints(google.protobuf.message.Message):
     QUERY_POINTS_FIELD_NUMBER: builtins.int
     READ_CONSISTENCY_FIELD_NUMBER: builtins.int
     TIMEOUT_FIELD_NUMBER: builtins.int
+    ON_ERROR_FIELD_NUMBER: builtins.int
     collection_name: builtins.str
     @property
     def query_points(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___QueryPoints]: ...
@@ -3562,6 +3673,8 @@ class QueryBatchPoints(google.protobuf.message.Message):
         """Options for specifying read consistency guarantees"""
     timeout: builtins.int
     """If set, overrides global timeout setting for this request. Unit is seconds."""
+    on_error: global___BatchErrorMode.ValueType
+    """What to do if one of the queries in the batch fails. Default: `FailBatch`"""
     def __init__(
         self,
         *,
@@ -3569,9 +3682,12 @@ class QueryBatchPoints(google.protobuf.message.Message):
         query_points: collections.abc.Iterable[global___QueryPoints] | None = ...,
         read_consistency: global___ReadConsistency | None = ...,
         timeout: builtins.int | None = ...,
+        on_error: global___BatchErrorMode.ValueType | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["_read_consistency", b"_read_consistency", "_timeout", b"_timeout", "read_consistency", b"read_consistency", "timeout", b"timeout"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_read_consistency", b"_read_consistency", "_timeout", b"_timeout", "collection_name", b"collection_name", "query_points", b"query_points", "read_consistency", b"read_consistency", "timeout", b"timeout"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_on_error", b"_on_error", "_read_consistency", b"_read_consistency", "_timeout", b"_timeout", "on_error", b"on_error", "read_consistency", b"read_consistency", "timeout", b"timeout"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_on_error", b"_on_error", "_read_consistency", b"_read_consistency", "_timeout", b"_timeout", "collection_name", b"collection_name", "on_error", b"on_error", "query_points", b"query_points", "read_consistency", b"read_consistency", "timeout", b"timeout"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_on_error", b"_on_error"]) -> typing_extensions.Literal["on_error"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_read_consistency", b"_read_consistency"]) -> typing_extensions.Literal["read_consistency"] | None: ...
     @typing.overload
@@ -4396,6 +4512,7 @@ class ScoredPoint(google.protobuf.message.Message):
     VECTORS_FIELD_NUMBER: builtins.int
     SHARD_KEY_FIELD_NUMBER: builtins.int
     ORDER_VALUE_FIELD_NUMBER: builtins.int
+    PREFETCH_FIELD_NUMBER: builtins.int
     @property
     def id(self) -> qdrant_common_pb2.PointId:
         """Point id"""
@@ -4415,6 +4532,11 @@ class ScoredPoint(google.protobuf.message.Message):
     @property
     def order_value(self) -> global___OrderValue:
         """Order by value"""
+    @property
+    def prefetch(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___PrefetchResult]:
+        """Results of the point in each prefetch of the request, set if `with_prefetch_scores` is enabled.
+        Element `i` belongs to the prefetch `i` of the request.
+        """
     def __init__(
         self,
         *,
@@ -4425,9 +4547,10 @@ class ScoredPoint(google.protobuf.message.Message):
         vectors: global___VectorsOutput | None = ...,
         shard_key: collections_pb2.ShardKey | None = ...,
         order_value: global___OrderValue | None = ...,
+        prefetch: collections.abc.Iterable[global___PrefetchResult] | None = ...,
     ) -> None: ...
     def HasField(self, field_name: typing_extensions.Literal["_order_value", b"_order_value", "_shard_key", b"_shard_key", "_vectors", b"_vectors", "id", b"id", "order_value", b"order_value", "shard_key", b"shard_key", "vectors", b"vectors"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_order_value", b"_order_value", "_shard_key", b"_shard_key", "_vectors", b"_vectors", "id", b"id", "order_value", b"order_value", "payload", b"payload", "score", b"score", "shard_key", b"shard_key", "vectors", b"vectors", "version", b"version"]) -> None: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_order_value", b"_order_value", "_shard_key", b"_shard_key", "_vectors", b"_vectors", "id", b"id", "order_value", b"order_value", "payload", b"payload", "prefetch", b"prefetch", "score", b"score", "shard_key", b"shard_key", "vectors", b"vectors", "version", b"version"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_order_value", b"_order_value"]) -> typing_extensions.Literal["order_value"] | None: ...
     @typing.overload
@@ -4436,6 +4559,48 @@ class ScoredPoint(google.protobuf.message.Message):
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_vectors", b"_vectors"]) -> typing_extensions.Literal["vectors"] | None: ...
 
 global___ScoredPoint = ScoredPoint
+
+class PrefetchResult(google.protobuf.message.Message):
+    """Result of a point in a single prefetch of a query.
+    If `kind` is unset, the point did not come out of this prefetch.
+    """
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    SCORE_FIELD_NUMBER: builtins.int
+    UNSCORED_FIELD_NUMBER: builtins.int
+    PREFETCH_FIELD_NUMBER: builtins.int
+    score: builtins.float
+    """The point came out of this prefetch with this score, before it was rescored by the parent query."""
+    @property
+    def unscored(self) -> global___PrefetchResultUnscored:
+        """The point came out of this prefetch, which does not produce a score (order by, sample, no query)."""
+    @property
+    def prefetch(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___PrefetchResult]:
+        """Results of the inner prefetches of this prefetch, in the same order as `PrefetchQuery.prefetch`."""
+    def __init__(
+        self,
+        *,
+        score: builtins.float = ...,
+        unscored: global___PrefetchResultUnscored | None = ...,
+        prefetch: collections.abc.Iterable[global___PrefetchResult] | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["kind", b"kind", "score", b"score", "unscored", b"unscored"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["kind", b"kind", "prefetch", b"prefetch", "score", b"score", "unscored", b"unscored"]) -> None: ...
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["kind", b"kind"]) -> typing_extensions.Literal["score", "unscored"] | None: ...
+
+global___PrefetchResult = PrefetchResult
+
+class PrefetchResultUnscored(google.protobuf.message.Message):
+    """Marks a point that came out of a prefetch without a score."""
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    def __init__(
+        self,
+    ) -> None: ...
+
+global___PrefetchResultUnscored = PrefetchResultUnscored
 
 class GroupId(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
@@ -4609,16 +4774,53 @@ class BatchResult(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     RESULT_FIELD_NUMBER: builtins.int
+    ERROR_FIELD_NUMBER: builtins.int
     @property
     def result(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___ScoredPoint]: ...
+    @property
+    def error(self) -> global___QueryBatchError:
+        """Error of this query, if it failed.
+        Only set in `QueryBatch` responses requested with `on_error: FailQuery`.
+        """
     def __init__(
         self,
         *,
         result: collections.abc.Iterable[global___ScoredPoint] | None = ...,
+        error: global___QueryBatchError | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing_extensions.Literal["result", b"result"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_error", b"_error", "error", b"error"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_error", b"_error", "error", b"error", "result", b"result"]) -> None: ...
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_error", b"_error"]) -> typing_extensions.Literal["error"] | None: ...
 
 global___BatchResult = BatchResult
+
+class QueryBatchError(google.protobuf.message.Message):
+    """Error of a single query in a batch"""
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    CODE_FIELD_NUMBER: builtins.int
+    MESSAGE_FIELD_NUMBER: builtins.int
+    POINT_ID_FIELD_NUMBER: builtins.int
+    code: global___QueryBatchErrorCode.ValueType
+    """Category of the error"""
+    message: builtins.str
+    """Human-readable description of the error"""
+    @property
+    def point_id(self) -> qdrant_common_pb2.PointId:
+        """ID of the point which was not found, if `code` is `PointNotFound`"""
+    def __init__(
+        self,
+        *,
+        code: global___QueryBatchErrorCode.ValueType = ...,
+        message: builtins.str = ...,
+        point_id: qdrant_common_pb2.PointId | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_point_id", b"_point_id", "point_id", b"point_id"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_point_id", b"_point_id", "code", b"code", "message", b"message", "point_id", b"point_id"]) -> None: ...
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_point_id", b"_point_id"]) -> typing_extensions.Literal["point_id"] | None: ...
+
+global___QueryBatchError = QueryBatchError
 
 class SearchBatchResponse(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor

@@ -25,6 +25,7 @@ from qdrant_client.conversions import common_types as types
 from qdrant_client.http import models as rest_models
 from qdrant_client.local.local_collection import (
     LocalCollection,
+    QueryError,
     DEFAULT_VECTOR_NAME,
     ignore_mentioned_ids_filter,
     to_jsonable_python,
@@ -245,7 +246,9 @@ class QdrantLocal(QdrantBase):
             if isinstance(query, rest_models.OrderByQuery):
                 raise ValueError("Can't use score_threshold with an order_by query.")
 
-        if isinstance(query, (rest_models.FusionQuery, rest_models.RrfQuery)) and using:
+        if using and isinstance(
+            query, (rest_models.FusionQuery, rest_models.RrfQuery, rest_models.DbsfQuery)
+        ):
             raise ValueError("Fusion queries cannot be combined with the 'using' field.")
 
         if isinstance(query, rest_models.RrfQuery):
@@ -403,12 +406,6 @@ class QdrantLocal(QdrantBase):
             query.relevance_feedback.target = input_into_vector(query.relevance_feedback.target)
             for item in query.relevance_feedback.feedback:
                 item.example = input_into_vector(item.example)
-        elif isinstance(query, rest_models.OrderByQuery):
-            pass
-        elif isinstance(query, rest_models.FusionQuery):
-            pass
-        elif isinstance(query, rest_models.RrfQuery):
-            pass
         elif query is not None and not isinstance(query, get_args(rest_models.Query)):
             # a bare vector input, e.g. a point id, is a shorthand for a nearest query
             query = rest_models.NearestQuery(nearest=input_into_vector(query))
@@ -482,6 +479,7 @@ class QdrantLocal(QdrantBase):
         with_vectors: types.WithVector = False,
         score_threshold: float | None = None,
         lookup_from: types.LookupLocation | None = None,
+        with_prefetch_scores: bool | None = None,
         **kwargs: Any,
     ) -> types.QueryResponse:
         if limit < 1:
@@ -521,6 +519,7 @@ class QdrantLocal(QdrantBase):
             offset=offset or 0,
             with_payload=with_payload,
             with_vectors=with_vectors,
+            with_prefetch_scores=with_prefetch_scores,
             search_params=search_params,
         )
 
@@ -528,25 +527,34 @@ class QdrantLocal(QdrantBase):
         self,
         collection_name: str,
         requests: Sequence[types.QueryRequest],
+        on_error: types.BatchErrorMode | None = None,
         **kwargs: Any,
     ) -> list[types.QueryResponse]:
-        return [
-            self.query_points(
-                collection_name=collection_name,
-                query=request.query,
-                prefetch=request.prefetch,
-                query_filter=request.filter,
-                search_params=request.params,
-                limit=request.limit if request.limit is not None else 10,
-                offset=request.offset,
-                with_payload=request.with_payload,
-                with_vectors=request.with_vector,
-                score_threshold=request.score_threshold,
-                using=request.using,
-                lookup_from=request.lookup_from,
-            )
-            for request in requests
-        ]
+        mode = rest_models.BatchErrorMode(on_error) if on_error is not None else None
+        results = []
+        for request in requests:
+            try:
+                result = self.query_points(
+                    collection_name=collection_name,
+                    query=request.query,
+                    prefetch=request.prefetch,
+                    query_filter=request.filter,
+                    search_params=request.params,
+                    limit=request.limit if request.limit is not None else 10,
+                    offset=request.offset,
+                    with_payload=request.with_payload,
+                    with_vectors=request.with_vector,
+                    score_threshold=request.score_threshold,
+                    using=request.using,
+                    lookup_from=request.lookup_from,
+                    with_prefetch_scores=request.with_prefetch_scores,
+                )
+            except QueryError as error:
+                if mode != rest_models.BatchErrorMode.QUERY:
+                    raise
+                result = types.QueryResponse(points=[], error=error.as_batch_error())
+            results.append(result)
+        return results
 
     def query_points_groups(
         self,
@@ -1329,6 +1337,12 @@ class QdrantLocal(QdrantBase):
             "Cluster status is not supported in the local Qdrant. "
             "Please use server Qdrant if you need a cluster"
         )
+
+    def get_shared_indexing(self) -> types.SharedIndexingStatus:
+        raise NotImplementedError("Shared indexing requires a Qdrant server.")
+
+    def update_shared_indexing(self, enabled: bool, wait: bool | None = None) -> bool:
+        raise NotImplementedError("Shared indexing requires a Qdrant server.")
 
     def recover_current_peer(self) -> bool:
         raise NotImplementedError(

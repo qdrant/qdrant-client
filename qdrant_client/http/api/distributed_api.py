@@ -101,7 +101,7 @@ class _DistributedApi:
 
         headers = {}
         return self.api_client.request(
-            type_=m.InlineResponse20010,
+            type_=m.InlineResponse20011,
             method="GET",
             url="/collections/{collection_name}/cluster",
             headers=headers if headers else None,
@@ -162,6 +162,20 @@ class _DistributedApi:
             path_params=path_params,
             params=query_params,
             content=body,
+        )
+
+    def _build_for_get_shared_indexing(
+        self,
+    ):
+        """
+        Get whether new index builds may go to the shared indexing service. The switch is the same on every peer; `configured` tells whether the peer serving this request has a usable indexing service configured.
+        """
+        headers = {}
+        return self.api_client.request(
+            type_=m.InlineResponse2005,
+            method="GET",
+            url="/cluster/settings/shared_indexing",
+            headers=headers if headers else None,
         )
 
     def _build_for_list_shard_keys(
@@ -249,6 +263,31 @@ class _DistributedApi:
             content=body,
         )
 
+    def _build_for_update_shared_indexing(
+        self,
+        wait: bool = None,
+        set_shared_indexing: m.SetSharedIndexing = None,
+    ):
+        """
+        Let new index builds go to the shared indexing service, or keep them local, on every peer of the cluster. The switch is propagated through consensus and persisted, so it survives restarts. Only the switch can be changed: the indexing service and its parameters come from the configuration, and the request fails if it is not configured on the peer serving it. Index builds already running on the shared indexing service are not affected.
+        """
+        query_params = {}
+        if wait is not None:
+            query_params["wait"] = str(wait).lower()
+
+        headers = {}
+        body = jsonable_encoder(set_shared_indexing)
+        if "Content-Type" not in headers:
+            headers["Content-Type"] = "application/json"
+        return self.api_client.request(
+            type_=m.InlineResponse2001,
+            method="PUT",
+            url="/cluster/settings/shared_indexing",
+            headers=headers if headers else None,
+            params=query_params,
+            content=body,
+        )
+
 
 class AsyncDistributedApi(_DistributedApi):
     async def cluster_status(
@@ -275,7 +314,7 @@ class AsyncDistributedApi(_DistributedApi):
     async def collection_cluster_info(
         self,
         collection_name: str,
-    ) -> m.InlineResponse20010:
+    ) -> m.InlineResponse20011:
         """
         Get cluster information for a collection
         """
@@ -306,6 +345,14 @@ class AsyncDistributedApi(_DistributedApi):
             timeout=timeout,
             drop_sharding_key=drop_sharding_key,
         )
+
+    async def get_shared_indexing(
+        self,
+    ) -> m.InlineResponse2005:
+        """
+        Get whether new index builds may go to the shared indexing service. The switch is the same on every peer; `configured` tells whether the peer serving this request has a usable indexing service configured.
+        """
+        return await self._build_for_get_shared_indexing()
 
     async def list_shard_keys(
         self,
@@ -347,6 +394,19 @@ class AsyncDistributedApi(_DistributedApi):
             cluster_operations=cluster_operations,
         )
 
+    async def update_shared_indexing(
+        self,
+        wait: bool = None,
+        set_shared_indexing: m.SetSharedIndexing = None,
+    ) -> m.InlineResponse2001:
+        """
+        Let new index builds go to the shared indexing service, or keep them local, on every peer of the cluster. The switch is propagated through consensus and persisted, so it survives restarts. Only the switch can be changed: the indexing service and its parameters come from the configuration, and the request fails if it is not configured on the peer serving it. Index builds already running on the shared indexing service are not affected.
+        """
+        return await self._build_for_update_shared_indexing(
+            wait=wait,
+            set_shared_indexing=set_shared_indexing,
+        )
+
 
 class SyncDistributedApi(_DistributedApi):
     def cluster_status(
@@ -373,7 +433,7 @@ class SyncDistributedApi(_DistributedApi):
     def collection_cluster_info(
         self,
         collection_name: str,
-    ) -> m.InlineResponse20010:
+    ) -> m.InlineResponse20011:
         """
         Get cluster information for a collection
         """
@@ -404,6 +464,14 @@ class SyncDistributedApi(_DistributedApi):
             timeout=timeout,
             drop_sharding_key=drop_sharding_key,
         )
+
+    def get_shared_indexing(
+        self,
+    ) -> m.InlineResponse2005:
+        """
+        Get whether new index builds may go to the shared indexing service. The switch is the same on every peer; `configured` tells whether the peer serving this request has a usable indexing service configured.
+        """
+        return self._build_for_get_shared_indexing()
 
     def list_shard_keys(
         self,
@@ -443,4 +511,17 @@ class SyncDistributedApi(_DistributedApi):
             collection_name=collection_name,
             timeout=timeout,
             cluster_operations=cluster_operations,
+        )
+
+    def update_shared_indexing(
+        self,
+        wait: bool = None,
+        set_shared_indexing: m.SetSharedIndexing = None,
+    ) -> m.InlineResponse2001:
+        """
+        Let new index builds go to the shared indexing service, or keep them local, on every peer of the cluster. The switch is propagated through consensus and persisted, so it survives restarts. Only the switch can be changed: the indexing service and its parameters come from the configuration, and the request fails if it is not configured on the peer serving it. Index builds already running on the shared indexing service are not affected.
+        """
+        return self._build_for_update_shared_indexing(
+            wait=wait,
+            set_shared_indexing=set_shared_indexing,
         )

@@ -75,6 +75,52 @@ Pinned: Memory.ValueType  # 3
 """Data is loaded in RAM and never evicted."""
 global___Memory = Memory
 
+class _IndexingAlgorithm:
+    ValueType = typing.NewType("ValueType", builtins.int)
+    V: typing_extensions.TypeAlias = ValueType
+
+class _IndexingAlgorithmEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._EnumTypeWrapper[_IndexingAlgorithm.ValueType], builtins.type):  # noqa: F821
+    DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
+    IndexingAlgorithmUnknown: _IndexingAlgorithm.ValueType  # 0
+    IndexingAlgorithmAuto: _IndexingAlgorithm.ValueType  # 1
+    """Pick per segment: PiPNN for the main graph of large segments with vectors it supports,
+    HNSW otherwise.
+    """
+    IndexingAlgorithmHnsw: _IndexingAlgorithm.ValueType  # 2
+    """Insert the points one by one into the graph. `ef_construct` controls the quality."""
+
+class IndexingAlgorithm(_IndexingAlgorithm, metaclass=_IndexingAlgorithmEnumTypeWrapper): ...
+
+IndexingAlgorithmUnknown: IndexingAlgorithm.ValueType  # 0
+IndexingAlgorithmAuto: IndexingAlgorithm.ValueType  # 1
+"""Pick per segment: PiPNN for the main graph of large segments with vectors it supports,
+HNSW otherwise.
+"""
+IndexingAlgorithmHnsw: IndexingAlgorithm.ValueType  # 2
+"""Insert the points one by one into the graph. `ef_construct` controls the quality."""
+global___IndexingAlgorithm = IndexingAlgorithm
+
+class _IndexingEffort:
+    ValueType = typing.NewType("ValueType", builtins.int)
+    V: typing_extensions.TypeAlias = ValueType
+
+class _IndexingEffortEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._EnumTypeWrapper[_IndexingEffort.ValueType], builtins.type):  # noqa: F821
+    DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
+    IndexingEffortUnknown: _IndexingEffort.ValueType  # 0
+    IndexingEffortLow: _IndexingEffort.ValueType  # 1
+    IndexingEffortMedium: _IndexingEffort.ValueType  # 2
+    IndexingEffortHigh: _IndexingEffort.ValueType  # 3
+    IndexingEffortXHigh: _IndexingEffort.ValueType  # 4
+
+class IndexingEffort(_IndexingEffort, metaclass=_IndexingEffortEnumTypeWrapper): ...
+
+IndexingEffortUnknown: IndexingEffort.ValueType  # 0
+IndexingEffortLow: IndexingEffort.ValueType  # 1
+IndexingEffortMedium: IndexingEffort.ValueType  # 2
+IndexingEffortHigh: IndexingEffort.ValueType  # 3
+IndexingEffortXHigh: IndexingEffort.ValueType  # 4
+global___IndexingEffort = IndexingEffort
+
 class _Modifier:
     ValueType = typing.NewType("ValueType", builtins.int)
     V: typing_extensions.TypeAlias = ValueType
@@ -931,6 +977,8 @@ class HnswConfigDiff(google.protobuf.message.Message):
     PAYLOAD_M_FIELD_NUMBER: builtins.int
     INLINE_STORAGE_FIELD_NUMBER: builtins.int
     MEMORY_FIELD_NUMBER: builtins.int
+    INDEXING_ALGORITHM_FIELD_NUMBER: builtins.int
+    INDEXING_EFFORT_FIELD_NUMBER: builtins.int
     m: builtins.int
     """Number of edges per node in the index graph.
     Larger the value - more accurate the search, more space required.
@@ -941,6 +989,8 @@ class HnswConfigDiff(google.protobuf.message.Message):
     ef_construct: builtins.int
     """Number of neighbours to consider during the index building.
     Larger the value - more accurate the search, more time required to build the index.
+    If unset, derived from `indexing_effort`: 64 for `Low`, 100 for `Medium`, 200 for `High`,
+    400 for `XHigh`.
     """
     full_scan_threshold: builtins.int
     """Minimal size threshold (in KiloBytes) below which full-scan is preferred over HNSW search.
@@ -975,6 +1025,12 @@ class HnswConfigDiff(google.protobuf.message.Message):
     """Memory placement of the HNSW graph.
     Overrides the deprecated `on_disk` flag if both are set.
     """
+    indexing_algorithm: global___IndexingAlgorithm.ValueType
+    """Algorithm that builds the graph. Default: `Auto`."""
+    indexing_effort: global___IndexingEffort.ValueType
+    """How much work the graph build may spend on quality. Sets the parameters of graphs built
+    by PiPNN, and the default `ef_construct` of graphs built by HNSW. Default: `Medium`.
+    """
     def __init__(
         self,
         *,
@@ -986,13 +1042,19 @@ class HnswConfigDiff(google.protobuf.message.Message):
         payload_m: builtins.int | None = ...,
         inline_storage: builtins.bool | None = ...,
         memory: global___Memory.ValueType | None = ...,
+        indexing_algorithm: global___IndexingAlgorithm.ValueType | None = ...,
+        indexing_effort: global___IndexingEffort.ValueType | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["_ef_construct", b"_ef_construct", "_full_scan_threshold", b"_full_scan_threshold", "_inline_storage", b"_inline_storage", "_m", b"_m", "_max_indexing_threads", b"_max_indexing_threads", "_memory", b"_memory", "_on_disk", b"_on_disk", "_payload_m", b"_payload_m", "ef_construct", b"ef_construct", "full_scan_threshold", b"full_scan_threshold", "inline_storage", b"inline_storage", "m", b"m", "max_indexing_threads", b"max_indexing_threads", "memory", b"memory", "on_disk", b"on_disk", "payload_m", b"payload_m"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_ef_construct", b"_ef_construct", "_full_scan_threshold", b"_full_scan_threshold", "_inline_storage", b"_inline_storage", "_m", b"_m", "_max_indexing_threads", b"_max_indexing_threads", "_memory", b"_memory", "_on_disk", b"_on_disk", "_payload_m", b"_payload_m", "ef_construct", b"ef_construct", "full_scan_threshold", b"full_scan_threshold", "inline_storage", b"inline_storage", "m", b"m", "max_indexing_threads", b"max_indexing_threads", "memory", b"memory", "on_disk", b"on_disk", "payload_m", b"payload_m"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_ef_construct", b"_ef_construct", "_full_scan_threshold", b"_full_scan_threshold", "_indexing_algorithm", b"_indexing_algorithm", "_indexing_effort", b"_indexing_effort", "_inline_storage", b"_inline_storage", "_m", b"_m", "_max_indexing_threads", b"_max_indexing_threads", "_memory", b"_memory", "_on_disk", b"_on_disk", "_payload_m", b"_payload_m", "ef_construct", b"ef_construct", "full_scan_threshold", b"full_scan_threshold", "indexing_algorithm", b"indexing_algorithm", "indexing_effort", b"indexing_effort", "inline_storage", b"inline_storage", "m", b"m", "max_indexing_threads", b"max_indexing_threads", "memory", b"memory", "on_disk", b"on_disk", "payload_m", b"payload_m"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_ef_construct", b"_ef_construct", "_full_scan_threshold", b"_full_scan_threshold", "_indexing_algorithm", b"_indexing_algorithm", "_indexing_effort", b"_indexing_effort", "_inline_storage", b"_inline_storage", "_m", b"_m", "_max_indexing_threads", b"_max_indexing_threads", "_memory", b"_memory", "_on_disk", b"_on_disk", "_payload_m", b"_payload_m", "ef_construct", b"ef_construct", "full_scan_threshold", b"full_scan_threshold", "indexing_algorithm", b"indexing_algorithm", "indexing_effort", b"indexing_effort", "inline_storage", b"inline_storage", "m", b"m", "max_indexing_threads", b"max_indexing_threads", "memory", b"memory", "on_disk", b"on_disk", "payload_m", b"payload_m"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_ef_construct", b"_ef_construct"]) -> typing_extensions.Literal["ef_construct"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_full_scan_threshold", b"_full_scan_threshold"]) -> typing_extensions.Literal["full_scan_threshold"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_indexing_algorithm", b"_indexing_algorithm"]) -> typing_extensions.Literal["indexing_algorithm"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_indexing_effort", b"_indexing_effort"]) -> typing_extensions.Literal["indexing_effort"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_inline_storage", b"_inline_storage"]) -> typing_extensions.Literal["inline_storage"] | None: ...
     @typing.overload
