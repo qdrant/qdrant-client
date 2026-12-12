@@ -6,6 +6,13 @@ from grpc import RpcError
 from qdrant_client import AsyncQdrantClient, models
 from qdrant_client.http.exceptions import UnexpectedResponse
 from tests.congruence_tests.test_common import init_local, init_remote
+from tests.utils import read_version
+
+major, minor, patch, dev = read_version()
+pytestmark = pytest.mark.skipif(
+    not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 20, 4),
+    reason="prefetch scores and shared indexing are not in qdrant 1.20.3",
+)
 
 
 @pytest.fixture(params=["local", "rest", "grpc"])
@@ -96,9 +103,10 @@ def test_batch_errors_and_unscored_prefetch(collection):
         models.QueryRequest(query=query, prefetch=models.Prefetch(query=99)),
         models.QueryRequest(query=[1.0, 0.0], limit=1),
         models.QueryRequest(query=models.TextQuery(text="query"), using="unindexed"),
+        models.QueryRequest(prefetch=models.Prefetch(query=[1.0, 0.0])),
     ]
     results = client.query_batch_points(name, requests, on_error="fail_query")
-    assert len(results) == 5
+    assert len(results) == 6
     for idx in [0, 2]:
         assert results[idx].points == []
         assert results[idx].error == models.QueryBatchError(
@@ -114,8 +122,9 @@ def test_batch_errors_and_unscored_prefetch(collection):
     assert results[1].points[1].prefetch == [None, models.PrefetchResult(score=None)]
     assert results[3].error is None
     assert results[3].points[0].prefetch is None
-    assert results[4].error.code == models.QueryBatchErrorCode.BAD_REQUEST
-    assert results[4].error.point_id is None
+    for idx in [4, 5]:
+        assert results[idx].error.code == models.QueryBatchErrorCode.BAD_REQUEST
+        assert results[idx].error.point_id is None
 
     for mode in (None, "fail_batch"):
         with pytest.raises((ValueError, UnexpectedResponse, RpcError)):

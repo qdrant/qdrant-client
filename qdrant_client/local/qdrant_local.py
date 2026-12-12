@@ -237,19 +237,20 @@ class QdrantLocal(QdrantBase):
         prefetch: types.Prefetch | list[types.Prefetch] | None,
         score_threshold: float | None,
     ) -> None:
+        # the server reports these per query in a batch with on_error="fail_query"
         if prefetch and query is None:
-            raise ValueError("A query is needed to merge the prefetches.")
+            raise QueryError("A query is needed to merge the prefetches.")
 
         if score_threshold is not None:
             if query is None:
-                raise ValueError("A query is needed to use the score_threshold.")
+                raise QueryError("A query is needed to use the score_threshold.")
             if isinstance(query, rest_models.OrderByQuery):
-                raise ValueError("Can't use score_threshold with an order_by query.")
+                raise QueryError("Can't use score_threshold with an order_by query.")
 
         if using and isinstance(
             query, (rest_models.FusionQuery, rest_models.RrfQuery, rest_models.DbsfQuery)
         ):
-            raise ValueError("Fusion queries cannot be combined with the 'using' field.")
+            raise QueryError("Fusion queries cannot be combined with the 'using' field.")
 
         if isinstance(query, rest_models.RrfQuery):
             if query.rrf.k is not None and query.rrf.k < 1:

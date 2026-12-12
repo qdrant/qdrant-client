@@ -210,9 +210,15 @@ def _validate_vector_names_to_delete(vector_names: Sequence[str]) -> None:
 class QueryError(ValueError):
     """A failure that can be returned for one query in a batch."""
 
-    def __init__(self, message: str, point_id: ExtendedPointId | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        point_id: ExtendedPointId | None = None,
+        code: models.QueryBatchErrorCode = models.QueryBatchErrorCode.BAD_REQUEST,
+    ) -> None:
         super().__init__(message)
         self.point_id = point_id
+        self.code = code
 
     def as_batch_error(self) -> models.QueryBatchError:
         if self.point_id is not None:
@@ -221,9 +227,7 @@ class QueryError(ValueError):
                 message=f"No point with id {self.point_id} found",
                 point_id=self.point_id,
             )
-        return models.QueryBatchError(
-            code=models.QueryBatchErrorCode.BAD_REQUEST, message=str(self)
-        )
+        return models.QueryBatchError(code=self.code, message=str(self))
 
 
 class LocalCollection:
@@ -2157,7 +2161,10 @@ class LocalCollection:
         # Absent vectors are kept as placeholders to keep the storage dense, they are
         # filtered out of search results by the mask and must not be used as query vectors
         if self.deleted_per_vector[vector_name][idx]:
-            raise ValueError(f"Vector with name {vector_name} for point {point_id} not found")
+            raise QueryError(
+                f"Vector with name {vector_name} for point {point_id} not found",
+                code=models.QueryBatchErrorCode.NOT_FOUND,
+            )
 
         return vector
 

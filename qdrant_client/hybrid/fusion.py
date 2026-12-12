@@ -1,3 +1,5 @@
+import math
+
 from qdrant_client._pydantic_compat import model_copy
 from qdrant_client.http import models
 
@@ -47,8 +49,8 @@ def distribution_based_score_fusion(
     if weights is not None:
         if len(weights) != len(responses):
             raise ValueError("Length of weights must match the number of responses in DBSF")
-        if any(weight < 0 for weight in weights):
-            raise ValueError("DBSF weights must be non-negative")
+        if not all(math.isfinite(weight) and weight >= 0 for weight in weights):
+            raise ValueError("DBSF weights must be finite and non-negative")
 
     def normalize(response: list[models.ScoredPoint]) -> list[float]:
         if len(response) == 1:
