@@ -194,13 +194,18 @@ class QdrantRemote(QdrantBase):
         client_version = importlib.metadata.version("qdrant-client")
         python_version = platform.python_version()
         user_agent = f"python-client/{client_version} python/{python_version}"
-        if "User-Agent" in self._rest_headers:
+        if any(header_name.lower() == "user-agent" for header_name in self._rest_headers):
             show_warning_once(
                 message="`User-Agent` has been passed in `headers`, but "
                 f"it will be overridden with the builtin value: `{user_agent}`.",
                 category=UserWarning,
                 stacklevel=4,
             )
+            self._rest_headers = {
+                key: value
+                for key, value in self._rest_headers.items()
+                if key.lower() != "user-agent"
+            }
 
         if grpc_options is not None and "grpc.primary_user_agent" in grpc_options:
             show_warning_once(
