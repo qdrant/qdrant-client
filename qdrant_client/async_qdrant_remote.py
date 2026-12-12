@@ -88,6 +88,14 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         elif url:
             if url.startswith("localhost"):
                 url = f"//{url}"
+            elif "://" not in url and not url.startswith("[") and ":" in url:
+                import ipaddress
+
+                try:
+                    if ipaddress.ip_address(url).version == 6:
+                        url = f"//[{url}]"
+                except ValueError:
+                    pass
             parsed_url: Url = parse_url(url)
             (self._host, self._port) = (parsed_url.host, parsed_url.port)
             if parsed_url.scheme:

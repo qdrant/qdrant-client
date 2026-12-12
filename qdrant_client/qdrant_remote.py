@@ -99,6 +99,15 @@ class QdrantRemote(QdrantBase):
                 # Handle for a special case when url is localhost:port
                 # Which is not parsed correctly by urllib
                 url = f"//{url}"
+            elif "://" not in url and not url.startswith("[") and ":" in url:
+                # Bracket bare IPv6 literals so urllib3 does not treat the first hextet as a scheme
+                import ipaddress
+
+                try:
+                    if ipaddress.ip_address(url).version == 6:
+                        url = f"//[{url}]"
+                except ValueError:
+                    pass
 
             parsed_url: Url = parse_url(url)
             self._host, self._port = parsed_url.host, parsed_url.port

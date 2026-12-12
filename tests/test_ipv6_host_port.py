@@ -26,6 +26,9 @@ def test_qdrant_remote_ipv6_url_and_host() -> None:
     remote_from_url = QdrantRemote(url="http://[fd00::1]:6333", check_compatibility=False)
     assert remote_from_url.rest_uri == "http://[fd00::1]:6333"
 
+    remote_from_bare_url = QdrantRemote(url="fd00::1", check_compatibility=False)
+    assert remote_from_bare_url.rest_uri == "http://[fd00::1]:6333"
+
     remote_from_host = QdrantRemote(host="fd00::1", check_compatibility=False)
     assert remote_from_host.rest_uri == "http://[fd00::1]:6333"
 
@@ -37,6 +40,9 @@ def test_qdrant_remote_ipv6_url_and_host() -> None:
 def test_async_qdrant_remote_ipv6_url_and_host() -> None:
     remote_from_url = AsyncQdrantRemote(url="http://[fd00::1]:6333", check_compatibility=False)
     assert remote_from_url.rest_uri == "http://[fd00::1]:6333"
+
+    remote_from_bare_url = AsyncQdrantRemote(url="fd00::1", check_compatibility=False)
+    assert remote_from_bare_url.rest_uri == "http://[fd00::1]:6333"
 
     remote_from_host = AsyncQdrantRemote(host="fd00::1", check_compatibility=False)
     assert remote_from_host.rest_uri == "http://[fd00::1]:6333"
