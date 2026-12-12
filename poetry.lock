@@ -2503,4 +2503,4 @@ fastembed-gpu = ["fastembed-gpu"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11"
-content-hash = "a3ff8b0ac3621badca304bfbfbbfd859f2a487d32a147026ceeaf11bb9e8676d"
+content-hash = "12410520192f5bec98d604b69faf03d9f664872c1701e625ff8c3701c2b8c596"
