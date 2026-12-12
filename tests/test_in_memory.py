@@ -1,8 +1,10 @@
 import math
 
+import numpy as np
 import pytest
 
 from qdrant_client import QdrantClient, models
+from qdrant_client.local.local_collection import LocalCollection
 
 
 @pytest.fixture
@@ -104,6 +106,17 @@ def test_dense_search_small_page_matches_full_ranking(
             with_vectors=True,
         ).points
         assert above_threshold == full[:3]
+
+
+@pytest.mark.parametrize("descending", [False, True], ids=["ascending", "descending"])
+def test_dense_top_k_falls_back_for_a_tie_at_the_selection_boundary(descending: bool):
+    scores = np.arange(4200, dtype=np.float64)
+    scores[7] = scores[6]
+    if descending:
+        scores = -scores
+
+    mask = np.ones(scores.size, dtype=bool)
+    assert LocalCollection._dense_top_k_order(scores, mask, count=7, descending=descending) is None
 
 
 def test_sparse_in_memory_key_filter_returns_results(qdrant: QdrantClient):
