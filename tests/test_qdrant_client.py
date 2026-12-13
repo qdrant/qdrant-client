@@ -212,6 +212,17 @@ def test_client_init():
     assert isinstance(client._client, QdrantRemote)
     assert client._client.rest_uri == "http://localhost:6333"
 
+    # Proxy URL: `://` appears in the path, not as the scheme prefix.
+    # The scheme detection must anchor to the start of the string so that
+    # `localhost` is parsed as host rather than treated as a scheme.
+    client = QdrantClient(
+        url="http://localhost:6333/proxy/http://example", check_compatibility=False
+    )
+    assert isinstance(client._client, QdrantRemote)
+    assert client._client._host == "localhost"
+    assert client._client._port == 6333
+    assert client._client._scheme == "http"
+
     client = QdrantClient(":memory:", not_exist_param="test")
     assert isinstance(client._client, QdrantLocal)
 
