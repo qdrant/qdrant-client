@@ -120,9 +120,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         self._auth_token_provider = auth_token_provider
         limits = kwargs.pop("limits", None)
         if limits is None:
-            if self._host in ["localhost", "127.0.0.1"]:
-                limits = httpx.Limits(max_connections=None, max_keepalive_connections=0)
-            elif self._pool_size is not None:
+            if self._pool_size is not None:
                 limits = httpx.Limits(max_connections=self._pool_size)
         elif self._pool_size is not None:
             raise ValueError(
