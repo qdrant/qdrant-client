@@ -132,6 +132,26 @@ def check_geo_bounding_box(condition: models.GeoBoundingBox, values: Any) -> boo
     return False
 
 
+def _validate_geo_ring(ring: models.GeoLineString, ring_name: str) -> None:
+    points = ring.points
+    if len(points) < 4:
+        raise ValueError(
+            f"Polygon invalid, the {ring_name} ring size must be at least 4, got {len(points)}"
+        )
+    if points[0].lon != points[-1].lon or points[0].lat != points[-1].lat:
+        raise ValueError(
+            f"Polygon invalid, the first and the last points of the {ring_name} ring "
+            f"should be the same to form a closed line"
+        )
+
+
+def _validate_geo_polygon(condition: models.GeoPolygon) -> None:
+    _validate_geo_ring(condition.exterior, "exterior")
+    if condition.interiors is not None:
+        for i, interior in enumerate(condition.interiors):
+            _validate_geo_ring(interior, f"interior[{i}]")
+
+
 def check_geo_polygon(condition: models.GeoPolygon, values: Any) -> bool:
     if _is_geo_point(values):
         lat = values["lat"]
@@ -476,6 +496,9 @@ def validate_filter(payload_filter: models.Filter | None) -> None:
                     raise ValueError(f"Slice total must be >= 1, got {total}")
                 if not 0 <= index < total:
                     raise ValueError(f"Slice index must be in [0;{total - 1}], got {index}")
+            elif isinstance(condition, models.FieldCondition):
+                if condition.geo_polygon is not None:
+                    _validate_geo_polygon(condition.geo_polygon)
 
 
 def calculate_payload_mask(

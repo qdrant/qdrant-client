@@ -1,5 +1,13 @@
+import pytest
+
 from qdrant_client.http.models import models
-from qdrant_client.local.payload_filters import check_filter, check_match
+from qdrant_client.local.payload_filters import (
+    _validate_geo_polygon,
+    check_filter,
+    check_geo_polygon,
+    check_match,
+    validate_filter,
+)
 
 
 def test_nested_payload_filters():
@@ -381,3 +389,101 @@ def test_geo_filters_ignore_nonfinite_coordinates():
         for value in (float("nan"), float("inf"), -float("inf"), 10**400):
             assert matching(geo_filter, {"lon": 0, "lat": value}) == [1, 3], f"{name} lat={value}"
             assert matching(geo_filter, {"lon": value, "lat": 0}) == [1, 3], f"{name} lon={value}"
+
+
+def test_geo_polygon_validation_unclosed_ring():
+    with pytest.raises(ValueError, match="first and the last points"):
+        _validate_geo_polygon(
+            models.GeoPolygon(
+                exterior=models.GeoLineString(
+                    points=[
+                        models.GeoPoint(lon=0, lat=0),
+                        models.GeoPoint(lon=1, lat=0),
+                        models.GeoPoint(lon=1, lat=1),
+                        models.GeoPoint(lon=0, lat=1),
+                    ]
+                )
+            ),
+        )
+
+
+def test_geo_polygon_validation_too_few_points():
+    with pytest.raises(ValueError, match="at least 4"):
+        _validate_geo_polygon(
+            models.GeoPolygon(
+                exterior=models.GeoLineString(
+                    points=[
+                        models.GeoPoint(lon=0, lat=0),
+                        models.GeoPoint(lon=1, lat=0),
+                        models.GeoPoint(lon=0, lat=0),
+                    ]
+                )
+            ),
+        )
+
+
+def test_geo_polygon_validation_invalid_interior():
+    with pytest.raises(ValueError, match="interior\\[0\\].*at least 4"):
+        _validate_geo_polygon(
+            models.GeoPolygon(
+                exterior=models.GeoLineString(
+                    points=[
+                        models.GeoPoint(lon=0, lat=0),
+                        models.GeoPoint(lon=10, lat=0),
+                        models.GeoPoint(lon=10, lat=10),
+                        models.GeoPoint(lon=0, lat=10),
+                        models.GeoPoint(lon=0, lat=0),
+                    ]
+                ),
+                interiors=[
+                    models.GeoLineString(
+                        points=[
+                            models.GeoPoint(lon=2, lat=2),
+                            models.GeoPoint(lon=3, lat=2),
+                            models.GeoPoint(lon=2, lat=2),
+                        ]
+                    )
+                ],
+            ),
+        )
+
+
+def test_geo_polygon_validation_rejects_before_point_evaluation():
+    """Invalid polygon raises during filter preflight, before any point is checked."""
+    invalid_polygon = models.GeoPolygon(
+        exterior=models.GeoLineString(
+            points=[
+                models.GeoPoint(lon=0, lat=0),
+                models.GeoPoint(lon=1, lat=0),
+                models.GeoPoint(lon=0, lat=0),
+            ]
+        )
+    )
+    payload_filter = models.Filter(
+        must=[
+            models.FieldCondition(
+                key="location",
+                geo_polygon=invalid_polygon,
+            )
+        ]
+    )
+    with pytest.raises(ValueError, match="at least 4"):
+        validate_filter(payload_filter)
+
+
+def test_geo_polygon_validation_valid_polygon_still_works():
+    result = check_geo_polygon(
+        models.GeoPolygon(
+            exterior=models.GeoLineString(
+                points=[
+                    models.GeoPoint(lon=0, lat=0),
+                    models.GeoPoint(lon=10, lat=0),
+                    models.GeoPoint(lon=10, lat=10),
+                    models.GeoPoint(lon=0, lat=10),
+                    models.GeoPoint(lon=0, lat=0),
+                ]
+            )
+        ),
+        {"lon": 5, "lat": 5},
+    )
+    assert result is True
