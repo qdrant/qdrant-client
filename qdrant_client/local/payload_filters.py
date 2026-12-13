@@ -364,7 +364,6 @@ def check_condition(
                 return False
             return any(check_geo_radius(condition.geo_radius, v) for v in values)
         if condition.geo_polygon is not None:
-            _validate_geo_polygon(condition.geo_polygon)
             if values is None:
                 return False
             return any(check_geo_polygon(condition.geo_polygon, v) for v in values)
@@ -497,6 +496,9 @@ def validate_filter(payload_filter: models.Filter | None) -> None:
                     raise ValueError(f"Slice total must be >= 1, got {total}")
                 if not 0 <= index < total:
                     raise ValueError(f"Slice index must be in [0;{total - 1}], got {index}")
+            elif isinstance(condition, models.FieldCondition):
+                if condition.geo_polygon is not None:
+                    _validate_geo_polygon(condition.geo_polygon)
 
 
 def calculate_payload_mask(

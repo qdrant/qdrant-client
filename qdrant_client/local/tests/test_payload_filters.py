@@ -3,10 +3,10 @@ import pytest
 from qdrant_client.http.models import models
 from qdrant_client.local.payload_filters import (
     _validate_geo_polygon,
-    check_condition,
     check_filter,
     check_geo_polygon,
     check_match,
+    validate_filter,
 )
 
 
@@ -448,8 +448,8 @@ def test_geo_polygon_validation_invalid_interior():
         )
 
 
-def test_geo_polygon_validation_rejects_without_matching_points():
-    """Invalid polygon raises even when no point has the geo field."""
+def test_geo_polygon_validation_rejects_before_point_evaluation():
+    """Invalid polygon raises during filter preflight, before any point is checked."""
     invalid_polygon = models.GeoPolygon(
         exterior=models.GeoLineString(
             points=[
@@ -459,12 +459,16 @@ def test_geo_polygon_validation_rejects_without_matching_points():
             ]
         )
     )
-    condition = models.FieldCondition(
-        key="location",
-        geo_polygon=invalid_polygon,
+    payload_filter = models.Filter(
+        must=[
+            models.FieldCondition(
+                key="location",
+                geo_polygon=invalid_polygon,
+            )
+        ]
     )
     with pytest.raises(ValueError, match="at least 4"):
-        check_condition(condition, {"unrelated": "value"}, 1, False)
+        validate_filter(payload_filter)
 
 
 def test_geo_polygon_validation_valid_polygon_still_works():
