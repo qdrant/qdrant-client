@@ -909,7 +909,7 @@ class LocalCollection:
             if not mask[idx]:
                 continue
 
-            score = scores[idx]
+            score = float(np.float32(scores[idx]))
             # skip undefined scores from sparse vectors
             if sparse_scoring and score == -np.inf:
                 continue
@@ -926,7 +926,7 @@ class LocalCollection:
             scored_point = construct(
                 models.ScoredPoint,
                 id=point_id,
-                score=float(score),
+                score=score,
                 version=0,
                 payload=self._get_payload(idx, with_payload),
                 vector=self._get_vectors(idx, with_vectors),
@@ -1080,7 +1080,9 @@ class LocalCollection:
                 else:
                     raise ValueError(f"Fusion method {query.fusion} does not exist")
 
-            # Apply score_threshold filtering (matching server behavior)
+            for p in fused:
+                p.score = float(np.float32(p.score))
+
             if score_threshold is not None:
                 fused = [p for p in fused if p.score >= score_threshold]
 

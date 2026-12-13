@@ -341,6 +341,52 @@ def test_score_threshold_f32_precision_smaller_is_better(qdrant: QdrantClient):
     assert 3 not in ids, f"id=3 (distance=3.0) should be dropped, got {ids}"
 
 
+def test_search_scores_returned_as_f32(qdrant: QdrantClient):
+    """Returned scores must be f32 to match the server representation."""
+    import numpy as np
+
+    qdrant.create_collection(
+        "dot_f32_score",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT),
+    )
+    qdrant.upsert(
+        "dot_f32_score",
+        [models.PointStruct(id=1, vector=[0.3, 0.4])],
+    )
+    result = qdrant.query_points("dot_f32_score", query=[1.0, 1.0], limit=10)
+    score = result.points[0].score
+    assert score == float(np.float32(score)), (
+        f"Score {score!r} differs from its f32 round-trip {float(np.float32(score))!r}"
+    )
+
+
+def test_fusion_rrf_scores_returned_as_f32(qdrant: QdrantClient):
+    """RRF fused scores must be cast to f32 for server parity."""
+    import numpy as np
+
+    qdrant.create_collection(
+        "rrf_f32",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT),
+    )
+    qdrant.upsert(
+        "rrf_f32",
+        [
+            models.PointStruct(id=1, vector=[2.0, 0.0]),
+            models.PointStruct(id=2, vector=[1.0, 0.0]),
+        ],
+    )
+    result = qdrant.query_points(
+        "rrf_f32",
+        prefetch=models.Prefetch(query=[1.0, 0.0], limit=10),
+        query=models.FusionQuery(fusion=models.Fusion.RRF),
+        limit=10,
+    )
+    for p in result.points:
+        assert p.score == float(np.float32(p.score)), (
+            f"RRF score {p.score!r} differs from f32 {float(np.float32(p.score))!r}"
+        )
+
+
 @pytest.mark.parametrize("operation", ["points", "vectors_upsert", "vectors_update"])
 def test_idf_statistics_after_deletion(qdrant: QdrantClient, operation: str):
     """Deleting points or their sparse vectors has to take them out of the IDF statistics.
