@@ -3,6 +3,7 @@ import inspect
 import ipaddress
 import math
 import platform
+import re
 import sys
 from multiprocessing import get_all_start_methods
 from threading import Thread
@@ -100,7 +101,7 @@ class QdrantRemote(QdrantBase):
             )
 
         elif url:
-            if "://" not in url:
+            if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", url):
                 url = f"//{url}"
 
             parsed_url: Url = parse_url(url)

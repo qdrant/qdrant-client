@@ -118,6 +118,10 @@ def test_client_init():
     assert isinstance(client._client, QdrantRemote)
     assert client._client.rest_uri == "http://localhost:6333"
 
+    client = QdrantClient(url="http://localhost:6333/proxy/http://backend", check_compatibility=False)
+    assert isinstance(client._client, QdrantRemote)
+    assert client._client._host == "localhost"
+
     client = QdrantClient(":memory:")
     assert isinstance(client._client, QdrantLocal)
 

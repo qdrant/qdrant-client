@@ -14,6 +14,7 @@ import inspect
 import ipaddress
 import math
 import platform
+import re
 import sys
 from multiprocessing import get_all_start_methods
 from threading import Thread
@@ -91,7 +92,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 f"`host` param is not expected to contain protocol (http:// or https://). Try to use `url` parameter instead."
             )
         elif url:
-            if "://" not in url:
+            if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", url):
                 url = f"//{url}"
             parsed_url: Url = parse_url(url)
             self._host, self._port = (parsed_url.host, parsed_url.port)
