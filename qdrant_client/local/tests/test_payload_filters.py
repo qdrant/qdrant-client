@@ -1,7 +1,13 @@
 import pytest
 
 from qdrant_client.http.models import models
-from qdrant_client.local.payload_filters import check_filter, check_geo_polygon, check_match
+from qdrant_client.local.payload_filters import (
+    _validate_geo_polygon,
+    check_condition,
+    check_filter,
+    check_geo_polygon,
+    check_match,
+)
 
 
 def test_nested_payload_filters():
@@ -387,7 +393,7 @@ def test_geo_filters_ignore_nonfinite_coordinates():
 
 def test_geo_polygon_validation_unclosed_ring():
     with pytest.raises(ValueError, match="first and the last points"):
-        check_geo_polygon(
+        _validate_geo_polygon(
             models.GeoPolygon(
                 exterior=models.GeoLineString(
                     points=[
@@ -398,13 +404,12 @@ def test_geo_polygon_validation_unclosed_ring():
                     ]
                 )
             ),
-            {"lon": 0.5, "lat": 0.5},
         )
 
 
 def test_geo_polygon_validation_too_few_points():
     with pytest.raises(ValueError, match="at least 4"):
-        check_geo_polygon(
+        _validate_geo_polygon(
             models.GeoPolygon(
                 exterior=models.GeoLineString(
                     points=[
@@ -414,13 +419,12 @@ def test_geo_polygon_validation_too_few_points():
                     ]
                 )
             ),
-            {"lon": 0.5, "lat": 0.5},
         )
 
 
 def test_geo_polygon_validation_invalid_interior():
     with pytest.raises(ValueError, match="interior\\[0\\].*at least 4"):
-        check_geo_polygon(
+        _validate_geo_polygon(
             models.GeoPolygon(
                 exterior=models.GeoLineString(
                     points=[
@@ -441,8 +445,26 @@ def test_geo_polygon_validation_invalid_interior():
                     )
                 ],
             ),
-            {"lon": 5, "lat": 5},
         )
+
+
+def test_geo_polygon_validation_rejects_without_matching_points():
+    """Invalid polygon raises even when no point has the geo field."""
+    invalid_polygon = models.GeoPolygon(
+        exterior=models.GeoLineString(
+            points=[
+                models.GeoPoint(lon=0, lat=0),
+                models.GeoPoint(lon=1, lat=0),
+                models.GeoPoint(lon=0, lat=0),
+            ]
+        )
+    )
+    condition = models.FieldCondition(
+        key="location",
+        geo_polygon=invalid_polygon,
+    )
+    with pytest.raises(ValueError, match="at least 4"):
+        check_condition(condition, {"unrelated": "value"}, 1, False)
 
 
 def test_geo_polygon_validation_valid_polygon_still_works():

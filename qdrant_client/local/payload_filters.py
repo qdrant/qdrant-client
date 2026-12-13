@@ -145,11 +145,14 @@ def _validate_geo_ring(ring: models.GeoLineString, ring_name: str) -> None:
         )
 
 
-def check_geo_polygon(condition: models.GeoPolygon, values: Any) -> bool:
+def _validate_geo_polygon(condition: models.GeoPolygon) -> None:
     _validate_geo_ring(condition.exterior, "exterior")
     if condition.interiors is not None:
         for i, interior in enumerate(condition.interiors):
             _validate_geo_ring(interior, f"interior[{i}]")
+
+
+def check_geo_polygon(condition: models.GeoPolygon, values: Any) -> bool:
     if _is_geo_point(values):
         lat = values["lat"]
         lon = values["lon"]
@@ -361,6 +364,7 @@ def check_condition(
                 return False
             return any(check_geo_radius(condition.geo_radius, v) for v in values)
         if condition.geo_polygon is not None:
+            _validate_geo_polygon(condition.geo_polygon)
             if values is None:
                 return False
             return any(check_geo_polygon(condition.geo_polygon, v) for v in values)
