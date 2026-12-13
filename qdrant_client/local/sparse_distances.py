@@ -354,19 +354,20 @@ def combine_aggregate(vector1: SparseVector, vector2: SparseVector, op: Callable
     return result
 
 
-# Expects sorted indices
 def sparse_avg(vectors: Sequence[SparseVector]) -> SparseVector:
-    result = empty_sparse_vector()
     if len(vectors) == 0:
-        return result
+        return empty_sparse_vector()
 
-    sparse_count = 0
+    # Merging the growing union into a fresh vector for every example is quadratic
+    # for disjoint indices. Accumulate in example order and sort the union once.
+    totals: dict[int, float] = {}
     for vector in vectors:
-        sparse_count += 1
-        result = combine_aggregate(result, vector, lambda v1, v2: v1 + v2)
+        for index, value in zip(vector.indices, vector.values):
+            totals[index] = totals.get(index, 0.0) + value
 
-    result.values = np.divide(result.values, sparse_count).tolist()
-    return result
+    indices = sorted(totals)
+    count = len(vectors)
+    return SparseVector(indices=indices, values=[totals[i] / count for i in indices])
 
 
 # Expects sorted indices
