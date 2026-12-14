@@ -20,9 +20,17 @@ DESCRIPTOR: google.protobuf.descriptor.FileDescriptor
 class CreateFullSnapshotRequest(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
+    WAIT_FIELD_NUMBER: builtins.int
+    wait: builtins.bool
+    """Wait until the snapshot is created? Default is true. If false, the snapshot is created in the background and the response has no snapshot description."""
     def __init__(
         self,
+        *,
+        wait: builtins.bool | None = ...,
     ) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_wait", b"_wait", "wait", b"wait"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_wait", b"_wait", "wait", b"wait"]) -> None: ...
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_wait", b"_wait"]) -> typing_extensions.Literal["wait"] | None: ...
 
 global___CreateFullSnapshotRequest = CreateFullSnapshotRequest
 
@@ -39,14 +47,20 @@ class DeleteFullSnapshotRequest(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     SNAPSHOT_NAME_FIELD_NUMBER: builtins.int
+    WAIT_FIELD_NUMBER: builtins.int
     snapshot_name: builtins.str
     """Name of the full snapshot"""
+    wait: builtins.bool
+    """Wait until the snapshot is deleted? Default is true. If false, the snapshot is deleted in the background."""
     def __init__(
         self,
         *,
         snapshot_name: builtins.str = ...,
+        wait: builtins.bool | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing_extensions.Literal["snapshot_name", b"snapshot_name"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_wait", b"_wait", "wait", b"wait"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_wait", b"_wait", "snapshot_name", b"snapshot_name", "wait", b"wait"]) -> None: ...
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_wait", b"_wait"]) -> typing_extensions.Literal["wait"] | None: ...
 
 global___DeleteFullSnapshotRequest = DeleteFullSnapshotRequest
 
@@ -54,14 +68,20 @@ class CreateSnapshotRequest(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     COLLECTION_NAME_FIELD_NUMBER: builtins.int
+    WAIT_FIELD_NUMBER: builtins.int
     collection_name: builtins.str
     """Name of the collection"""
+    wait: builtins.bool
+    """Wait until the snapshot is created? Default is true. If false, the snapshot is created in the background and the response has no snapshot description."""
     def __init__(
         self,
         *,
         collection_name: builtins.str = ...,
+        wait: builtins.bool | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing_extensions.Literal["collection_name", b"collection_name"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_wait", b"_wait", "wait", b"wait"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_wait", b"_wait", "collection_name", b"collection_name", "wait", b"wait"]) -> None: ...
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_wait", b"_wait"]) -> typing_extensions.Literal["wait"] | None: ...
 
 global___CreateSnapshotRequest = CreateSnapshotRequest
 
@@ -85,17 +105,23 @@ class DeleteSnapshotRequest(google.protobuf.message.Message):
 
     COLLECTION_NAME_FIELD_NUMBER: builtins.int
     SNAPSHOT_NAME_FIELD_NUMBER: builtins.int
+    WAIT_FIELD_NUMBER: builtins.int
     collection_name: builtins.str
     """Name of the collection"""
     snapshot_name: builtins.str
     """Name of the collection snapshot"""
+    wait: builtins.bool
+    """Wait until the snapshot is deleted? Default is true. If false, the snapshot is deleted in the background."""
     def __init__(
         self,
         *,
         collection_name: builtins.str = ...,
         snapshot_name: builtins.str = ...,
+        wait: builtins.bool | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing_extensions.Literal["collection_name", b"collection_name", "snapshot_name", b"snapshot_name"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_wait", b"_wait", "wait", b"wait"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_wait", b"_wait", "collection_name", b"collection_name", "snapshot_name", b"snapshot_name", "wait", b"wait"]) -> None: ...
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_wait", b"_wait"]) -> typing_extensions.Literal["wait"] | None: ...
 
 global___DeleteSnapshotRequest = DeleteSnapshotRequest
 
@@ -135,7 +161,8 @@ class CreateSnapshotResponse(google.protobuf.message.Message):
     SNAPSHOT_DESCRIPTION_FIELD_NUMBER: builtins.int
     TIME_FIELD_NUMBER: builtins.int
     @property
-    def snapshot_description(self) -> global___SnapshotDescription: ...
+    def snapshot_description(self) -> global___SnapshotDescription:
+        """Description of the created snapshot. Not set if the request had `wait` set to false."""
     time: builtins.float
     """Time spent to process"""
     def __init__(
