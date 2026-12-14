@@ -1113,6 +1113,8 @@ class LocalCollection:
                     sources_ids.add(point.id)
 
             if len(sources_ids) == 0:
+                if isinstance(query, models.RelevanceFeedbackQuery):
+                    self._preprocess_relevance_feedback_input(query.relevance_feedback, using)
                 # no need to perform a query if there are no matches for the sources
                 return []
             else:
@@ -2111,6 +2113,37 @@ class LocalCollection:
 
         return target, None
 
+    def _preprocess_relevance_feedback_input(
+        self,
+        relevance_feedback: models.RelevanceFeedbackInput,
+        using: str | None,
+    ) -> tuple[
+        str,
+        models.Vector,
+        types.PointId | None,
+        list[tuple[models.Vector, types.PointId | None, float]],
+    ]:
+        """Resolve and validate feedback vectors before converting them to numpy arrays."""
+        vector_name = using if using is not None else DEFAULT_VECTOR_NAME
+        target_vector, target_id = self._preprocess_vector_input(
+            relevance_feedback.target, self, vector_name
+        )
+        feedback_vectors = [
+            (*self._preprocess_vector_input(item.example, self, vector_name), item.score)
+            for item in relevance_feedback.feedback
+        ]
+
+        vectors = [target_vector, *(vector for vector, _, _ in feedback_vectors)]
+        for vector in vectors:
+            if vector_name in self.multivectors:
+                expected_dim = self.get_vector_params(vector_name).size
+                for sub_vector in vector:
+                    if len(sub_vector) > 0:
+                        validate_vector_dimension(len(sub_vector), expected_dim, vector_name)
+            self._validate_dense_or_multivector(vector, vector_name)
+
+        return vector_name, target_vector, target_id, feedback_vectors
+
     def _preprocess_context(
         self, context: list[models.ContextPair], collection: "LocalCollection", vector_name: str
     ) -> tuple[
@@ -2715,10 +2748,9 @@ class LocalCollection:
         score_threshold: float | None = None,
         idf_corpus: types.Filter | None = None,
     ) -> list[models.ScoredPoint]:
-        vector_name = using if using is not None else DEFAULT_VECTOR_NAME
-
-        target_vector, target_id = self._preprocess_vector_input(
-            relevance_feedback.target, self, vector_name
+        """Score a relevance-feedback query after resolving and validating its vectors."""
+        vector_name, target_vector, target_id, resolved_feedback = (
+            self._preprocess_relevance_feedback_input(relevance_feedback, using)
         )
 
         mentioned_ids: list[ExtendedPointId] = []
@@ -2728,18 +2760,15 @@ class LocalCollection:
         is_sparse = vector_name in self.sparse_vectors
         feedback_items: list[DistFeedbackItem] = []
         sparse_feedback_items: list[SparseFeedbackItem] = []
-        for item in relevance_feedback.feedback:
-            example_vector, example_id = self._preprocess_vector_input(
-                item.example, self, vector_name
-            )
+        for example_vector, example_id, score in resolved_feedback:
             if example_id is not None:
                 mentioned_ids.append(example_id)
             if is_sparse:
                 sparse_feedback_items.append(
-                    SparseFeedbackItem(vector=example_vector, score=item.score)
+                    SparseFeedbackItem(vector=example_vector, score=score)
                 )
             else:
-                feedback_items.append(DistFeedbackItem(vector=example_vector, score=item.score))
+                feedback_items.append(DistFeedbackItem(vector=example_vector, score=score))
 
         query_filter = ignore_mentioned_ids_filter(query_filter, mentioned_ids)
 
