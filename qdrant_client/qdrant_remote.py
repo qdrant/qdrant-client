@@ -27,6 +27,7 @@ from qdrant_client.common.client_warnings import show_warning, show_warning_once
 from qdrant_client import grpc as grpc
 from qdrant_client._pydantic_compat import construct, model_copy
 from qdrant_client.auth import BearerAuth
+from qdrant_client.auth.redirect_guard import with_api_key_guard
 from qdrant_client.client_base import QdrantBase
 from qdrant_client.common.validation import validate_batch_lengths
 from qdrant_client.common.version_check import (
@@ -252,7 +253,7 @@ class QdrantRemote(QdrantBase):
 
         self.openapi_client: SyncApis[ApiClient] = SyncApis(
             host=self.rest_uri,
-            **self._rest_args,
+            **with_api_key_guard(self._rest_args, self.rest_uri),
         )
 
         self.openapi_client.client.add_middleware(rest_headers_middleware)

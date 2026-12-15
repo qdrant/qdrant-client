@@ -26,6 +26,7 @@ from qdrant_client.common.client_warnings import show_warning, show_warning_once
 from qdrant_client import grpc as grpc
 from qdrant_client._pydantic_compat import construct, model_copy
 from qdrant_client.auth import BearerAuth
+from qdrant_client.auth.redirect_guard import async_with_api_key_guard
 from qdrant_client.async_client_base import AsyncQdrantBase
 from qdrant_client.common.validation import validate_batch_lengths
 from qdrant_client.common.version_check import (
@@ -204,7 +205,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             bearer_auth = BearerAuth(self._auth_token_provider)
             self._rest_args["auth"] = bearer_auth
         self.openapi_client: AsyncApis[AsyncApiClient] = AsyncApis(
-            host=self.rest_uri, **self._rest_args
+            host=self.rest_uri, **async_with_api_key_guard(self._rest_args, self.rest_uri)
         )
         self.openapi_client.client.add_middleware(async_rest_headers_middleware)
         self._grpc_channel_pool: list[grpc.Channel] = []
