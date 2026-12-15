@@ -6,7 +6,7 @@ DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
 def _port(url: httpx.URL) -> int | None:
-    return url.port or DEFAULT_PORTS.get(url.scheme)
+    return url.port if url.port is not None else DEFAULT_PORTS.get(url.scheme)
 
 
 def keeps_api_key(base_url: httpx.URL, url: httpx.URL) -> bool:
