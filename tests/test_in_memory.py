@@ -399,3 +399,39 @@ def test_query_groups_keeps_prefetch_limits_for_fusion(qdrant: QdrantClient):
     assert top_point.id == 2
     assert top_group_hit.id == top_point.id
     assert top_group_hit.score == pytest.approx(top_point.score)
+
+def test_query_groups_widens_prefetch_limits_when_groups_stay_unfilled(qdrant: QdrantClient):
+    """Small prefetch limits still return the requested groups when points share a group.
+
+    The first pass fuses only the points the caller's limits allow, which can leave too few groups.
+    The grouped path then runs a second pass with wider limits, as the server does with its extra
+    grouping passes.
+    """
+    qdrant.create_collection(
+        collection_name="grouped_fill",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT),
+    )
+    qdrant.upsert(
+        collection_name="grouped_fill",
+        wait=True,
+        points=[
+            models.PointStruct(id=0, vector=[5.0, 0.0], payload={"group": "a"}),
+            models.PointStruct(id=1, vector=[4.0, 0.0], payload={"group": "a"}),
+            models.PointStruct(id=2, vector=[3.0, 0.0], payload={"group": "b"}),
+            models.PointStruct(id=3, vector=[2.0, 0.0], payload={"group": "b"}),
+            models.PointStruct(id=4, vector=[1.0, 0.0], payload={"group": "c"}),
+        ],
+    )
+    query = models.RrfQuery(rrf=models.Rrf())
+    prefetch = [models.Prefetch(query=[1.0, 0.0], limit=2)]
+
+    groups = qdrant.query_points_groups(
+        collection_name="grouped_fill",
+        query=query,
+        prefetch=prefetch,
+        group_by="group",
+        group_size=1,
+        limit=3,
+    )
+
+    assert [group.id for group in groups.groups] == ["a", "b", "c"]
