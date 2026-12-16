@@ -473,6 +473,28 @@ def test_migrate_missing_collections(
         local_client.migrate(second_local_client, collection_names=[collection_name])
 
 
+def test_migrate_preserves_collection_created_after_collision_check(
+    local_client, second_local_client, monkeypatch
+):
+    name = "memories"
+    local_client.create_collection(name, vectors_config={})
+    get_collections = second_local_client.get_collections
+
+    def list_then_create():
+        listed = get_collections()
+        second_local_client.create_collection(name, vectors_config={})
+        second_local_client.upsert(
+            name, [models.PointStruct(id=1, vector={}, payload={"keep": True})]
+        )
+        return listed
+
+    monkeypatch.setattr(second_local_client, "get_collections", list_then_create)
+    with pytest.raises(ValueError, match="already exists"):
+        local_client.migrate(second_local_client, collection_names=[name])
+
+    assert second_local_client.retrieve(name, ids=[1])[0].payload == {"keep": True}
+
+
 def test_recreate_collection(remote_client: QdrantClient):
     collection_name = "test_collection"
     initialize_fixture_collection(remote_client, collection_name=collection_name)

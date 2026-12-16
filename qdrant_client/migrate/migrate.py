@@ -38,12 +38,8 @@ def migrate(
     if collisions and not recreate_on_collision:
         raise ValueError(f"Collections already exist in dest_client: {collisions}")
 
-    for collection_name in absent_dest_collections:
-        _recreate_collection(source_client, dest_client, collection_name)
-        _migrate_collection(source_client, dest_client, collection_name, batch_size)
-
-    for collection_name in collisions:
-        _recreate_collection(source_client, dest_client, collection_name)
+    for collection_name in [*absent_dest_collections, *collisions]:
+        _recreate_collection(source_client, dest_client, collection_name, recreate_on_collision)
         _migrate_collection(source_client, dest_client, collection_name, batch_size)
 
 
@@ -84,11 +80,12 @@ def _recreate_collection(
     source_client: QdrantBase,
     dest_client: QdrantBase,
     collection_name: str,
+    recreate_on_collision: bool,
 ) -> None:
     src_collection_info = source_client.get_collection(collection_name)
     src_config = src_collection_info.config
     src_payload_schema = src_collection_info.payload_schema
-    if dest_client.collection_exists(collection_name):
+    if recreate_on_collision and dest_client.collection_exists(collection_name):
         dest_client.delete_collection(collection_name)
 
     strict_mode_config: models.StrictModeConfig | None = None
