@@ -355,3 +355,47 @@ def test_idf_statistics_after_deletion(qdrant: QdrantClient, operation: str):
             [models.PointStruct(id=i, vector={"text": vector}) for i in (1, 2)],
         )
     assert_scores(3)
+
+
+def test_query_groups_keeps_prefetch_limits_for_fusion(qdrant: QdrantClient):
+    """A grouped weighted-RRF query ranks like the same ungrouped query when every point owns a group.
+
+    The local grouped path raised every prefetch limit to the collection size before fusion. A
+    source's limit decides which points enter the fusion, so raising it changed the fused order: a
+    point that ranks last in one source and first in another was pulled in and won the group.
+    """
+    qdrant.create_collection(
+        collection_name="grouped_rrf",
+        vectors_config={
+            key: models.VectorParams(size=2, distance=models.Distance.DOT) for key in ("a", "b")
+        },
+    )
+    qdrant.upsert(
+        collection_name="grouped_rrf",
+        wait=True,
+        points=[
+            models.PointStruct(
+                id=i, vector={"a": [a, 0.0], "b": [b, 0.0]}, payload={"group": str(i)}
+            )
+            for i, (a, b) in enumerate([(1.0, 5.0), (5.0, 0.0), (4.0, 4.0), (2.0, 3.0)])
+        ],
+    )
+    prefetch = [models.Prefetch(query=[1.0, 0.0], using=key, limit=3) for key in ("a", "b")]
+    query = models.RrfQuery(rrf=models.Rrf(weights=[1.0, 0.75]))
+
+    top_point = qdrant.query_points(
+        collection_name="grouped_rrf", query=query, prefetch=prefetch, limit=1
+    ).points[0]
+    groups = qdrant.query_points_groups(
+        collection_name="grouped_rrf",
+        query=query,
+        prefetch=prefetch,
+        group_by="group",
+        group_size=1,
+        limit=1,
+    )
+
+    top_group_hit = groups.groups[0].hits[0]
+    assert top_point.id == 2
+    assert top_group_hit.id == top_point.id
+    assert top_group_hit.score == pytest.approx(top_point.score)
