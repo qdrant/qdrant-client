@@ -1379,46 +1379,39 @@ class LocalCollection:
         if isinstance(with_lookup, models.WithLookup) and with_lookup.with_payload is not None:
             self._validate_with_payload(with_lookup.with_payload)
 
+        max_limit = len(self.ids_inv)
         # Keep the prefetch limits the caller asked for: a source's limit decides which points enter
         # the fusion, so raising it makes a grouped query rank differently from the same ungrouped
         # query. Copy the prefetch first, because the fusion and the grouping below may fill in fields.
         if prefetch is not None:
             prefetch = deepcopy(prefetch)
 
-        points = self.query_points(
-            query=query,
-            query_filter=query_filter,
-            prefetch=prefetch,
-            using=using,
-            limit=len(self.ids_inv),
-            with_payload=True,
-            with_vectors=with_vectors,
-            score_threshold=score_threshold,
-            search_params=search_params,
-        )
+        def run(prefetch_: types.Prefetch | list[types.Prefetch] | None) -> tuple[list, list]:
+            response = self.query_points(
+                query=query,
+                query_filter=query_filter,
+                prefetch=prefetch_,
+                using=using,
+                limit=max_limit,
+                with_payload=True,
+                with_vectors=with_vectors,
+                score_threshold=score_threshold,
+                search_params=search_params,
+            )
+            return response.points, self._group_points(
+                response.points, group_by=group_by, limit=limit, group_size=group_size,
+                with_payload=with_payload,
+            )
 
-        groups = OrderedDict()
+        points, groups_result = run(prefetch)
 
-        for point in points.points:
-            if not isinstance(point.payload, dict):
-                continue
-
-            group_values = self._group_ids(point.payload, group_by)
-            if group_values is None:
-                continue
-
-            point.payload = self._process_payload(point.payload, with_payload)
-
-            for group_value in group_values:
-                if group_value not in groups:
-                    groups[group_value] = models.PointGroup(id=group_value, hits=[])
-
-                if len(groups[group_value].hits) >= group_size:
-                    continue
-
-                groups[group_value].hits.append(point)
-
-        groups_result: list[models.PointGroup] = list(groups.values())[:limit]
+        # Those limits also cap how many points reach the grouping, so a query can come back with
+        # fewer groups or hits than asked for. Widen the limits and run once more, the way the server
+        # adds grouping passes, but only when the first pass left something unfilled.
+        if prefetch is not None and len(points) < max_limit and _groups_are_incomplete(groups_result, limit, group_size):
+            widened = deepcopy(prefetch)
+            set_prefetch_limit_iteratively(widened, max_limit)
+            _, groups_result = run(widened)
 
         if isinstance(with_lookup, str):
             with_lookup = models.WithLookup(
@@ -1439,6 +1432,38 @@ class LocalCollection:
                 group.lookup = next(iter(lookup), None)
 
         return models.GroupsResult(groups=groups_result)
+
+    def _group_points(
+        self,
+        points: list[types.ScoredPoint],
+        group_by: str,
+        limit: int,
+        group_size: int,
+        with_payload: types.WithPayloadInterface,
+    ) -> list[models.PointGroup]:
+        """Group scored points in rank order, keeping at most `group_size` hits per group."""
+        groups = OrderedDict()
+
+        for point in points:
+            if not isinstance(point.payload, dict):
+                continue
+
+            group_values = self._group_ids(point.payload, group_by)
+            if group_values is None:
+                continue
+
+            point.payload = self._process_payload(point.payload, with_payload)
+
+            for group_value in group_values:
+                if group_value not in groups:
+                    groups[group_value] = models.PointGroup(id=group_value, hits=[])
+
+                if len(groups[group_value].hits) >= group_size:
+                    continue
+
+                groups[group_value].hits.append(point)
+
+        return list(groups.values())[:limit]
 
     def search_groups(
         self,
@@ -3714,6 +3739,38 @@ def _include_ids_in_filter(
             query_filter.must = [query_filter.must, include_ids]
 
     return query_filter
+
+
+def _groups_are_incomplete(groups: list, limit: int, group_size: int) -> bool:
+    """Whether a grouped result asks for more groups or hits than the first pass collected."""
+    if len(groups) < limit:
+        return True
+    return any(len(group.hits) < group_size for group in groups)
+
+
+def set_prefetch_limit_iteratively(
+    prefetch: types.Prefetch | list[types.Prefetch], limit: int
+) -> None:
+    """Set .limit on all nested Prefetch objects without recursion."""
+    stack: list[types.Prefetch | list[types.Prefetch]] = [prefetch]
+
+    while stack:
+        current = stack.pop()
+
+        if isinstance(current, list):
+            stack.extend(current)
+            continue
+
+        current.limit = limit
+
+        nested = current.prefetch
+        if nested is None:
+            continue
+
+        if isinstance(nested, list):
+            stack.extend(nested)
+        elif isinstance(nested, types.Prefetch):
+            stack.append(nested)
 
 
 def record_to_scored_point(record: types.Record) -> types.ScoredPoint:
