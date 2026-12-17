@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 
 # These are the formats accepted by qdrant core
@@ -71,6 +72,10 @@ def parse(date_str: str) -> datetime | None:
                 return dt
             except ValueError:
                 pass
+        return None
+
+    # Python's %z accepts seconds in UTC offsets, while core stops at minutes.
+    if re.search(r"[+-]\d{2}:?\d{2}:?\d{2}(?:\.\d+)?$", date_str):
         return None
 
     date_str = normalize(date_str)
