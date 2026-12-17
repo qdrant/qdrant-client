@@ -381,3 +381,54 @@ def test_reupserting_identical_cosine_vector_stores_identical_vectors(qdrant: Qd
     updated = qdrant.retrieve("test_collection", [1], with_vectors=True)[0].vector
 
     assert updated == inserted
+
+
+def test_rejected_recreate_keeps_the_existing_collection(qdrant: QdrantClient):
+    """A recreate that fails validation must not leave the caller without a collection."""
+    qdrant.create_collection(
+        collection_name="test_collection",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE),
+    )
+    qdrant.upsert(
+        collection_name="test_collection",
+        points=[models.PointStruct(id=1, vector=[1.0, 0.0])],
+    )
+
+    with pytest.raises(ValueError):
+        qdrant.recreate_collection(
+            collection_name="test_collection",
+            vectors_config=models.VectorParams(size=65537, distance=models.Distance.COSINE),
+        )
+
+    # the old collection is still there, with its points
+    assert qdrant.collection_exists("test_collection")
+    assert qdrant.count("test_collection").count == 1
+
+    # a valid recreate still replaces it
+    qdrant.recreate_collection(
+        collection_name="test_collection",
+        vectors_config=models.VectorParams(size=3, distance=models.Distance.COSINE),
+    )
+    assert qdrant.count("test_collection").count == 0
+
+
+def test_empty_sparse_vector_name_is_rejected(qdrant: QdrantClient):
+    """`create_collection` refuses an empty sparse vector name, and so must adding one."""
+    qdrant.create_collection(
+        collection_name="test_collection",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE),
+    )
+
+    with pytest.raises(ValueError, match="Sparse vector name cannot be empty"):
+        qdrant.create_vector_name(
+            collection_name="test_collection",
+            vector_name="",
+            vector_name_config=models.SparseVectorNameConfig(sparse=models.SparseVectorConfig()),
+        )
+
+    # the unnamed dense vector stays allowed
+    qdrant.create_vector_name(
+        collection_name="test_collection",
+        vector_name="sparse_name",
+        vector_name_config=models.SparseVectorNameConfig(sparse=models.SparseVectorConfig()),
+    )

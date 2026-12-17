@@ -853,6 +853,33 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         if not 1 <= size <= 65536:
             raise ValueError(f"Vector size {size} is invalid. Must be from 1 to 65536.")
 
+    @classmethod
+    def _validate_new_collection_config(
+        cls,
+        vectors_config: types.VectorParams | Mapping[str, types.VectorParams] | None,
+        sparse_vectors_config: Mapping[str, types.SparseVectorParams] | None,
+    ) -> None:
+        """Check a vector configuration the way `create_collection` will, so that a rejected
+        `recreate_collection` leaves the existing collection untouched."""
+        if isinstance(vectors_config, Mapping):
+            for vector_name, vector_params in vectors_config.items():
+                cls._validate_new_vector_name(vector_name, "dense")
+                cls._validate_new_vector_size(vector_params.size)
+        elif vectors_config is not None:
+            cls._validate_new_vector_size(vectors_config.size)
+        for vector_name in sparse_vectors_config or {}:
+            cls._validate_new_vector_name(vector_name, "sparse")
+        # the server reserves the empty name for the default dense vector
+        if sparse_vectors_config is not None and "" in sparse_vectors_config:
+            raise ValueError("Sparse vector name cannot be empty")
+        if isinstance(vectors_config, Mapping):
+            for vector_name in vectors_config:
+                if vector_name in (sparse_vectors_config or {}):
+                    raise ValueError(
+                        "Dense and sparse vector names must be unique - "
+                        f"duplicate found with '{vector_name}'"
+                    )
+
     def _collection_path(self, collection_name: str) -> str | None:
         if self.persistent:
             base_path = os.path.realpath(os.path.join(self.location, "collection"))
@@ -902,22 +929,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         if self.closed:
             raise RuntimeError("QdrantLocal instance is closed. Please create a new instance.")
         self._validate_new_collection_name(collection_name)
-        if isinstance(vectors_config, Mapping):
-            for vector_name, vector_params in vectors_config.items():
-                self._validate_new_vector_name(vector_name, "dense")
-                self._validate_new_vector_size(vector_params.size)
-        elif vectors_config is not None:
-            self._validate_new_vector_size(vectors_config.size)
-        for vector_name in sparse_vectors_config or {}:
-            self._validate_new_vector_name(vector_name, "sparse")
-        if sparse_vectors_config is not None and "" in sparse_vectors_config:
-            raise ValueError("Sparse vector name cannot be empty")
-        if isinstance(vectors_config, Mapping):
-            for vector_name in vectors_config:
-                if vector_name in (sparse_vectors_config or {}):
-                    raise ValueError(
-                        f"Dense and sparse vector names must be unique - duplicate found with '{vector_name}'"
-                    )
+        self._validate_new_collection_config(vectors_config, sparse_vectors_config)
         if collection_name in self.collections:
             raise ValueError(f"Collection {collection_name} already exists")
         if collection_name in self.aliases:
@@ -950,6 +962,8 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         **kwargs: Any,
     ) -> bool:
         self._validate_new_collection_name(collection_name)
+        # a rejected configuration must not cost the caller the existing collection
+        self._validate_new_collection_config(vectors_config, sparse_vectors_config)
         await self.delete_collection(collection_name)
         return await self.create_collection(
             collection_name,
@@ -1081,6 +1095,9 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             collection.create_dense_vector_name(vector_name, vector_name_config.dense)
         elif isinstance(vector_name_config, rest_models.SparseVectorNameConfig):
             self._validate_new_vector_name(vector_name, "sparse")
+            # same rule as `create_collection`: the empty name is the unnamed dense vector
+            if not vector_name:
+                raise ValueError("Sparse vector name cannot be empty")
             collection.create_sparse_vector_name(vector_name, vector_name_config.sparse)
         else:
             raise ValueError(f"Unsupported vector name config type: {type(vector_name_config)}")
