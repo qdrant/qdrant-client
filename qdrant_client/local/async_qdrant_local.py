@@ -12,7 +12,6 @@
 import importlib.metadata
 import itertools
 import json
-import math
 import os
 import shutil
 import uuid
@@ -224,7 +223,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 raise ValueError("A query is needed to use the score_threshold.")
             if isinstance(query, rest_models.OrderByQuery):
                 raise ValueError("Can't use score_threshold with an order_by query.")
-            if math.isnan(score_threshold):
+            if score_threshold != score_threshold:
                 raise ValueError(
                     f"score_threshold value {score_threshold} is invalid. Must not be NaN."
                 )

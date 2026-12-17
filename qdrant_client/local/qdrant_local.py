@@ -1,7 +1,6 @@
 import importlib.metadata
 import itertools
 import json
-import math
 import os
 import shutil
 import uuid
@@ -245,7 +244,7 @@ class QdrantLocal(QdrantBase):
                 raise ValueError("A query is needed to use the score_threshold.")
             if isinstance(query, rest_models.OrderByQuery):
                 raise ValueError("Can't use score_threshold with an order_by query.")
-            if math.isnan(score_threshold):
+            if score_threshold != score_threshold:
                 # every comparison against NaN is False, so it would silently
                 # disable filtering for dense queries and drop every point
                 # for fusion/formula queries instead of filtering by score
