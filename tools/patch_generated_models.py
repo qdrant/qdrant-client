@@ -29,14 +29,14 @@ REPLACEMENTS = [
 
 def main() -> None:
     models_path = Path(sys.argv[1])
-    content = models_path.read_text()
+    content = models_path.read_text(encoding="utf-8")
     for old, new in REPLACEMENTS:
         if content.count(old) != 1:
             raise SystemExit(
                 f"Expected exactly one occurrence of {old!r} in {models_path}"
             )
         content = content.replace(old, new)
-    models_path.write_text(content)
+    models_path.write_text(content, encoding="utf-8")
 
 
 if __name__ == "__main__":
