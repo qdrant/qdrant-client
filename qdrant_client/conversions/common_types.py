@@ -93,7 +93,7 @@ VectorNameConfig: TypeAlias = rest.VectorNameConfig
 SnapshotPriority: TypeAlias = rest.SnapshotPriority
 PayloadStorageParams: TypeAlias = rest.PayloadStorageParams
 IdTrackerParams: TypeAlias = rest.IdTrackerParams
-RescoringStrategy: TypeAlias = rest.RescoringStrategy | Literal["auto", "by_segment", "by_shard"]
+RescoringStrategy: TypeAlias = rest.RescoringStrategy
 CollectionsAliasesResponse: TypeAlias = rest.CollectionsAliasesResponse
 UpdateOperation: TypeAlias = rest.UpdateOperation
 Query: TypeAlias = rest.Query
@@ -104,7 +104,7 @@ InferenceObject: TypeAlias = rest.InferenceObject
 StrictModeConfig: TypeAlias = rest.StrictModeConfig
 UpdateMode: TypeAlias = rest.UpdateMode
 
-BatchErrorMode: TypeAlias = rest.BatchErrorMode | Literal["fail_batch", "fail_query"]
+BatchErrorMode: TypeAlias = rest.BatchErrorMode
 QueryRequest: TypeAlias = rest.QueryRequest
 
 Mmr: TypeAlias = rest.Mmr

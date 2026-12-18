@@ -2433,6 +2433,13 @@ fixtures = {
     "ShardGeneration": [shard_generation],
     "CollectionClusterInfo": [collection_cluster_info],
     "RescoringStrategy": [grpc.RescoringAuto, grpc.RescoringBySegment, grpc.RescoringByShard],
+    "IndexingAlgorithm": [grpc.IndexingAlgorithmAuto, grpc.IndexingAlgorithmHnsw],
+    "IndexingEffort": [
+        grpc.IndexingEffortLow,
+        grpc.IndexingEffortMedium,
+        grpc.IndexingEffortHigh,
+        grpc.IndexingEffortXHigh,
+    ],
 }
 
 

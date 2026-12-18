@@ -22,37 +22,6 @@ from qdrant_client.conversions.common_types import get_args_subscribed
 # protobuf resolves enum attributes in python, it takes ~0.5us on every access
 _NULL_VALUE = NullValue.NULL_VALUE
 
-_INDEXING_ALGORITHM_TO_GRPC = {
-    rest.IndexingAlgorithm.AUTO: grpc.IndexingAlgorithmAuto,
-    rest.IndexingAlgorithm.HNSW: grpc.IndexingAlgorithmHnsw,
-}
-_INDEXING_EFFORT_TO_GRPC = {
-    rest.IndexingEffort.LOW: grpc.IndexingEffortLow,
-    rest.IndexingEffort.MEDIUM: grpc.IndexingEffortMedium,
-    rest.IndexingEffort.HIGH: grpc.IndexingEffortHigh,
-    rest.IndexingEffort.XHIGH: grpc.IndexingEffortXHigh,
-}
-_INDEXING_ALGORITHM_FROM_GRPC = {v: k for k, v in _INDEXING_ALGORITHM_TO_GRPC.items()}
-_INDEXING_EFFORT_FROM_GRPC = {v: k for k, v in _INDEXING_EFFORT_TO_GRPC.items()}
-_BATCH_ERROR_FROM_GRPC = {
-    grpc.PointNotFound: rest.QueryBatchErrorCode.POINT_NOT_FOUND,
-    grpc.NotFound: rest.QueryBatchErrorCode.NOT_FOUND,
-    grpc.BadRequest: rest.QueryBatchErrorCode.BAD_REQUEST,
-    grpc.Other: rest.QueryBatchErrorCode.OTHER,
-}
-# RescoringStrategy is a union of one-value enums; str enums hash and compare as their value,
-# so the keys match both the enum members and plain strings
-_RESCORING_STRATEGY_TO_GRPC = {
-    "auto": grpc.RescoringAuto,
-    "by_segment": grpc.RescoringBySegment,
-    "by_shard": grpc.RescoringByShard,
-}
-_RESCORING_STRATEGY_FROM_GRPC = {
-    grpc.RescoringAuto: rest.RescoringStrategyOneOf.AUTO,
-    grpc.RescoringBySegment: rest.RescoringStrategyOneOf1.BY_SEGMENT,
-    grpc.RescoringByShard: rest.RescoringStrategyOneOf2.BY_SHARD,
-}
-
 
 def json_to_value(payload: Any) -> Value:
     # exact type checks are cheaper than isinstance and cover almost every value
@@ -382,7 +351,35 @@ class GrpcToRest:
     def convert_rescoring_strategy(
         cls, model: grpc.RescoringStrategy.ValueType
     ) -> rest.RescoringStrategy:
-        return _RESCORING_STRATEGY_FROM_GRPC[model]
+        if model == grpc.RescoringAuto:
+            return rest.RescoringStrategyOneOf.AUTO
+        if model == grpc.RescoringBySegment:
+            return rest.RescoringStrategyOneOf1.BY_SEGMENT
+        if model == grpc.RescoringByShard:
+            return rest.RescoringStrategyOneOf2.BY_SHARD
+        raise ValueError(f"invalid RescoringStrategy model: {model}")  # pragma: no cover
+
+    @classmethod
+    def convert_indexing_algorithm(
+        cls, model: grpc.IndexingAlgorithm.ValueType
+    ) -> rest.IndexingAlgorithm:
+        if model == grpc.IndexingAlgorithmAuto:
+            return rest.IndexingAlgorithm.AUTO
+        if model == grpc.IndexingAlgorithmHnsw:
+            return rest.IndexingAlgorithm.HNSW
+        raise ValueError(f"invalid IndexingAlgorithm model: {model}")  # pragma: no cover
+
+    @classmethod
+    def convert_indexing_effort(cls, model: grpc.IndexingEffort.ValueType) -> rest.IndexingEffort:
+        if model == grpc.IndexingEffortLow:
+            return rest.IndexingEffort.LOW
+        if model == grpc.IndexingEffortMedium:
+            return rest.IndexingEffort.MEDIUM
+        if model == grpc.IndexingEffortHigh:
+            return rest.IndexingEffort.HIGH
+        if model == grpc.IndexingEffortXHigh:
+            return rest.IndexingEffort.XHIGH
+        raise ValueError(f"invalid IndexingEffort model: {model}")  # pragma: no cover
 
     @classmethod
     def convert_hnsw_config_diff(cls, model: grpc.HnswConfigDiff) -> rest.HnswConfigDiff:
@@ -399,8 +396,16 @@ class GrpcToRest:
             memory=cls.convert_memory(model.memory) if model.HasField("memory") else None,
             payload_m=model.payload_m if model.HasField("payload_m") else None,
             inline_storage=model.inline_storage if model.HasField("inline_storage") else None,
-            indexing_algorithm=_INDEXING_ALGORITHM_FROM_GRPC.get(model.indexing_algorithm),
-            indexing_effort=_INDEXING_EFFORT_FROM_GRPC.get(model.indexing_effort),
+            indexing_algorithm=(
+                cls.convert_indexing_algorithm(model.indexing_algorithm)
+                if model.HasField("indexing_algorithm")
+                else None
+            ),
+            indexing_effort=(
+                cls.convert_indexing_effort(model.indexing_effort)
+                if model.HasField("indexing_effort")
+                else None
+            ),
         )
 
     @classmethod
@@ -418,8 +423,16 @@ class GrpcToRest:
             memory=cls.convert_memory(model.memory) if model.HasField("memory") else None,
             payload_m=model.payload_m if model.HasField("payload_m") else None,
             inline_storage=model.inline_storage if model.HasField("inline_storage") else None,
-            indexing_algorithm=_INDEXING_ALGORITHM_FROM_GRPC.get(model.indexing_algorithm),
-            indexing_effort=_INDEXING_EFFORT_FROM_GRPC.get(model.indexing_effort),
+            indexing_algorithm=(
+                cls.convert_indexing_algorithm(model.indexing_algorithm)
+                if model.HasField("indexing_algorithm")
+                else None
+            ),
+            indexing_effort=(
+                cls.convert_indexing_effort(model.indexing_effort)
+                if model.HasField("indexing_effort")
+                else None
+            ),
         )
 
     @classmethod
@@ -733,10 +746,24 @@ class GrpcToRest:
     @classmethod
     def convert_query_batch_error(cls, model: grpc.QueryBatchError) -> rest.QueryBatchError:
         return rest.QueryBatchError(
-            code=_BATCH_ERROR_FROM_GRPC.get(model.code, rest.QueryBatchErrorCode.OTHER),
+            code=cls.convert_query_batch_error_code(model.code),
             message=model.message,
             point_id=cls.convert_point_id(model.point_id) if model.HasField("point_id") else None,
         )
+
+    @classmethod
+    def convert_query_batch_error_code(
+        cls, model: grpc.QueryBatchErrorCode.ValueType
+    ) -> rest.QueryBatchErrorCode:
+        if model == grpc.Other:
+            return rest.QueryBatchErrorCode.OTHER
+        if model == grpc.PointNotFound:
+            return rest.QueryBatchErrorCode.POINT_NOT_FOUND
+        if model == grpc.NotFound:
+            return rest.QueryBatchErrorCode.NOT_FOUND
+        if model == grpc.BadRequest:
+            return rest.QueryBatchErrorCode.BAD_REQUEST
+        raise ValueError(f"invalid QueryBatchErrorCode model: {model}")  # pragma: no cover
 
     @classmethod
     def convert_scored_point(cls, model: grpc.ScoredPoint) -> rest.ScoredPoint:
@@ -3536,12 +3563,12 @@ class RestToGrpc:
             payload_m=model.payload_m,
             inline_storage=model.inline_storage,
             indexing_algorithm=(
-                _INDEXING_ALGORITHM_TO_GRPC[model.indexing_algorithm]
+                cls.convert_indexing_algorithm(model.indexing_algorithm)
                 if model.indexing_algorithm is not None
                 else None
             ),
             indexing_effort=(
-                _INDEXING_EFFORT_TO_GRPC[model.indexing_effort]
+                cls.convert_indexing_effort(model.indexing_effort)
                 if model.indexing_effort is not None
                 else None
             ),
@@ -3618,11 +3645,37 @@ class RestToGrpc:
 
     @classmethod
     def convert_rescoring_strategy(
-        cls, model: rest.RescoringStrategy | str
+        cls, model: rest.RescoringStrategy
     ) -> grpc.RescoringStrategy.ValueType:
-        if model not in _RESCORING_STRATEGY_TO_GRPC:
-            raise ValueError(f"invalid RescoringStrategy model: {model}")
-        return _RESCORING_STRATEGY_TO_GRPC[model]
+        if model == rest.RescoringStrategyOneOf.AUTO:
+            return grpc.RescoringAuto
+        if model == rest.RescoringStrategyOneOf1.BY_SEGMENT:
+            return grpc.RescoringBySegment
+        if model == rest.RescoringStrategyOneOf2.BY_SHARD:
+            return grpc.RescoringByShard
+        raise ValueError(f"invalid RescoringStrategy model: {model}")
+
+    @classmethod
+    def convert_indexing_algorithm(
+        cls, model: rest.IndexingAlgorithm
+    ) -> grpc.IndexingAlgorithm.ValueType:
+        if model == rest.IndexingAlgorithm.AUTO:
+            return grpc.IndexingAlgorithmAuto
+        if model == rest.IndexingAlgorithm.HNSW:
+            return grpc.IndexingAlgorithmHnsw
+        raise ValueError(f"invalid IndexingAlgorithm model: {model}")  # pragma: no cover
+
+    @classmethod
+    def convert_indexing_effort(cls, model: rest.IndexingEffort) -> grpc.IndexingEffort.ValueType:
+        if model == rest.IndexingEffort.LOW:
+            return grpc.IndexingEffortLow
+        if model == rest.IndexingEffort.MEDIUM:
+            return grpc.IndexingEffortMedium
+        if model == rest.IndexingEffort.HIGH:
+            return grpc.IndexingEffortHigh
+        if model == rest.IndexingEffort.XHIGH:
+            return grpc.IndexingEffortXHigh
+        raise ValueError(f"invalid IndexingEffort model: {model}")  # pragma: no cover
 
     @classmethod
     def convert_hnsw_config(cls, model: rest.HnswConfig) -> grpc.HnswConfigDiff:
