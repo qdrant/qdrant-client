@@ -1,5 +1,6 @@
 import math
 
+import numpy as np
 import pytest
 
 from qdrant_client import QdrantClient, models
@@ -8,6 +9,36 @@ from qdrant_client import QdrantClient, models
 @pytest.fixture
 def qdrant() -> QdrantClient:
     return QdrantClient(":memory:")
+
+
+@pytest.mark.parametrize(("limit", "expected_ids"), [(1, [4]), (5, [4, 3])])
+def test_random_sample_excludes_ineligible_points(
+    qdrant: QdrantClient, monkeypatch: pytest.MonkeyPatch, limit: int, expected_ids: list[int]
+):
+    qdrant.create_collection("test_collection", vectors_config={})
+    qdrant.upsert(
+        "test_collection",
+        points=[
+            models.PointStruct(id=1, vector={}, payload={"include": True}),
+            models.PointStruct(id=2, vector={}, payload={"include": False}),
+            models.PointStruct(id=3, vector={}, payload={"include": True}),
+            models.PointStruct(id=4, vector={}, payload={"include": True}),
+        ],
+    )
+    qdrant.delete("test_collection", points_selector=[1])
+    # The two smallest scores correspond to the deleted and filtered points.
+    monkeypatch.setattr(np.random, "rand", lambda size: np.array([0.1, 0.2, 0.8, 0.5]))
+
+    result = qdrant.query_points(
+        "test_collection",
+        query=models.SampleQuery(sample=models.Sample.RANDOM),
+        query_filter=models.Filter(
+            must=[models.FieldCondition(key="include", match=models.MatchValue(value=True))]
+        ),
+        limit=limit,
+    )
+
+    assert [point.id for point in result.points] == expected_ids
 
 
 def test_dense_in_memory_key_filter_returns_results(qdrant: QdrantClient):
