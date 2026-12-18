@@ -10,7 +10,7 @@ from contextlib import closing
 
 import pytest
 
-from qdrant_client import AsyncQdrantClient, QdrantClient, models
+from qdrant_client import AsyncQdrantClient, QdrantClient, grpc, models
 from qdrant_client.local.persistence import CollectionPersistence
 
 
@@ -71,6 +71,33 @@ def test_filter_same_identity(client, spelling):
 def test_payload_same_identity(client, spelling):
     client.set_payload("points", {"updated": True}, points=[spelling])
     assert client.retrieve("points", [CANONICAL])[0].payload == {"updated": True}
+
+
+def test_retrieve_grpc_point_ids(client):
+    client.upsert("points", [models.PointStruct(id=0, vector=[1.0, 0.0])])
+    point_ids = [grpc.PointId(num=0), grpc.PointId(uuid=CANONICAL.upper()), 0, CANONICAL]
+    assert [point.id for point in client.retrieve("points", point_ids)] == [0, CANONICAL]
+
+
+def test_retrieve_rejects_unset_grpc_point_id(client):
+    with pytest.raises(ValueError, match="invalid PointId model"):
+        client.retrieve("points", [grpc.PointId()])
+
+
+def test_scroll_grpc_point_id_offset(client):
+    client.upsert(
+        "points",
+        [models.PointStruct(id=point_id, vector=[1.0, 0.0]) for point_id in (0, 2)],
+    )
+    _, offset = client.scroll("points", limit=1)
+    assert offset == 2
+    page, _ = client.scroll("points", limit=1, offset=grpc.PointId(num=offset))
+    assert [point.id for point in page] == [2]
+
+
+def test_delete_grpc_point_id(client):
+    client.delete("points", [grpc.PointId(uuid=CANONICAL.upper())])
+    assert client.count("points").count == 0
 
 
 def test_scroll_uuid_object_offset(client):
@@ -309,6 +336,8 @@ async def test_async_client_shares_uuid_identity():
             "points", [models.PointStruct(id=CANONICAL.upper(), vector=[1.0, 0.0])]
         )
         assert len(await client.retrieve("points", [CANONICAL])) == 1
+        point_id = grpc.PointId(uuid=CANONICAL.upper())
+        assert [point.id for point in await client.retrieve("points", [point_id])] == [CANONICAL]
         await client.delete("points", [CANONICAL.replace("-", "")])
         assert (await client.count("points")).count == 0
     finally:
