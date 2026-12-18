@@ -61,4 +61,4 @@ INPUT_YAML="openapi-qdrant.yaml" ROOT_PACKAGE_NAME="qdrant_client" IMPORT_NAME="
 rm -rf "${PROJECT_ROOT}/qdrant_client/http/"
 mv scripts/output/qdrant_openapi_client "${PROJECT_ROOT}/qdrant_client/http/"
 
-deactivate
+"$PYTHON_BIN" "$PROJECT_ROOT/tools/patch_generated_models.py" "$PROJECT_ROOT/qdrant_client/http/models/models.py" && deactivate
