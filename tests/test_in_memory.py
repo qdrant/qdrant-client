@@ -3,6 +3,7 @@ import math
 import pytest
 
 from qdrant_client import QdrantClient, models
+from qdrant_client.local import payload_filters
 
 
 @pytest.fixture
@@ -381,3 +382,29 @@ def test_reupserting_identical_cosine_vector_stores_identical_vectors(qdrant: Qd
     updated = qdrant.retrieve("test_collection", [1], with_vectors=True)[0].vector
 
     assert updated == inserted
+
+
+@pytest.mark.parametrize("as_list", [False, True])
+def test_id_only_filter_normalizes_once(qdrant, monkeypatch, as_list):
+    point_uuid = "829663f1-b059-44c5-b9fb-4f8da1d3af96"
+    qdrant.create_collection("test_collection", vectors_config={})
+    qdrant.upsert(
+        "test_collection",
+        [models.PointStruct(id=point_id, vector={}) for point_id in [1, 2, 3, point_uuid]],
+    )
+    qdrant.delete("test_collection", points_selector=[2])
+    condition = models.HasIdCondition(has_id=[1, 2, point_uuid.upper(), 999])
+    query_filter = models.Filter(must=[condition] if as_list else condition)
+
+    normalize = payload_filters.normalize_point_ids
+    calls = []
+
+    def record_normalization(point_ids):
+        calls.append(point_ids)
+        return normalize(point_ids)
+
+    monkeypatch.setattr(payload_filters, "normalize_point_ids", record_normalization)
+    points, _ = qdrant.scroll("test_collection", scroll_filter=query_filter)
+
+    assert {point.id for point in points} == {1, point_uuid}
+    assert calls == [tuple(condition.has_id)]
