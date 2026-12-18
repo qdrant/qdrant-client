@@ -2033,6 +2033,8 @@ class LocalCollection:
         using: str | None = None,
     ) -> tuple[list[ExtendedPointId], list[list[ScoredPoint]]]:
         search_in_vector_name = using if using is not None else DEFAULT_VECTOR_NAME
+        # Validate before sampling so an unknown name raises even when < 2 points match.
+        self._validate_vector_names([search_in_vector_name])
         has_vector = models.HasVectorCondition(has_vector=search_in_vector_name)
         if query_filter is None:
             search_filter = models.Filter(must=[has_vector])
