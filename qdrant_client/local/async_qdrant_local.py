@@ -12,6 +12,7 @@
 import importlib.metadata
 import itertools
 import json
+import math
 import os
 import shutil
 import uuid
@@ -230,21 +231,30 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 raise ValueError(f"rrf k value {query.rrf.k} is invalid. Must be 1 or larger.")
         elif isinstance(query, rest_models.NearestQuery):
             mmr = query.mmr
-            if mmr is not None and mmr.candidates_limit is not None:
-                if mmr.candidates_limit < 0:
+            if mmr is not None:
+                if mmr.diversity is not None and (not 0.0 <= mmr.diversity <= 1.0):
                     raise ValueError(
-                        f"mmr candidates_limit value {mmr.candidates_limit} is invalid. Must be 0 or larger."
+                        f"mmr diversity value {mmr.diversity} is invalid. Must be between 0.0 and 1.0."
                     )
-                if mmr.candidates_limit > cls.MMR_CANDIDATES_LIMIT_MAX:
-                    raise ValueError(
-                        f"mmr candidates_limit value {mmr.candidates_limit} is invalid. Must be {cls.MMR_CANDIDATES_LIMIT_MAX} or smaller."
-                    )
+                if mmr.candidates_limit is not None:
+                    if mmr.candidates_limit < 0:
+                        raise ValueError(
+                            f"mmr candidates_limit value {mmr.candidates_limit} is invalid. Must be 0 or larger."
+                        )
+                    if mmr.candidates_limit > cls.MMR_CANDIDATES_LIMIT_MAX:
+                        raise ValueError(
+                            f"mmr candidates_limit value {mmr.candidates_limit} is invalid. Must be {cls.MMR_CANDIDATES_LIMIT_MAX} or smaller."
+                        )
         elif isinstance(query, rest_models.RelevanceFeedbackQuery):
             naive = query.relevance_feedback.strategy.naive
-            if naive.b < 0:
+            if not math.isfinite(naive.a):
+                raise ValueError(f"naive feedback a value {naive.a} is invalid. Must be finite.")
+            if not math.isfinite(naive.b) or naive.b < 0:
                 raise ValueError(
                     f"naive feedback b value {naive.b} is invalid. Must be 0 or larger."
                 )
+            if not math.isfinite(naive.c):
+                raise ValueError(f"naive feedback c value {naive.c} is invalid. Must be finite.")
 
     @classmethod
     def _validate_prefetch(cls, prefetch: types.Prefetch | list[types.Prefetch] | None) -> None:

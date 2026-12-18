@@ -2532,7 +2532,7 @@ class LocalCollection:
         lambda_: float,
         limit: int,
     ) -> list[models.ScoredPoint]:
-        if lambda_ < 0.0 or lambda_ > 1.0:
+        if not (0.0 <= lambda_ <= 1.0):
             raise ValueError("MMR lambda must be between 0.0 and 1.0")
 
         if not search_results:
