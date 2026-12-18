@@ -273,7 +273,7 @@ def test_create_vector_name_invalid():
         )
 
     sparse = models.SparseVectorNameConfig(sparse=models.SparseVectorConfig())
-    requests = [("a/b", dense()), ("a/b", sparse), ("zero", dense(0))]
+    requests = [("a/b", dense()), ("a/b", sparse), ("zero", dense(0)), ("", sparse)]
     for vector_name, config in requests:
         for client in (local_client, http_client, grpc_client):
             with pytest.raises((ValueError, UnexpectedResponse, grpc.RpcError)):
