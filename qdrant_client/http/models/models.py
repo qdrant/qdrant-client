@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from enum import Enum
-from typing import Annotated, Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Sequence, Union
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -92,9 +92,9 @@ class AuditTelemetry(BaseModel):
 
 
 class Batch(BaseModel, extra="forbid"):
-    ids: List["ExtendedPointId"] = Field(..., description="")
+    ids: Sequence["ExtendedPointId"] = Field(..., description="")
     vectors: Annotated["BatchVectorStruct", NumpyVectorsToLists] = Field(..., description="")
-    payloads: Optional[List["Payload"]] = Field(default=None, description="")
+    payloads: Optional[Sequence["Payload"]] = Field(default=None, description="")
 
 
 class BinaryQuantization(BaseModel, extra="forbid"):
