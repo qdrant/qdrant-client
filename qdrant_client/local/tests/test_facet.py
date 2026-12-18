@@ -51,6 +51,13 @@ def test_facet_does_not_compare_values_of_different_types():
     ]
 
 
+def test_facet_preserves_strings_with_non_uuid_hyphenation():
+    skus = ["11112222-33334444-55556666-77778888", "1111-2222-3333-4444-5555-6666-7777-8888"]
+    assert facet_of(
+        [models.PointStruct(id=i, vector={}, payload={"a": sku}) for i, sku in enumerate(skus)]
+    ) == [(str, sku, 1) for sku in sorted(skus)]
+
+
 def test_facet_normalizes_uuids_before_deduplicating():
     """Both spellings of one uuid are a single value, counted once for the point.
 

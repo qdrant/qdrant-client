@@ -40,6 +40,11 @@ def swap_remove(items: list[int], position: int) -> int:
     return value
 
 
+def is_uuid_string(value: str) -> bool:
+    """Match the server's UUID spellings. UUID() alone accepts misplaced hyphens."""
+    return _UUID_PATTERN.fullmatch(value) is not None
+
+
 def normalize_point_id(
     point_id: types.PointId, *, validate: bool = False
 ) -> models.ExtendedPointId:
@@ -49,8 +54,7 @@ def normalize_point_id(
         if _CANONICAL_UUID.fullmatch(point_id) is not None:
             return point_id
         try:
-            # only the forms the server accepts, UUID() alone is more lenient
-            if _UUID_PATTERN.fullmatch(point_id) is None:
+            if not is_uuid_string(point_id):
                 raise ValueError("Invalid UUID spelling")
             return str(UUID(point_id))
         except ValueError as exc:

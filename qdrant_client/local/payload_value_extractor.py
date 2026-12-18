@@ -7,6 +7,7 @@ from qdrant_client.local.json_path_parser import (
     JsonPathItemType,
     parse_json_path,
 )
+from qdrant_client.local.utils import is_uuid_string
 
 
 def value_by_key(payload: dict[str, Any], key: str, flat: bool = True) -> list[Any] | None:
@@ -139,7 +140,8 @@ def parse_uuid(value: Any) -> uuid.UUID | None:
     Args:
         value: arbitrary value
     """
-    try:
-        return uuid.UUID(str(value))
-    except ValueError:
-        return None
+    if isinstance(value, uuid.UUID):
+        return value
+    if isinstance(value, str) and is_uuid_string(value):
+        return uuid.UUID(value)
+    return None
