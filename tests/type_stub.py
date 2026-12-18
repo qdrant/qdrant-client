@@ -198,3 +198,10 @@ qdrant_client.facet(
     shard_key_selector=None,
     timeout=1,
 )
+
+# Column-oriented upsert with homogeneous lists (see #784): Batch must
+# accept list[int] ids and list[dict[str, int]] payloads.
+batch_ids: list[int] = [1, 2]
+batch_embeddings: list[list[float]] = [[0.1, 0.2], [0.3, 0.4]]
+batch_payloads: list[dict[str, int]] = [{"value": 1}, {"value": 2}]
+rest_models.Batch(ids=batch_ids, vectors=batch_embeddings, payloads=batch_payloads)
