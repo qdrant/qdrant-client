@@ -78,6 +78,52 @@ class FastEmbedMisc:
         )
 
     @classmethod
+    def get_custom_text_models(cls) -> list[tuple[Any, Any]]:
+        """Dense text models registered with `TextEmbedding.add_custom_model` in this process.
+
+        FastEmbed keeps them in a class-level registry, which worker processes started with
+        spawn or forkserver don't inherit, so they have to be passed to the workers explicitly.
+
+        Returns:
+            list[tuple[Any, Any]]: pairs of a model description and its postprocessing config.
+        """
+        if not cls.is_installed():
+            return []
+
+        from fastembed.text.custom_text_embedding import CustomTextEmbedding
+
+        return [
+            (description, CustomTextEmbedding.POSTPROCESSING_MAPPING[description.model])
+            for description in CustomTextEmbedding.SUPPORTED_MODELS
+        ]
+
+    @classmethod
+    def register_custom_text_models(cls, custom_models: list[tuple[Any, Any]]) -> None:
+        """Registers dense text models returned by `get_custom_text_models` in this process.
+
+        Models which are registered already are skipped.
+
+        Args:
+            custom_models: pairs of a model description and its postprocessing config.
+        """
+        if not custom_models:
+            return
+
+        from fastembed.text.custom_text_embedding import CustomTextEmbedding
+
+        registered = {description.model for description in CustomTextEmbedding.SUPPORTED_MODELS}
+        for description, postprocessing_config in custom_models:
+            if description.model in registered:
+                continue
+            CustomTextEmbedding.add_model(
+                description,
+                pooling=postprocessing_config.pooling,
+                normalization=postprocessing_config.normalization,
+                output_name=postprocessing_config.output_name,
+            )
+            registered.add(description.model)
+
+    @classmethod
     def list_text_models(cls) -> dict[str, tuple[int, models.Distance]]:
         """Lists the supported dense text models.
 
