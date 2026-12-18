@@ -1842,3 +1842,64 @@ def test_embed_models_batch_state_reset(cached_embeddings):
     )
     next(abandoned)
     assert list(model_embedder.embed_models_batch([document])) == expected
+
+
+CUSTOM_DENSE_MODEL_NAME = "qdrant-client-tests/all-MiniLM-L6-v2-custom"
+
+
+def _register_custom_dense_model() -> None:
+    # the registry is process-wide, so the model may be registered by a previous test already
+    if any(
+        model["model"] == CUSTOM_DENSE_MODEL_NAME
+        for model in TextEmbedding.list_supported_models()
+    ):
+        return
+
+    from fastembed.common.model_description import ModelSource, PoolingType
+
+    TextEmbedding.add_custom_model(
+        model=CUSTOM_DENSE_MODEL_NAME,
+        pooling=PoolingType.MEAN,
+        normalization=True,
+        sources=ModelSource(hf="Qdrant/all-MiniLM-L6-v2-onnx"),
+        dim=DENSE_DIM,
+        model_file="model.onnx",
+    )
+
+
+@pytest.mark.parametrize("parallel", [1, 2])
+def test_upload_custom_model(parallel):
+    local_client = QdrantClient(":memory:")
+    if not local_client._FASTEMBED_INSTALLED:
+        pytest.skip("FastEmbed is not installed, skipping")
+
+    _register_custom_dense_model()
+    options = {"cache_dir": str(_get_cache_dir_name(CUSTOM_DENSE_MODEL_NAME))}
+    texts = ["hello world", "bye world", "hello again", "bye again"]
+    # embedding in the main process first also downloads the model before the workers start
+    expected = list(TextEmbedding(model_name=CUSTOM_DENSE_MODEL_NAME, **options).embed(texts))
+
+    local_client.create_collection(
+        COLLECTION_NAME,
+        vectors_config=models.VectorParams(size=DENSE_DIM, distance=models.Distance.COSINE),
+    )
+    # workers are started with spawn or forkserver, they don't inherit models registered at runtime
+    local_client.upload_collection(
+        COLLECTION_NAME,
+        vectors=[
+            models.Document(text=text, model=CUSTOM_DENSE_MODEL_NAME, options=options)
+            for text in texts
+        ],
+        ids=list(range(len(texts))),
+        batch_size=2,
+        parallel=parallel,
+    )
+
+    records = local_client.retrieve(
+        COLLECTION_NAME, ids=list(range(len(texts))), with_vectors=True
+    )
+    assert len(records) == len(texts)
+    for record in records:
+        assert np.allclose(record.vector, expected[record.id], atol=1e-5)
+
+    local_client.delete_collection(COLLECTION_NAME)
