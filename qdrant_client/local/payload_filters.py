@@ -161,6 +161,12 @@ def check_range(condition: models.Range, value: Any) -> bool:
     # in Qdrant and must not be matched by a range condition.
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
+    # The server compares numeric payload values and range bounds as f64.
+    try:
+        value = float(value)
+    except OverflowError:
+        # Local payloads can contain integers outside the server's numeric range.
+        pass
     return (
         (condition.lt is None or value < condition.lt)
         and (condition.lte is None or value <= condition.lte)
