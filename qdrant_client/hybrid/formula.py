@@ -111,7 +111,13 @@ def evaluate_expression(
         )
 
         if value >= 0:
-            return math.sqrt(value)
+            try:
+                result = math.sqrt(value)
+            except OverflowError:
+                pass
+            else:
+                if math.isfinite(result):
+                    return result
 
         raise_non_finite_error(f"√{value}")
 
@@ -141,9 +147,14 @@ def evaluate_expression(
         )
 
         try:
-            return math.exp(value)
+            result = math.exp(value)
         except OverflowError:
-            raise_non_finite_error(f"exp({value})")
+            pass
+        else:
+            if math.isfinite(result):
+                return result
+
+        raise_non_finite_error(f"exp({value})")
 
     elif isinstance(expression, models.Log10Expression):
         value = evaluate_expression(
@@ -152,9 +163,12 @@ def evaluate_expression(
 
         if value > 0:
             try:
-                return math.log10(value)
+                result = math.log10(value)
             except OverflowError:
                 pass
+            else:
+                if math.isfinite(result):
+                    return result
 
         raise_non_finite_error(f"log10({value})")
 
@@ -163,9 +177,12 @@ def evaluate_expression(
 
         if value > 0:
             try:
-                return math.log(value)
+                result = math.log(value)
             except OverflowError:
                 pass
+            else:
+                if math.isfinite(result):
+                    return result
 
         raise_non_finite_error(f"ln({value})")
 
