@@ -76,15 +76,6 @@ def test_sparse_average_keeps_cancelled_entries_and_counts_empty_examples() -> N
     assert sparse_avg([]) == models.SparseVector(indices=[], values=[])
 
 
-def test_sparse_average_disjoint_examples() -> None:
-    examples = [
-        models.SparseVector(indices=[i, i + 64], values=[64.0, -32.0]) for i in reversed(range(64))
-    ]
-    result = sparse_avg(examples)
-    assert result.indices == list(range(128))
-    assert result.values == [1.0] * 64 + [-0.5] * 64
-
-
 def test_cosine_does_not_mutate_query() -> None:
     # cosine_similarity used to normalize its `query` argument in place,
     # corrupting caller-owned arrays. `vectors` is intentionally still

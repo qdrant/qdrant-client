@@ -358,8 +358,7 @@ def sparse_avg(vectors: Sequence[SparseVector]) -> SparseVector:
     if len(vectors) == 0:
         return empty_sparse_vector()
 
-    # Merging the growing union into a fresh vector for every example is quadratic
-    # for disjoint indices. Accumulate in example order and sort the union once.
+    # sum per index over all examples, then sort once: merging pairwise re-copies the union
     totals: dict[int, float] = {}
     for vector in vectors:
         for index, value in zip(vector.indices, vector.values):
