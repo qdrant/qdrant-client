@@ -99,12 +99,12 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 self._https = parsed_url.scheme == "https"
                 self._scheme = parsed_url.scheme
             self._port = self._port if self._port else port
-            if self._prefix and parsed_url.path:
+            url_path = parsed_url.path
+            if self._prefix and url_path and (url_path != "/"):
                 raise ValueError(
-                    f"Prefix can be set either in `url` or in `prefix`. url is {url}, prefix is {parsed_url.path}"
+                    f"Prefix can be set either in `url` or in `prefix`. url is {url}, prefix is {prefix}"
                 )
-            elif parsed_url.path:
-                self._prefix = parsed_url.path
+            self._prefix = self._prefix or url_path or ""
             if self._scheme not in ("http", "https"):
                 raise ValueError(f"Unknown scheme: {self._scheme}")
         else:
