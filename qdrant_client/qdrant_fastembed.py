@@ -1,5 +1,6 @@
 from typing import Any, Iterable, Sequence, get_args
 from copy import deepcopy
+from itertools import chain
 
 import numpy as np
 from pydantic import BaseModel
@@ -13,6 +14,9 @@ from qdrant_client.conversions.conversion import GrpcToRest
 from qdrant_client.embed.common import INFERENCE_OBJECT_TYPES
 from qdrant_client.embed.schema_parser import ModelSchemaParser
 from qdrant_client.fastembed_common import FastEmbedMisc
+
+
+_INFERENCE_TYPES = get_args(INFERENCE_OBJECT_TYPES)
 
 
 class QdrantFastembedMixin(QdrantBase):
@@ -205,3 +209,24 @@ class QdrantFastembedMixin(QdrantBase):
             batch_size=batch_size or self.DEFAULT_BATCH_SIZE,
             parallel=parallel,
         )
+
+    def _embed_upload_items(
+        self,
+        items: Iterable[Any],
+        *,
+        batch_size: int | None,
+        parallel: int,
+    ) -> Iterable[Any]:
+        """Stream ready vectors until an item needs inference, then embed the remaining items."""
+        remaining = iter(items)
+        for item in remaining:
+            vector = item.vector if isinstance(item, models.PointStruct) else item
+            if isinstance(vector, _INFERENCE_TYPES) or (
+                isinstance(vector, dict)
+                and any(isinstance(value, _INFERENCE_TYPES) for value in vector.values())
+            ):
+                yield from self._embed_models_strict(
+                    chain((item,), remaining), batch_size=batch_size, parallel=parallel
+                )
+                return
+            yield item
