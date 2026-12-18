@@ -465,6 +465,34 @@ def test_migrate_storage_params(remote_client: QdrantClient) -> None:
         assert params.id_tracker == id_tracker
 
 
+def test_migrate_preserves_scoring_text_index(
+    local_client: QdrantClient, second_local_client: QdrantClient
+) -> None:
+    """A scoring text query still works after migrating a local collection."""
+    collection_name = "scoring_text_index"
+    local_client.create_collection(collection_name, vectors_config={})
+    local_client.upsert(
+        collection_name,
+        [
+            models.PointStruct(id=1, vector={}, payload={"text": "wolf"}),
+            models.PointStruct(id=2, vector={}, payload={"text": "bear"}),
+        ],
+    )
+    index_params = models.TextIndexParams(type=models.TextIndexType.TEXT, scoring=True)
+    local_client.create_payload_index(collection_name, "text", index_params)
+    query = models.TextQuery(text="wolf")
+    before = local_client.query_points(collection_name, query=query, using="text").points
+    assert [point.id for point in before] == [1]
+
+    local_client.migrate(second_local_client)
+
+    after = second_local_client.query_points(collection_name, query=query, using="text").points
+    assert after == before
+    info = second_local_client.get_collection(collection_name).payload_schema["text"]
+    assert info.data_type == models.PayloadSchemaType.TEXT
+    assert info.params == index_params
+
+
 def test_migrate_missing_collections(
     local_client: QdrantClient, second_local_client: QdrantClient
 ):

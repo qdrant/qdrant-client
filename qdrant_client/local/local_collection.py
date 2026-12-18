@@ -3680,7 +3680,14 @@ class LocalCollection:
             indexed_vectors_count=0,  # LocalCollection does not do indexing
             points_count=self.count().count,
             segments_count=1,
-            payload_schema={},
+            payload_schema={
+                field: models.PayloadIndexInfo(
+                    data_type=models.PayloadSchemaType.TEXT,
+                    params=deepcopy(params),
+                    points=0,  # Local text scoring scans payloads without an index.
+                )
+                for field, params in self.text_indexes.items()
+            },
             config=models.CollectionConfig(
                 params=models.CollectionParams(
                     vectors=deepcopy(self.config.vectors),
