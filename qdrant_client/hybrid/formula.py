@@ -327,12 +327,12 @@ def validate_decay_params(params: models.DecayParamsExpression, linear: bool) ->
             raise ValueError(
                 f"Linear decay midpoint should be in the range [0.0, 1.0], got {midpoint}"
             )
-    elif midpoint <= 0.0 or midpoint >= 1.0:
+    elif not 0.0 < midpoint < 1.0:
         raise ValueError(f"Decay midpoint should be in the range (0.0, 1.0), got {midpoint}")
 
     scale = params.scale if params.scale is not None else DEFAULT_DECAY_SCALE
-    if scale <= 0.0:
-        raise ValueError(f"Scale must be non-zero positive, got {scale}")
+    if not (math.isfinite(scale) and scale > 0.0):
+        raise ValueError(f"Scale must be finite and non-zero positive, got {scale}")
 
 
 def parse_defaults(defaults: dict[str, Any]) -> dict[str, Any]:

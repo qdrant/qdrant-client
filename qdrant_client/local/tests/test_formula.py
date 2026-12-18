@@ -136,3 +136,61 @@ def test_formula_rejects_invalid_slice(
             prefetch=models.Prefetch(query=[1.0, 1.0]),
             query=models.FormulaQuery(formula=models.SumExpression(sum=["$score", condition])),
         )
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        models.ExpDecayExpression(
+            exp_decay=models.DecayParamsExpression(x="x", midpoint=float("nan"))
+        ),
+        models.GaussDecayExpression(
+            gauss_decay=models.DecayParamsExpression(x="x", midpoint=float("nan"))
+        ),
+        models.LinDecayExpression(
+            lin_decay=models.DecayParamsExpression(x="x", midpoint=float("nan"))
+        ),
+        models.LinDecayExpression(
+            lin_decay=models.DecayParamsExpression(x="x", scale=float("nan"))
+        ),
+        models.ExpDecayExpression(
+            exp_decay=models.DecayParamsExpression(x="x", scale=float("nan"))
+        ),
+        models.GaussDecayExpression(
+            gauss_decay=models.DecayParamsExpression(x="x", scale=float("nan"))
+        ),
+        models.LinDecayExpression(
+            lin_decay=models.DecayParamsExpression(x="x", scale=float("inf"))
+        ),
+        models.ExpDecayExpression(
+            exp_decay=models.DecayParamsExpression(x="x", scale=float("inf"))
+        ),
+        models.GaussDecayExpression(
+            gauss_decay=models.DecayParamsExpression(x="x", scale=float("inf"))
+        ),
+    ],
+)
+def test_decay_rejects_non_finite_midpoint_and_scale(expr: models.Expression) -> None:
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        "col", vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE)
+    )
+
+    # Must fail during formula validation even before any point is scored (empty collection).
+    with pytest.raises(ValueError, match="midpoint|Scale"):
+        client.query_points(
+            "col",
+            prefetch=models.Prefetch(query=[1.0, 0.0]),
+            query=models.FormulaQuery(formula=expr),
+        )
+
+    client.upsert(
+        "col",
+        points=[models.PointStruct(id=1, vector=[1.0, 0.0], payload={"x": 1.0})],
+    )
+    with pytest.raises(ValueError, match="midpoint|Scale"):
+        client.query_points(
+            "col",
+            prefetch=models.Prefetch(query=[1.0, 0.0]),
+            query=models.FormulaQuery(formula=expr),
+        )
