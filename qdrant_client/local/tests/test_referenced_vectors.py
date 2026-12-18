@@ -4,7 +4,7 @@ import pytest
 
 
 from qdrant_client.local.qdrant_local import QdrantLocal
-from qdrant_client import models
+from qdrant_client import AsyncQdrantClient, QdrantClient, grpc, models
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -133,3 +133,65 @@ def test_vector_dereferencing(client, query, using, lookup_from, expected, menti
 
     if mentioned:
         assert mentioned_ids == {1}
+
+
+@pytest.fixture(params=["rest", "grpc"])
+def reference_lookup(
+    request: pytest.FixtureRequest,
+) -> models.LookupLocation | grpc.LookupLocation:
+    if request.param == "grpc":
+        return grpc.LookupLocation(collection_name="references", vector_name="reference")
+    return models.LookupLocation(collection="references", vector="reference")
+
+
+def test_local_query_lookup_location(
+    reference_lookup: models.LookupLocation | grpc.LookupLocation,
+) -> None:
+    client = QdrantClient(":memory:")
+    vectors = models.VectorParams(size=2, distance=models.Distance.DOT)
+    try:
+        client.create_collection("references", vectors_config={"reference": vectors})
+        client.create_collection("documents", vectors_config=vectors)
+        client.upsert("references", [models.PointStruct(id=1, vector={"reference": [0.0, 1.0]})])
+        client.upsert(
+            "documents",
+            [
+                models.PointStruct(id=1, vector=[0.0, 1.0]),
+                models.PointStruct(id=2, vector=[1.0, 0.0]),
+            ],
+        )
+
+        result = client.query_points("documents", query=1, lookup_from=reference_lookup, limit=1)
+        assert [point.id for point in result.points] == [1]
+    finally:
+        client.close()
+
+
+@pytest.mark.asyncio
+async def test_async_local_group_query_lookup_location(
+    reference_lookup: models.LookupLocation | grpc.LookupLocation,
+) -> None:
+    client = AsyncQdrantClient(":memory:")
+    vectors = models.VectorParams(size=2, distance=models.Distance.DOT)
+    try:
+        await client.create_collection("references", vectors_config={"reference": vectors})
+        await client.create_collection("documents", vectors_config=vectors)
+        await client.upsert(
+            "references", [models.PointStruct(id=1, vector={"reference": [0.0, 1.0]})]
+        )
+        await client.upsert(
+            "documents",
+            [
+                models.PointStruct(id=1, vector=[0.0, 1.0], payload={"group": "first"}),
+                models.PointStruct(id=2, vector=[1.0, 0.0], payload={"group": "second"}),
+            ],
+        )
+
+        result = await client.query_points_groups(
+            "documents", group_by="group", query=1, lookup_from=reference_lookup, limit=1
+        )
+        assert [(group.id, [hit.id for hit in group.hits]) for group in result.groups] == [
+            ("first", [1])
+        ]
+    finally:
+        await client.close()
