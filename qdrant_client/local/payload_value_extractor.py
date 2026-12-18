@@ -8,6 +8,9 @@ from qdrant_client.local.json_path_parser import (
     parse_json_path,
 )
 
+# A scan reads the same field across many points. Only the parsed path is shared.
+_cached_read_path = lru_cache(maxsize=128)(parse_json_path)
+
 
 def value_by_key(payload: dict[str, Any], key: str, flat: bool = True) -> list[Any] | None:
     """
@@ -27,7 +30,7 @@ def value_by_key(payload: dict[str, Any], key: str, flat: bool = True) -> list[A
     Returns:
         List of values or None if key not found.
     """
-    keys = parse_json_path(key)
+    keys = _cached_read_path(key)
     result = []
 
     def _get_value(data: Any, k_list: list[JsonPathItem]) -> None:
