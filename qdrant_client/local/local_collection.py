@@ -3005,11 +3005,16 @@ class LocalCollection:
 
     @staticmethod
     def _materialize_points(
-        points: Sequence[models.PointStruct] | models.Batch,
+        points: types.Points,
     ) -> list[models.PointStruct]:
-        """Flatten either accepted upsert shape into a plain list of points."""
+        """Normalize upsert input into a list of REST points."""
         if isinstance(points, list):
-            return list(points)
+            return [
+                GrpcToRest.convert_point_struct(point)
+                if isinstance(point, grpc.PointStruct)
+                else point
+                for point in points
+            ]
 
         if isinstance(points, models.Batch):
             batch = points
@@ -3033,7 +3038,7 @@ class LocalCollection:
 
     def upsert(
         self,
-        points: Sequence[models.PointStruct] | models.Batch,
+        points: types.Points,
         update_filter: types.Filter | None = None,
         update_mode: types.UpdateMode | None = None,
     ) -> None:
