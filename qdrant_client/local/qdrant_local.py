@@ -1,6 +1,7 @@
 import importlib.metadata
 import itertools
 import json
+import math
 import os
 import shutil
 import uuid
@@ -240,6 +241,10 @@ class QdrantLocal(QdrantBase):
             raise ValueError("A query is needed to merge the prefetches.")
 
         if score_threshold is not None:
+            if math.isnan(score_threshold):
+                raise ValueError(
+                    f"score_threshold value {score_threshold} is invalid. Must not be NaN."
+                )
             if query is None:
                 raise ValueError("A query is needed to use the score_threshold.")
             if isinstance(query, rest_models.OrderByQuery):
