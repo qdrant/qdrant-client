@@ -210,6 +210,30 @@ def test_fusion_rrf_score_threshold(qdrant: QdrantClient):
     )
 
 
+@pytest.mark.parametrize("weight", [math.nan, math.inf, -math.inf])
+def test_rrf_rejects_non_finite_weights(qdrant: QdrantClient, weight: float):
+    qdrant.create_collection(
+        collection_name="test_collection",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE),
+    )
+    qdrant.upsert(
+        collection_name="test_collection",
+        wait=True,
+        points=[
+            models.PointStruct(id=1, vector=[1.0, 0.0]),
+            models.PointStruct(id=2, vector=[0.0, 1.0]),
+        ],
+    )
+
+    with pytest.raises(ValueError, match="RRF weights must be finite"):
+        qdrant.query_points(
+            collection_name="test_collection",
+            prefetch=models.Prefetch(query=[1.0, 0.0], limit=2),
+            query=models.RrfQuery(rrf=models.Rrf(k=1, weights=[weight])),
+            limit=2,
+        )
+
+
 def test_fusion_dbsf_score_threshold(qdrant: QdrantClient):
     """Test that DBSF fusion with score_threshold correctly filters results.
 
