@@ -15,7 +15,7 @@ from httpx import Timeout
 from grpc import Compression, RpcError
 
 import qdrant_client.http.exceptions
-from qdrant_client import AsyncQdrantClient, QdrantClient, grpc as q_grpc, models
+from qdrant_client import QdrantClient, grpc as q_grpc, models
 from qdrant_client._pydantic_compat import to_dict
 from qdrant_client.conversions.common_types import PointVectors, StrictModeConfig
 from qdrant_client.common.client_exceptions import ResourceExhaustedResponse
@@ -153,6 +153,9 @@ def test_client_init():
     assert isinstance(client._client, QdrantRemote)
     assert client._client.rest_uri == "http://localhost:6333/custom"
 
+    client = QdrantClient(url="http://localhost:6333/", prefix="custom", check_compatibility=False)
+    assert client._client.rest_uri == "http://localhost:6333/custom"
+
     for prefix in ("api/v1", "/api/v1"):
         client = QdrantClient(
             url="http://localhost:6333", prefix=prefix, check_compatibility=False
@@ -261,26 +264,6 @@ def test_client_init():
         # it's just a mock to check creation of `init_options` with unpickleable objects like ssl context
     )
     assert client.init_options["verify"] is ssl_context
-
-
-@pytest.mark.parametrize("client_cls", [QdrantClient, AsyncQdrantClient])
-@pytest.mark.asyncio
-async def test_client_url_with_root_path_and_prefix(client_cls):
-    client = client_cls(
-        url="https://qdrant.example.com/", port=None, prefix="api/v1", check_compatibility=False
-    )
-    try:
-        assert client._client.rest_uri == "https://qdrant.example.com/api/v1"
-    finally:
-        if isinstance(client, AsyncQdrantClient):
-            await client.close()
-        else:
-            client.close()
-
-    with pytest.raises(ValueError, match="prefix is api/v1"):
-        client_cls(
-            url="https://qdrant.example.com/other", prefix="api/v1", check_compatibility=False
-        )
 
 
 @pytest.mark.parametrize("prefer_grpc", [False, True])

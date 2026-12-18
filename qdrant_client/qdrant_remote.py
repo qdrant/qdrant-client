@@ -117,7 +117,8 @@ class QdrantRemote(QdrantBase):
             url_path = parsed_url.path
             if self._prefix and url_path and url_path != "/":
                 raise ValueError(
-                    f"Prefix can be set either in `url` or in `prefix`. url is {url}, prefix is {prefix}"
+                    "Prefix can be set either in `url` or in `prefix`. "
+                    f"url is {url}, prefix is {prefix}"
                 )
             self._prefix = self._prefix or url_path or ""
 
