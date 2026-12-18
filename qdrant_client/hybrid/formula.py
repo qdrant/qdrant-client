@@ -310,7 +310,7 @@ def validate_expression(expression: models.Expression) -> None:
         validate_decay_params(expression.exp_decay, linear=False)
         nested = [expression.exp_decay.x, expression.exp_decay.target]
     elif isinstance(expression, models.GaussDecayExpression):
-        validate_decay_params(expression.gauss_decay, linear=False)
+        validate_decay_params(expression.gauss_decay, linear=False, gauss=True)
         nested = [expression.gauss_decay.x, expression.gauss_decay.target]
     else:
         nested = []
@@ -320,7 +320,9 @@ def validate_expression(expression: models.Expression) -> None:
             validate_expression(nested_expression)
 
 
-def validate_decay_params(params: models.DecayParamsExpression, linear: bool) -> None:
+def validate_decay_params(
+    params: models.DecayParamsExpression, linear: bool, gauss: bool = False
+) -> None:
     midpoint = params.midpoint if params.midpoint is not None else DEFAULT_DECAY_MIDPOINT
     if linear:
         if not 0.0 <= midpoint <= 1.0:
@@ -333,6 +335,10 @@ def validate_decay_params(params: models.DecayParamsExpression, linear: bool) ->
     scale = params.scale if params.scale is not None else DEFAULT_DECAY_SCALE
     if not (math.isfinite(scale) and scale > 0.0):
         raise ValueError(f"Scale must be finite and non-zero positive, got {scale}")
+    if gauss:
+        squared_scale = scale * scale
+        if not (math.isfinite(squared_scale) and squared_scale > 0.0):
+            raise ValueError(f"Gaussian decay scale is out of range, got {scale}")
 
 
 def parse_defaults(defaults: dict[str, Any]) -> dict[str, Any]:

@@ -194,3 +194,32 @@ def test_decay_rejects_non_finite_midpoint_and_scale(expr: models.Expression) ->
             prefetch=models.Prefetch(query=[1.0, 0.0]),
             query=models.FormulaQuery(formula=expr),
         )
+
+
+@pytest.mark.parametrize("scale", [1e-200, 1e200])
+def test_gauss_decay_rejects_scale_whose_square_underflows_or_overflows(scale: float) -> None:
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        "col", vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE)
+    )
+    expr = models.GaussDecayExpression(
+        gauss_decay=models.DecayParamsExpression(x="x", scale=scale)
+    )
+
+    with pytest.raises(ValueError, match="Gaussian decay scale"):
+        client.query_points(
+            "col",
+            prefetch=models.Prefetch(query=[1.0, 0.0]),
+            query=models.FormulaQuery(formula=expr),
+        )
+
+    client.upsert(
+        "col",
+        points=[models.PointStruct(id=1, vector=[1.0, 0.0], payload={"x": 1.0})],
+    )
+    with pytest.raises(ValueError, match="Gaussian decay scale"):
+        client.query_points(
+            "col",
+            prefetch=models.Prefetch(query=[1.0, 0.0]),
+            query=models.FormulaQuery(formula=expr),
+        )
