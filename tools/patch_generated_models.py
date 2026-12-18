@@ -17,12 +17,19 @@ REPLACEMENTS = [
         "from typing import Annotated, Any, Dict, List, Literal, Optional, Sequence, Union",
     ),
     (
+        "from qdrant_client._numpy_vectors import NumpyVectorsToLists",
+        (
+            "from qdrant_client._iterables import IterableToList\n"
+            "from qdrant_client._numpy_vectors import NumpyVectorsToLists"
+        ),
+    ),
+    (
         'ids: List["ExtendedPointId"] = Field(..., description="")',
-        'ids: Sequence["ExtendedPointId"] = Field(..., description="")',
+        'ids: Annotated[Sequence["ExtendedPointId"], IterableToList] = Field(..., description="")',
     ),
     (
         'payloads: Optional[List["Payload"]] = Field(default=None, description="")',
-        'payloads: Optional[Sequence["Payload"]] = Field(default=None, description="")',
+        'payloads: Optional[Annotated[Sequence["Payload"], IterableToList]] = Field(default=None, description="")',
     ),
 ]
 
