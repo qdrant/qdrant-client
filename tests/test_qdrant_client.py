@@ -2874,6 +2874,29 @@ def test_id_tracker_memory_placement(prefer_grpc):
 
 
 @pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_rescoring_strategy(prefer_grpc):
+    major, minor, patch, dev = read_version()
+    if not (major is None or dev):
+        if (major, minor, patch) < (1, 20, 5):
+            pytest.skip("Rescoring strategy is not in qdrant 1.20.4")
+
+    client = QdrantClient(prefer_grpc=prefer_grpc, timeout=TIMEOUT)
+    if client.collection_exists(COLLECTION_NAME):
+        client.delete_collection(COLLECTION_NAME)
+
+    client.create_collection(
+        COLLECTION_NAME,
+        vectors_config=models.VectorParams(size=DIM, distance=models.Distance.DOT),
+        rescoring_strategy="by_segment",
+    )
+    assert client.get_collection(COLLECTION_NAME).config.rescoring_strategy == "by_segment"
+
+    # auto is the server's default and is not reported
+    client.update_collection(COLLECTION_NAME, rescoring_strategy="auto")
+    assert client.get_collection(COLLECTION_NAME).config.rescoring_strategy is None
+
+
+@pytest.mark.parametrize("prefer_grpc", [False, True])
 def test_keyword_index_prefix(prefer_grpc):
     major, minor, patch, dev = read_version()
     if not (major is None or dev):

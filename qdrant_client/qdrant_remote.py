@@ -1993,6 +1993,7 @@ class QdrantRemote(QdrantBase):
         sparse_vectors_config: Mapping[str, types.SparseVectorParams] | None = None,
         strict_mode_config: types.StrictModeConfig | None = None,
         metadata: types.Payload | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         if self._prefer_grpc:
@@ -2036,6 +2037,11 @@ class QdrantRemote(QdrantBase):
                     strict_mode_config=strict_mode_config,
                     timeout=timeout,
                     metadata=metadata,
+                    rescoring_strategy=(
+                        RestToGrpc.convert_rescoring_strategy(rescoring_strategy)
+                        if rescoring_strategy is not None
+                        else None
+                    ),
                 ),
                 timeout=timeout if timeout is not None else self._timeout,
             ).result
@@ -2066,6 +2072,7 @@ class QdrantRemote(QdrantBase):
                 sparse_vectors=sparse_vectors_config,
                 strict_mode_config=strict_mode_config,
                 metadata=metadata,
+                rescoring_strategy=rescoring_strategy,
             ),
             timeout=timeout,
         ).result
@@ -2106,6 +2113,7 @@ class QdrantRemote(QdrantBase):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         if self._prefer_grpc:
@@ -2165,6 +2173,11 @@ class QdrantRemote(QdrantBase):
                 metadata=metadata,
                 payload=payload,
                 id_tracker=id_tracker,
+                rescoring_strategy=(
+                    RestToGrpc.convert_rescoring_strategy(rescoring_strategy)
+                    if rescoring_strategy is not None
+                    else None
+                ),
             )
             return self.grpc_collections.Create(
                 create_collection, timeout=timeout if timeout is not None else self._timeout
@@ -2198,6 +2211,7 @@ class QdrantRemote(QdrantBase):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
         )
 
         result: bool | None = self.http.collections_api.create_collection(
@@ -2228,6 +2242,7 @@ class QdrantRemote(QdrantBase):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         self.delete_collection(collection_name, timeout=timeout)
@@ -2250,6 +2265,7 @@ class QdrantRemote(QdrantBase):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
         )
 
     @property

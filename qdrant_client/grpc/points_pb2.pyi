@@ -359,6 +359,11 @@ class SparseIndices(google.protobuf.message.Message):
 global___SparseIndices = SparseIndices
 
 class Document(google.protobuf.message.Message):
+    """Text document to be embedded into a vector by the specified model.
+    The `qdrant/bm25` model is computed by Qdrant itself and works everywhere.
+    Other models require Qdrant Cloud Inference.
+    """
+
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     class OptionsEntry(google.protobuf.message.Message):
@@ -400,6 +405,10 @@ class Document(google.protobuf.message.Message):
 global___Document = Document
 
 class Image(google.protobuf.message.Message):
+    """Image to be embedded into a vector by the specified model.
+    Requires Qdrant Cloud Inference.
+    """
+
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     class OptionsEntry(google.protobuf.message.Message):
@@ -443,6 +452,10 @@ class Image(google.protobuf.message.Message):
 global___Image = Image
 
 class InferenceObject(google.protobuf.message.Message):
+    """Custom object to be embedded into a vector by the specified model.
+    Requires Qdrant Cloud Inference.
+    """
+
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     class OptionsEntry(google.protobuf.message.Message):

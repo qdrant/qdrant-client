@@ -490,6 +490,7 @@ collection_config_w_metadata = grpc.CollectionConfig(
     wal_config=wal_config,
     strict_mode_config=strict_mode_config,
     metadata=metadata,
+    rescoring_strategy=grpc.RescoringBySegment,
 )
 
 payload_value = {
@@ -1258,6 +1259,7 @@ update_collection = grpc.UpdateCollection(
     optimizers_config=optimizer_config,
     hnsw_config=hnsw_config,
     quantization_config=quantization_config_diff_disabled,
+    rescoring_strategy=grpc.RescoringByShard,
 )
 
 collections_params_diff = grpc.CollectionParamsDiff(
@@ -2016,11 +2018,21 @@ remote_shard_info_no_shard_key = grpc.RemoteShardInfo(
     shard_id=11, peer_id=22, state=grpc.ReplicaState.ActiveRead
 )
 
+shard_generation = grpc.ShardGeneration(id="7c3b2e6c-1f0a-4c55-9d7e-2b1a5f0c8e41", start=10)
+shard_history = grpc.ShardHistory(
+    version=42,
+    generations=[
+        grpc.ShardGeneration(id="0a9d6f1e-4b2c-4e8a-b3f5-6c7d8e9f0a1b"),
+        shard_generation,
+    ],
+)
+
 local_shard_info = grpc.LocalShardInfo(
     shard_id=1,
     points_count=999,
     state=grpc.ReplicaState.Partial,
     shard_key=grpc.ShardKey(keyword="sheep"),
+    history=shard_history,
 )
 local_shard_info_no_shard_key = grpc.LocalShardInfo(
     shard_id=0, points_count=1000, state=grpc.ReplicaState.Active
@@ -2417,7 +2429,10 @@ fixtures = {
     "ShardTransferInfo": [shard_transfer_info, shard_transfer_info_no_to_shard_id],
     "RemoteShardInfo": [remote_shard_info, remote_shard_info_no_shard_key],
     "LocalShardInfo": [local_shard_info, local_shard_info_no_shard_key],
+    "ShardHistory": [shard_history],
+    "ShardGeneration": [shard_generation],
     "CollectionClusterInfo": [collection_cluster_info],
+    "RescoringStrategy": [grpc.RescoringAuto, grpc.RescoringBySegment, grpc.RescoringByShard],
 }
 
 

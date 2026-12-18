@@ -93,6 +93,7 @@ VectorNameConfig: TypeAlias = rest.VectorNameConfig
 SnapshotPriority: TypeAlias = rest.SnapshotPriority
 PayloadStorageParams: TypeAlias = rest.PayloadStorageParams
 IdTrackerParams: TypeAlias = rest.IdTrackerParams
+RescoringStrategy: TypeAlias = rest.RescoringStrategy | Literal["auto", "by_segment", "by_shard"]
 CollectionsAliasesResponse: TypeAlias = rest.CollectionsAliasesResponse
 UpdateOperation: TypeAlias = rest.UpdateOperation
 Query: TypeAlias = rest.Query

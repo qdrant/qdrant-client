@@ -315,6 +315,10 @@ class CollectionConfig(BaseModel):
         default=None,
         description="Arbitrary JSON metadata for the collection This can be used to store application-specific information such as creation time, migration data, inference model info, etc.",
     )
+    rescoring_strategy: Optional["RescoringStrategy"] = Field(
+        default=None,
+        description="How a search that rescores quantized results splits the rescoring across segments. Not shown if `auto`, the strategy recommended by this version (`by_shard`).",
+    )
 
 
 class CollectionConfigTelemetry(BaseModel):
@@ -326,6 +330,7 @@ class CollectionConfigTelemetry(BaseModel):
     strict_mode_config: Optional["StrictModeConfigOutput"] = Field(default=None, description="")
     uuid: Optional[UUID] = Field(default=None, description="")
     metadata: Optional["Payload"] = Field(default=None, description="Arbitrary JSON metadata for the collection")
+    rescoring_strategy: "RescoringStrategy" = Field(..., description="")
 
 
 class CollectionDescription(BaseModel):
@@ -608,6 +613,10 @@ class CreateCollection(BaseModel, extra="forbid"):
     )
     payload: Optional["PayloadStorageParams"] = Field(default=None, description="Configuration of the payload storage")
     id_tracker: Optional["IdTrackerParams"] = Field(default=None, description="Configuration of the point id tracker")
+    rescoring_strategy: Optional["RescoringStrategy"] = Field(
+        default=None,
+        description="How a search that rescores quantized results splits the rescoring across segments. Default: `auto`, the strategy recommended by this version (`by_shard`).",
+    )
     hnsw_config: Optional["HnswConfigDiff"] = Field(
         default=None,
         description="Custom params for HNSW index. If none - values from service configuration file are used.",
@@ -916,6 +925,10 @@ class DistributedReplicaTelemetry(BaseModel):
     partial_snapshot: Optional["PartialSnapshotTelemetry"] = Field(
         default=None, description="Partial snapshot telemetry"
     )
+    history: Optional["ShardHistory"] = Field(
+        default=None,
+        description="History of the replica&#x27;s data, as generations of updates. Replicas that share a generation have the same data up to where it ends on either of them, so they can be synced with partial snapshots.",
+    )
 
 
 class DistributedShardTelemetry(BaseModel):
@@ -941,7 +954,7 @@ class DivParams(BaseModel, extra="forbid"):
 
 class Document(BaseModel, extra="forbid"):
     """
-    WARN: Work-in-progress, unimplemented  Text document for embedding. Requires inference infrastructure, unimplemented.
+    Text document to be embedded into a vector by the specified model.  The `qdrant/bm25` model is computed by Qdrant itself and works everywhere. Other models require Qdrant Cloud Inference.
     """
 
     text: str = Field(
@@ -953,7 +966,7 @@ class Document(BaseModel, extra="forbid"):
     )
     options: Optional["DocumentOptions"] = Field(
         default=None,
-        description="Additional options for the model, will be passed to the inference service as-is. See model cards for available options.",
+        description="Additional options for the model. For the `qdrant/bm25` model, these are the BM25 parameters. For other models, they are passed to the inference service as-is; see model cards for available options.",
     )
 
 
@@ -1070,8 +1083,8 @@ class FeatureFlags(BaseModel):
         description="Record the version of every delete, in formats older readers cannot parse: versioned delete entries in appendable mappings logs, and a delete log next to the deleted mask of immutable segments, which takes their deletes in place of the mask. Followers use the versions to never apply the delete of a moved point before they see its new copy. Gates writing only: both formats are always read, and the deletes of an immutable segment are the union of its mask and its log.",
     )
     pipnn_graph_building: Optional[bool] = Field(
-        default=False,
-        description="Build the main HNSW graph of large segments with PiPNN instead of inserting point by point. When disabled, PiPNN is *never* used and graphs are built with HNSW, whatever the `indexing_algorithm` of the HNSW config. When enabled, the `auto` algorithm uses PiPNN where it applies: segments that are large enough, have no older graph to build from, and whose vectors support it. Only changes how graphs are built: the resulting graph has the same format either way.  Disabled by default.",
+        default=True,
+        description="Build the main HNSW graph of large segments with PiPNN instead of inserting point by point. When disabled, PiPNN is *never* used and graphs are built with HNSW, whatever the `indexing_algorithm` of the HNSW config. When enabled, the `auto` algorithm uses PiPNN where it applies: segments that are large enough, have no older graph to build from, and whose vectors support it. Only changes how graphs are built: the resulting graph has the same format either way.  Enabled by default.",
     )
     serverless_compatible: Optional[bool] = Field(
         default=False,
@@ -1176,6 +1189,11 @@ class FusionQuery(BaseModel, extra="forbid"):
 
 class GaussDecayExpression(BaseModel, extra="forbid"):
     gauss_decay: "DecayParamsExpression" = Field(..., description="")
+
+
+class Generation(BaseModel):
+    id: UUID = Field(..., description="Random id of the generation")
+    start: int = Field(..., description="Version the generation starts at. It covers the versions above it.")
 
 
 class GeoBoundingBox(BaseModel, extra="forbid"):
@@ -1474,7 +1492,7 @@ class IdfScope(str, Enum):
 
 class Image(BaseModel, extra="forbid"):
     """
-    WARN: Work-in-progress, unimplemented  Image object for embedding. Requires inference infrastructure, unimplemented.
+    Image to be embedded into a vector by the specified model.  Requires Qdrant Cloud Inference.
     """
 
     image: Any = Field(..., description="Image data: base64 encoded image or an URL")
@@ -1545,7 +1563,7 @@ class IndexingEffort(str, Enum):
 
 class InferenceObject(BaseModel, extra="forbid"):
     """
-    WARN: Work-in-progress, unimplemented  Custom object for embedding. Requires inference infrastructure, unimplemented.
+    Custom object to be embedded into a vector by the specified model.  Requires Qdrant Cloud Inference.
     """
 
     object: Any = Field(
@@ -1897,6 +1915,10 @@ class LocalShardInfo(BaseModel):
     shard_key: Optional["ShardKey"] = Field(default=None, description="User-defined sharding key")
     points_count: int = Field(..., description="Number of points in the shard")
     state: "ReplicaState" = Field(..., description="")
+    history: Optional["ShardHistory"] = Field(
+        default=None,
+        description="History of the replica&#x27;s data, as generations of updates. Replicas that share a generation have the same data up to where it ends on either of them, so they can be synced with partial snapshots.",
+    )
 
 
 class LocalShardTelemetry(BaseModel):
@@ -1928,6 +1950,10 @@ class LocalShardTelemetry(BaseModel):
     async_scorer: Optional[bool] = Field(default=None, description="")
     indexed_only_excluded_vectors: Optional[Dict[str, int]] = Field(default=None, description="")
     update_queue: Optional["ShardUpdateQueueInfo"] = Field(default=None, description="Update queue status")
+    history: Optional["ShardHistory"] = Field(
+        default=None,
+        description="History of the shard&#x27;s data, as generations of updates. Replicas that share a generation have the same data up to where it ends on either of them, so they can be synced with partial snapshots.",
+    )
 
 
 class Log10Expression(BaseModel, extra="forbid"):
@@ -3067,6 +3093,39 @@ class RequestsTelemetry(BaseModel):
     grpc: "GrpcTelemetry" = Field(..., description="")
 
 
+class RescoringStrategyOneOf(str, Enum):
+    """
+    Not chosen by the user: the strategy recommended by this Qdrant version, `by_shard`.  Default for new collections. Not shown in collection info.
+    """
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+    AUTO = "auto"
+
+
+class RescoringStrategyOneOf1(str, Enum):
+    """
+    Each segment returns up to `limit` points, raised to `hnsw_ef`, and rescores `oversampling` times that many candidates. A shard with many segments reads many more original vectors than `oversampling * limit`.  Collections created before this setting existed use it.
+    """
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+    BY_SEGMENT = "by_segment"
+
+
+class RescoringStrategyOneOf2(str, Enum):
+    """
+    `oversampling` applies to the shard: each segment returns its probabilistic share of `limit` and rescores its probabilistic share of `oversampling * limit` candidates. A segment whose share turns out too small is searched again without sampling.
+    """
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+    BY_SHARD = "by_shard"
+
+
 class ReshardingDirection(str, Enum):
     """
     Resharding direction, scale up or down in number of shards  - `up` - Scale up, add a new shard  - `down` - Scale down, remove a shard
@@ -3439,6 +3498,18 @@ class ShardCleanStatusTelemetryOneOf1(BaseModel):
 
 class ShardCleanStatusTelemetryOneOf2(BaseModel):
     failed: "ShardCleanStatusFailedTelemetry" = Field(..., description="")
+
+
+class ShardHistory(BaseModel):
+    """
+    Generations of a shard, with the version they were judged against. Both are needed to tell how much history two replicas share.
+    """
+
+    version: int = Field(..., description="Highest segment version of the shard")
+    generations: List["Generation"] = Field(
+        ...,
+        description="Generations of the shard, oldest first, without an empty last generation. Each covers the versions above its start, up to the start of the next one, or up to `version` for the last.",
+    )
 
 
 class ShardKeyDescription(BaseModel):
@@ -4150,6 +4221,10 @@ class UpdateCollection(BaseModel, extra="forbid"):
         default=None,
         description="Metadata to update for the collection. If provided, this will merge with existing metadata. Individual keys can be removed by setting their value to `null`.",
     )
+    rescoring_strategy: Optional["RescoringStrategy"] = Field(
+        default=None,
+        description="How a search that rescores quantized results splits the rescoring across segments. Takes effect on the next search; nothing is rebuilt. `auto` returns to the strategy recommended by this version. If none - it is left unchanged.",
+    )
 
 
 class UpdateMode(str, Enum):
@@ -4647,6 +4722,11 @@ RangeInterface = Union[
 ReadConsistency = Union[
     StrictInt,
     ReadConsistencyType,
+]
+RescoringStrategy = Union[
+    RescoringStrategyOneOf,
+    RescoringStrategyOneOf1,
+    RescoringStrategyOneOf2,
 ]
 ShardCleanStatusTelemetry = Union[
     ShardCleanStatusTelemetryOneOf,

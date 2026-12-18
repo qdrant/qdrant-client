@@ -1845,7 +1845,7 @@ DEFS = {
     },
     "Document": {
         "additionalProperties": False,
-        "description": "WARN: Work-in-progress, unimplemented  Text document for embedding. Requires inference infrastructure, unimplemented.",
+        "description": "Text document to be embedded into a vector by the specified model.  The `qdrant/bm25` model is computed by Qdrant itself and works everywhere. Other models require Qdrant Cloud Inference.",
         "properties": {
             "text": {
                 "description": "Text of the document. This field will be used as input for the embedding model.",
@@ -1864,7 +1864,7 @@ DEFS = {
                     {"type": "null"},
                 ],
                 "default": None,
-                "description": "Additional options for the model, will be passed to the inference service as-is. See model cards for available options.",
+                "description": "Additional options for the model. For the `qdrant/bm25` model, these are the BM25 parameters. For other models, they are passed to the inference service as-is; see model cards for available options.",
                 "title": "Options",
             },
         },
@@ -1874,7 +1874,7 @@ DEFS = {
     },
     "Image": {
         "additionalProperties": False,
-        "description": "WARN: Work-in-progress, unimplemented  Image object for embedding. Requires inference infrastructure, unimplemented.",
+        "description": "Image to be embedded into a vector by the specified model.  Requires Qdrant Cloud Inference.",
         "properties": {
             "image": {
                 "description": "Image data: base64 encoded image or an URL",
@@ -1898,7 +1898,7 @@ DEFS = {
     },
     "InferenceObject": {
         "additionalProperties": False,
-        "description": "WARN: Work-in-progress, unimplemented  Custom object for embedding. Requires inference infrastructure, unimplemented.",
+        "description": "Custom object to be embedded into a vector by the specified model.  Requires Qdrant Cloud Inference.",
         "properties": {
             "object": {
                 "description": "Arbitrary data, used as input for the embedding model. Used if the model requires more than one input or a custom input.",
@@ -2542,6 +2542,24 @@ DEFS = {
         "required": ["compression"],
         "title": "ProductQuantizationConfig",
         "type": "object",
+    },
+    "RescoringStrategyOneOf": {
+        "description": "Not chosen by the user: the strategy recommended by this Qdrant version, `by_shard`.  Default for new collections. Not shown in collection info.",
+        "enum": ["auto"],
+        "title": "RescoringStrategyOneOf",
+        "type": "string",
+    },
+    "RescoringStrategyOneOf1": {
+        "description": "Each segment returns up to `limit` points, raised to `hnsw_ef`, and rescores `oversampling` times that many candidates. A shard with many segments reads many more original vectors than `oversampling * limit`.  Collections created before this setting existed use it.",
+        "enum": ["by_segment"],
+        "title": "RescoringStrategyOneOf1",
+        "type": "string",
+    },
+    "RescoringStrategyOneOf2": {
+        "description": "`oversampling` applies to the shard: each segment returns its probabilistic share of `limit` and rescores its probabilistic share of `oversampling * limit` candidates. A segment whose share turns out too small is searched again without sampling.",
+        "enum": ["by_shard"],
+        "title": "RescoringStrategyOneOf2",
+        "type": "string",
     },
     "ScalarQuantization": {
         "additionalProperties": False,

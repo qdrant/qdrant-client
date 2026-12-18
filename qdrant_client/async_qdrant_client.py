@@ -1570,6 +1570,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         sparse_vectors_config: Mapping[str, types.SparseVectorParams] | None = None,
         strict_mode_config: types.StrictModeConfig | None = None,
         metadata: types.Payload | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         """Update parameters of the collection
@@ -1587,6 +1588,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             sparse_vectors_config: Override for sparse vector-specific configuration
             strict_mode_config: Override for strict mode configuration
             metadata: Arbitrary JSON-like metadata for the collection, will be merged with already stored metadata
+            rescoring_strategy:
+                How a search that rescores quantized results splits the rescoring across segments:
+                "by_segment", "by_shard" or "auto" (the server's recommended strategy).
+                Takes effect on the next search, nothing is rebuilt.
         Returns:
             Operation result
         """
@@ -1608,6 +1613,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             sparse_vectors_config=sparse_vectors_config,
             strict_mode_config=strict_mode_config,
             metadata=metadata,
+            rescoring_strategy=rescoring_strategy,
             **kwargs,
         )
 
@@ -1649,6 +1655,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         """Create empty collection with given parameters
@@ -1702,6 +1709,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             id_tracker:
                 Configuration of the point id tracker, e.g. the memory placement of the mapping
                 of point ids in indexed segments.
+            rescoring_strategy:
+                How a search that rescores quantized results splits the rescoring across segments:
+                "by_segment", "by_shard" or "auto" (default, the server's recommended strategy).
 
         Returns:
             Operation result
@@ -1725,6 +1735,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
             **kwargs,
         )
 
@@ -1747,6 +1758,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         """Delete and create empty collection with given parameters
@@ -1800,6 +1812,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             id_tracker:
                 Configuration of the point id tracker, e.g. the memory placement of the mapping
                 of point ids in indexed segments.
+            rescoring_strategy:
+                How a search that rescores quantized results splits the rescoring across segments:
+                "by_segment", "by_shard" or "auto" (default, the server's recommended strategy).
 
         Returns:
             Operation result
@@ -1828,6 +1843,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
             **kwargs,
         )
 

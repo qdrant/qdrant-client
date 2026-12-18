@@ -10,8 +10,8 @@ from tests.utils import read_version
 
 major, minor, patch, dev = read_version()
 pytestmark = pytest.mark.skipif(
-    not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 20, 4),
-    reason="prefetch scores and shared indexing are not in qdrant 1.20.3",
+    not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 20, 5),
+    reason="prefetch scores and shared indexing are not in qdrant 1.20.4",
 )
 
 

@@ -1001,9 +1001,10 @@ class QdrantLocal(QdrantBase):
         sparse_vectors_config: Mapping[str, types.SparseVectorParams] | None = None,
         metadata: types.Payload | None = None,
         # accepted for signature parity with the remote client and ignored: memory placement
-        # is meaningless in local mode
+        # and quantized rescoring are meaningless in local mode
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         """Create a local collection after validating its name and vector configuration."""
@@ -1062,6 +1063,7 @@ class QdrantLocal(QdrantBase):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         self._validate_new_collection_name(collection_name)
@@ -1073,6 +1075,7 @@ class QdrantLocal(QdrantBase):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
         )
 
     def upload_points(

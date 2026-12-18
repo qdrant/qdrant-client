@@ -321,6 +321,44 @@ Custom: ShardingMethod.ValueType  # 1
 """Shard by user-defined key"""
 global___ShardingMethod = ShardingMethod
 
+class _RescoringStrategy:
+    ValueType = typing.NewType("ValueType", builtins.int)
+    V: typing_extensions.TypeAlias = ValueType
+
+class _RescoringStrategyEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._EnumTypeWrapper[_RescoringStrategy.ValueType], builtins.type):  # noqa: F821
+    DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
+    RescoringAuto: _RescoringStrategy.ValueType  # 0
+    """Not chosen by the user: the strategy recommended by this Qdrant version, RescoringByShard.
+    Default for new collections; not reported in collection info.
+    """
+    RescoringBySegment: _RescoringStrategy.ValueType  # 1
+    """Each segment rescores `oversampling` times its own result count.
+    Collections created before this setting existed use it.
+    """
+    RescoringByShard: _RescoringStrategy.ValueType  # 2
+    """`oversampling` applies to the shard: each segment rescores its share of
+    `oversampling * limit`.
+    """
+
+class RescoringStrategy(_RescoringStrategy, metaclass=_RescoringStrategyEnumTypeWrapper):
+    """How a search that rescores quantized results splits the rescoring across segments.
+    Transitional setting, expected to be deprecated in a future release.
+    """
+
+RescoringAuto: RescoringStrategy.ValueType  # 0
+"""Not chosen by the user: the strategy recommended by this Qdrant version, RescoringByShard.
+Default for new collections; not reported in collection info.
+"""
+RescoringBySegment: RescoringStrategy.ValueType  # 1
+"""Each segment rescores `oversampling` times its own result count.
+Collections created before this setting existed use it.
+"""
+RescoringByShard: RescoringStrategy.ValueType  # 2
+"""`oversampling` applies to the shard: each segment rescores its share of
+`oversampling * limit`.
+"""
+global___RescoringStrategy = RescoringStrategy
+
 class _TokenizerType:
     ValueType = typing.NewType("ValueType", builtins.int)
     V: typing_extensions.TypeAlias = ValueType
@@ -1845,6 +1883,7 @@ class CreateCollection(google.protobuf.message.Message):
     METADATA_FIELD_NUMBER: builtins.int
     PAYLOAD_FIELD_NUMBER: builtins.int
     ID_TRACKER_FIELD_NUMBER: builtins.int
+    RESCORING_STRATEGY_FIELD_NUMBER: builtins.int
     collection_name: builtins.str
     """Name of the collection"""
     @property
@@ -1895,6 +1934,8 @@ class CreateCollection(google.protobuf.message.Message):
     @property
     def id_tracker(self) -> global___IdTrackerParams:
         """Configuration of the point id tracker"""
+    rescoring_strategy: global___RescoringStrategy.ValueType
+    """How a search that rescores quantized results splits the rescoring across segments, default = RescoringAuto"""
     def __init__(
         self,
         *,
@@ -1915,9 +1956,10 @@ class CreateCollection(google.protobuf.message.Message):
         metadata: collections.abc.Mapping[builtins.str, json_with_int_pb2.Value] | None = ...,
         payload: global___PayloadStorageParams | None = ...,
         id_tracker: global___IdTrackerParams | None = ...,
+        rescoring_strategy: global___RescoringStrategy.ValueType | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_id_tracker", b"_id_tracker", "_on_disk_payload", b"_on_disk_payload", "_optimizers_config", b"_optimizers_config", "_payload", b"_payload", "_quantization_config", b"_quantization_config", "_replication_factor", b"_replication_factor", "_shard_number", b"_shard_number", "_sharding_method", b"_sharding_method", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "_wal_config", b"_wal_config", "_write_consistency_factor", b"_write_consistency_factor", "hnsw_config", b"hnsw_config", "id_tracker", b"id_tracker", "on_disk_payload", b"on_disk_payload", "optimizers_config", b"optimizers_config", "payload", b"payload", "quantization_config", b"quantization_config", "replication_factor", b"replication_factor", "shard_number", b"shard_number", "sharding_method", b"sharding_method", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config", "wal_config", b"wal_config", "write_consistency_factor", b"write_consistency_factor"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_id_tracker", b"_id_tracker", "_on_disk_payload", b"_on_disk_payload", "_optimizers_config", b"_optimizers_config", "_payload", b"_payload", "_quantization_config", b"_quantization_config", "_replication_factor", b"_replication_factor", "_shard_number", b"_shard_number", "_sharding_method", b"_sharding_method", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "_wal_config", b"_wal_config", "_write_consistency_factor", b"_write_consistency_factor", "collection_name", b"collection_name", "hnsw_config", b"hnsw_config", "id_tracker", b"id_tracker", "metadata", b"metadata", "on_disk_payload", b"on_disk_payload", "optimizers_config", b"optimizers_config", "payload", b"payload", "quantization_config", b"quantization_config", "replication_factor", b"replication_factor", "shard_number", b"shard_number", "sharding_method", b"sharding_method", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config", "wal_config", b"wal_config", "write_consistency_factor", b"write_consistency_factor"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_id_tracker", b"_id_tracker", "_on_disk_payload", b"_on_disk_payload", "_optimizers_config", b"_optimizers_config", "_payload", b"_payload", "_quantization_config", b"_quantization_config", "_replication_factor", b"_replication_factor", "_rescoring_strategy", b"_rescoring_strategy", "_shard_number", b"_shard_number", "_sharding_method", b"_sharding_method", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "_wal_config", b"_wal_config", "_write_consistency_factor", b"_write_consistency_factor", "hnsw_config", b"hnsw_config", "id_tracker", b"id_tracker", "on_disk_payload", b"on_disk_payload", "optimizers_config", b"optimizers_config", "payload", b"payload", "quantization_config", b"quantization_config", "replication_factor", b"replication_factor", "rescoring_strategy", b"rescoring_strategy", "shard_number", b"shard_number", "sharding_method", b"sharding_method", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config", "wal_config", b"wal_config", "write_consistency_factor", b"write_consistency_factor"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_id_tracker", b"_id_tracker", "_on_disk_payload", b"_on_disk_payload", "_optimizers_config", b"_optimizers_config", "_payload", b"_payload", "_quantization_config", b"_quantization_config", "_replication_factor", b"_replication_factor", "_rescoring_strategy", b"_rescoring_strategy", "_shard_number", b"_shard_number", "_sharding_method", b"_sharding_method", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "_wal_config", b"_wal_config", "_write_consistency_factor", b"_write_consistency_factor", "collection_name", b"collection_name", "hnsw_config", b"hnsw_config", "id_tracker", b"id_tracker", "metadata", b"metadata", "on_disk_payload", b"on_disk_payload", "optimizers_config", b"optimizers_config", "payload", b"payload", "quantization_config", b"quantization_config", "replication_factor", b"replication_factor", "rescoring_strategy", b"rescoring_strategy", "shard_number", b"shard_number", "sharding_method", b"sharding_method", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config", "wal_config", b"wal_config", "write_consistency_factor", b"write_consistency_factor"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_hnsw_config", b"_hnsw_config"]) -> typing_extensions.Literal["hnsw_config"] | None: ...
     @typing.overload
@@ -1932,6 +1974,8 @@ class CreateCollection(google.protobuf.message.Message):
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_quantization_config", b"_quantization_config"]) -> typing_extensions.Literal["quantization_config"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_replication_factor", b"_replication_factor"]) -> typing_extensions.Literal["replication_factor"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_rescoring_strategy", b"_rescoring_strategy"]) -> typing_extensions.Literal["rescoring_strategy"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_shard_number", b"_shard_number"]) -> typing_extensions.Literal["shard_number"] | None: ...
     @typing.overload
@@ -1981,6 +2025,7 @@ class UpdateCollection(google.protobuf.message.Message):
     SPARSE_VECTORS_CONFIG_FIELD_NUMBER: builtins.int
     STRICT_MODE_CONFIG_FIELD_NUMBER: builtins.int
     METADATA_FIELD_NUMBER: builtins.int
+    RESCORING_STRATEGY_FIELD_NUMBER: builtins.int
     collection_name: builtins.str
     """Name of the collection"""
     @property
@@ -2016,6 +2061,10 @@ class UpdateCollection(google.protobuf.message.Message):
         """Arbitrary JSON-like metadata for the collection, will be merged with
         already stored metadata
         """
+    rescoring_strategy: global___RescoringStrategy.ValueType
+    """How a search that rescores quantized results splits the rescoring across segments.
+    RescoringAuto returns to the strategy recommended by this version.
+    """
     def __init__(
         self,
         *,
@@ -2029,9 +2078,10 @@ class UpdateCollection(google.protobuf.message.Message):
         sparse_vectors_config: global___SparseVectorConfig | None = ...,
         strict_mode_config: global___StrictModeConfig | None = ...,
         metadata: collections.abc.Mapping[builtins.str, json_with_int_pb2.Value] | None = ...,
+        rescoring_strategy: global___RescoringStrategy.ValueType | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_optimizers_config", b"_optimizers_config", "_params", b"_params", "_quantization_config", b"_quantization_config", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "hnsw_config", b"hnsw_config", "optimizers_config", b"optimizers_config", "params", b"params", "quantization_config", b"quantization_config", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_optimizers_config", b"_optimizers_config", "_params", b"_params", "_quantization_config", b"_quantization_config", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "collection_name", b"collection_name", "hnsw_config", b"hnsw_config", "metadata", b"metadata", "optimizers_config", b"optimizers_config", "params", b"params", "quantization_config", b"quantization_config", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_optimizers_config", b"_optimizers_config", "_params", b"_params", "_quantization_config", b"_quantization_config", "_rescoring_strategy", b"_rescoring_strategy", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "hnsw_config", b"hnsw_config", "optimizers_config", b"optimizers_config", "params", b"params", "quantization_config", b"quantization_config", "rescoring_strategy", b"rescoring_strategy", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_optimizers_config", b"_optimizers_config", "_params", b"_params", "_quantization_config", b"_quantization_config", "_rescoring_strategy", b"_rescoring_strategy", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "collection_name", b"collection_name", "hnsw_config", b"hnsw_config", "metadata", b"metadata", "optimizers_config", b"optimizers_config", "params", b"params", "quantization_config", b"quantization_config", "rescoring_strategy", b"rescoring_strategy", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_hnsw_config", b"_hnsw_config"]) -> typing_extensions.Literal["hnsw_config"] | None: ...
     @typing.overload
@@ -2040,6 +2090,8 @@ class UpdateCollection(google.protobuf.message.Message):
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_params", b"_params"]) -> typing_extensions.Literal["params"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_quantization_config", b"_quantization_config"]) -> typing_extensions.Literal["quantization_config"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_rescoring_strategy", b"_rescoring_strategy"]) -> typing_extensions.Literal["rescoring_strategy"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_sparse_vectors_config", b"_sparse_vectors_config"]) -> typing_extensions.Literal["sparse_vectors_config"] | None: ...
     @typing.overload
@@ -2258,6 +2310,7 @@ class CollectionConfig(google.protobuf.message.Message):
     QUANTIZATION_CONFIG_FIELD_NUMBER: builtins.int
     STRICT_MODE_CONFIG_FIELD_NUMBER: builtins.int
     METADATA_FIELD_NUMBER: builtins.int
+    RESCORING_STRATEGY_FIELD_NUMBER: builtins.int
     @property
     def params(self) -> global___CollectionParams:
         """Collection parameters"""
@@ -2279,6 +2332,10 @@ class CollectionConfig(google.protobuf.message.Message):
     @property
     def metadata(self) -> google.protobuf.internal.containers.MessageMap[builtins.str, json_with_int_pb2.Value]:
         """Arbitrary JSON metadata for the collection"""
+    rescoring_strategy: global___RescoringStrategy.ValueType
+    """How a search that rescores quantized results splits the rescoring across segments.
+    Not set if RescoringAuto.
+    """
     def __init__(
         self,
         *,
@@ -2289,11 +2346,14 @@ class CollectionConfig(google.protobuf.message.Message):
         quantization_config: global___QuantizationConfig | None = ...,
         strict_mode_config: global___StrictModeConfig | None = ...,
         metadata: collections.abc.Mapping[builtins.str, json_with_int_pb2.Value] | None = ...,
+        rescoring_strategy: global___RescoringStrategy.ValueType | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["_quantization_config", b"_quantization_config", "_strict_mode_config", b"_strict_mode_config", "hnsw_config", b"hnsw_config", "optimizer_config", b"optimizer_config", "params", b"params", "quantization_config", b"quantization_config", "strict_mode_config", b"strict_mode_config", "wal_config", b"wal_config"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_quantization_config", b"_quantization_config", "_strict_mode_config", b"_strict_mode_config", "hnsw_config", b"hnsw_config", "metadata", b"metadata", "optimizer_config", b"optimizer_config", "params", b"params", "quantization_config", b"quantization_config", "strict_mode_config", b"strict_mode_config", "wal_config", b"wal_config"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_quantization_config", b"_quantization_config", "_rescoring_strategy", b"_rescoring_strategy", "_strict_mode_config", b"_strict_mode_config", "hnsw_config", b"hnsw_config", "optimizer_config", b"optimizer_config", "params", b"params", "quantization_config", b"quantization_config", "rescoring_strategy", b"rescoring_strategy", "strict_mode_config", b"strict_mode_config", "wal_config", b"wal_config"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_quantization_config", b"_quantization_config", "_rescoring_strategy", b"_rescoring_strategy", "_strict_mode_config", b"_strict_mode_config", "hnsw_config", b"hnsw_config", "metadata", b"metadata", "optimizer_config", b"optimizer_config", "params", b"params", "quantization_config", b"quantization_config", "rescoring_strategy", b"rescoring_strategy", "strict_mode_config", b"strict_mode_config", "wal_config", b"wal_config"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_quantization_config", b"_quantization_config"]) -> typing_extensions.Literal["quantization_config"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_rescoring_strategy", b"_rescoring_strategy"]) -> typing_extensions.Literal["rescoring_strategy"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_strict_mode_config", b"_strict_mode_config"]) -> typing_extensions.Literal["strict_mode_config"] | None: ...
 
@@ -3274,6 +3334,7 @@ class LocalShardInfo(google.protobuf.message.Message):
     POINTS_COUNT_FIELD_NUMBER: builtins.int
     STATE_FIELD_NUMBER: builtins.int
     SHARD_KEY_FIELD_NUMBER: builtins.int
+    HISTORY_FIELD_NUMBER: builtins.int
     shard_id: builtins.int
     """Local shard id"""
     points_count: builtins.int
@@ -3283,6 +3344,11 @@ class LocalShardInfo(google.protobuf.message.Message):
     @property
     def shard_key(self) -> global___ShardKey:
         """User-defined shard key"""
+    @property
+    def history(self) -> global___ShardHistory:
+        """History of the replica's data, as generations of updates. Replicas that share a generation
+        have the same data up to where it ends on either of them.
+        """
     def __init__(
         self,
         *,
@@ -3290,12 +3356,55 @@ class LocalShardInfo(google.protobuf.message.Message):
         points_count: builtins.int = ...,
         state: global___ReplicaState.ValueType = ...,
         shard_key: global___ShardKey | None = ...,
+        history: global___ShardHistory | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["_shard_key", b"_shard_key", "shard_key", b"shard_key"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_shard_key", b"_shard_key", "points_count", b"points_count", "shard_id", b"shard_id", "shard_key", b"shard_key", "state", b"state"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_history", b"_history", "_shard_key", b"_shard_key", "history", b"history", "shard_key", b"shard_key"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_history", b"_history", "_shard_key", b"_shard_key", "history", b"history", "points_count", b"points_count", "shard_id", b"shard_id", "shard_key", b"shard_key", "state", b"state"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_history", b"_history"]) -> typing_extensions.Literal["history"] | None: ...
+    @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_shard_key", b"_shard_key"]) -> typing_extensions.Literal["shard_key"] | None: ...
 
 global___LocalShardInfo = LocalShardInfo
+
+class ShardGeneration(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    ID_FIELD_NUMBER: builtins.int
+    START_FIELD_NUMBER: builtins.int
+    id: builtins.str
+    """Random id of the generation (UUID)"""
+    start: builtins.int
+    """Version the generation starts at. It covers the versions above it."""
+    def __init__(
+        self,
+        *,
+        id: builtins.str = ...,
+        start: builtins.int = ...,
+    ) -> None: ...
+    def ClearField(self, field_name: typing_extensions.Literal["id", b"id", "start", b"start"]) -> None: ...
+
+global___ShardGeneration = ShardGeneration
+
+class ShardHistory(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    VERSION_FIELD_NUMBER: builtins.int
+    GENERATIONS_FIELD_NUMBER: builtins.int
+    version: builtins.int
+    """Highest segment version of the shard"""
+    @property
+    def generations(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___ShardGeneration]:
+        """Generations of the shard, oldest first, without an empty last generation"""
+    def __init__(
+        self,
+        *,
+        version: builtins.int = ...,
+        generations: collections.abc.Iterable[global___ShardGeneration] | None = ...,
+    ) -> None: ...
+    def ClearField(self, field_name: typing_extensions.Literal["generations", b"generations", "version", b"version"]) -> None: ...
+
+global___ShardHistory = ShardHistory
 
 class RemoteShardInfo(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor

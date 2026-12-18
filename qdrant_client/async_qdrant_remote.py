@@ -1839,6 +1839,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         sparse_vectors_config: Mapping[str, types.SparseVectorParams] | None = None,
         strict_mode_config: types.StrictModeConfig | None = None,
         metadata: types.Payload | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         if self._prefer_grpc:
@@ -1875,6 +1876,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                         strict_mode_config=strict_mode_config,
                         timeout=timeout,
                         metadata=metadata,
+                        rescoring_strategy=RestToGrpc.convert_rescoring_strategy(
+                            rescoring_strategy
+                        )
+                        if rescoring_strategy is not None
+                        else None,
                     ),
                     timeout=timeout if timeout is not None else self._timeout,
                 )
@@ -1901,6 +1907,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                     sparse_vectors=sparse_vectors_config,
                     strict_mode_config=strict_mode_config,
                     metadata=metadata,
+                    rescoring_strategy=rescoring_strategy,
                 ),
                 timeout=timeout,
             )
@@ -1943,6 +1950,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         if self._prefer_grpc:
@@ -1988,6 +1996,9 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 metadata=metadata,
                 payload=payload,
                 id_tracker=id_tracker,
+                rescoring_strategy=RestToGrpc.convert_rescoring_strategy(rescoring_strategy)
+                if rescoring_strategy is not None
+                else None,
             )
             return (
                 await self.grpc_collections.Create(
@@ -2018,6 +2029,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
         )
         result: bool | None = (
             await self.http.collections_api.create_collection(
@@ -2048,6 +2060,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         await self.delete_collection(collection_name, timeout=timeout)
@@ -2069,6 +2082,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
         )
 
     @property

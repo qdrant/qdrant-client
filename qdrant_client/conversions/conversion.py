@@ -40,6 +40,18 @@ _BATCH_ERROR_FROM_GRPC = {
     grpc.BadRequest: rest.QueryBatchErrorCode.BAD_REQUEST,
     grpc.Other: rest.QueryBatchErrorCode.OTHER,
 }
+# RescoringStrategy is a union of one-value enums; str enums hash and compare as their value,
+# so the keys match both the enum members and plain strings
+_RESCORING_STRATEGY_TO_GRPC = {
+    "auto": grpc.RescoringAuto,
+    "by_segment": grpc.RescoringBySegment,
+    "by_shard": grpc.RescoringByShard,
+}
+_RESCORING_STRATEGY_FROM_GRPC = {
+    grpc.RescoringAuto: rest.RescoringStrategyOneOf.AUTO,
+    grpc.RescoringBySegment: rest.RescoringStrategyOneOf1.BY_SEGMENT,
+    grpc.RescoringByShard: rest.RescoringStrategyOneOf2.BY_SHARD,
+}
 
 
 def json_to_value(payload: Any) -> Value:
@@ -359,7 +371,18 @@ class GrpcToRest:
             ),
             # a proto map is never None, an empty one means no metadata
             metadata=cls.convert_payload(model.metadata) if len(model.metadata) > 0 else None,
+            rescoring_strategy=(
+                cls.convert_rescoring_strategy(model.rescoring_strategy)
+                if model.HasField("rescoring_strategy")
+                else None
+            ),
         )
+
+    @classmethod
+    def convert_rescoring_strategy(
+        cls, model: grpc.RescoringStrategy.ValueType
+    ) -> rest.RescoringStrategy:
+        return _RESCORING_STRATEGY_FROM_GRPC[model]
 
     @classmethod
     def convert_hnsw_config_diff(cls, model: grpc.HnswConfigDiff) -> rest.HnswConfigDiff:
@@ -983,6 +1006,11 @@ class GrpcToRest:
                 else None
             ),
             metadata=(cls.convert_payload(model.metadata) if len(model.metadata) > 0 else None),
+            rescoring_strategy=(
+                cls.convert_rescoring_strategy(model.rescoring_strategy)
+                if model.HasField("rescoring_strategy")
+                else None
+            ),
         )
 
     @classmethod
@@ -3033,7 +3061,21 @@ class GrpcToRest:
             else None,
             points_count=model.points_count,
             state=cls.convert_replica_state(model.state),
+            history=cls.convert_shard_history(model.history)
+            if model.HasField("history")
+            else None,
         )
+
+    @classmethod
+    def convert_shard_history(cls, model: grpc.ShardHistory) -> rest.ShardHistory:
+        return rest.ShardHistory(
+            version=model.version,
+            generations=[cls.convert_shard_generation(g) for g in model.generations],
+        )
+
+    @classmethod
+    def convert_shard_generation(cls, model: grpc.ShardGeneration) -> rest.Generation:
+        return rest.Generation(id=model.id, start=model.start)
 
     @classmethod
     def convert_remote_shard_info(cls, model: grpc.RemoteShardInfo) -> rest.RemoteShardInfo:
@@ -3567,7 +3609,20 @@ class RestToGrpc:
                 else None
             ),
             metadata=cls.convert_payload(model.metadata) if model.metadata is not None else None,
+            rescoring_strategy=(
+                cls.convert_rescoring_strategy(model.rescoring_strategy)
+                if model.rescoring_strategy is not None
+                else None
+            ),
         )
+
+    @classmethod
+    def convert_rescoring_strategy(
+        cls, model: rest.RescoringStrategy | str
+    ) -> grpc.RescoringStrategy.ValueType:
+        if model not in _RESCORING_STRATEGY_TO_GRPC:
+            raise ValueError(f"invalid RescoringStrategy model: {model}")
+        return _RESCORING_STRATEGY_TO_GRPC[model]
 
     @classmethod
     def convert_hnsw_config(cls, model: rest.HnswConfig) -> grpc.HnswConfigDiff:
@@ -3724,6 +3779,11 @@ class RestToGrpc:
                 else None
             ),
             metadata=(cls.convert_payload(model.metadata) if model.metadata is not None else None),
+            rescoring_strategy=(
+                cls.convert_rescoring_strategy(model.rescoring_strategy)
+                if model.rescoring_strategy is not None
+                else None
+            ),
         )
 
     @classmethod
@@ -5792,7 +5852,21 @@ class RestToGrpc:
             else None,
             points_count=model.points_count,
             state=cls.convert_replica_state(model.state),
+            history=cls.convert_shard_history(model.history)
+            if model.history is not None
+            else None,
         )
+
+    @classmethod
+    def convert_shard_history(cls, model: rest.ShardHistory) -> grpc.ShardHistory:
+        return grpc.ShardHistory(
+            version=model.version,
+            generations=[cls.convert_shard_generation(g) for g in model.generations],
+        )
+
+    @classmethod
+    def convert_shard_generation(cls, model: rest.Generation) -> grpc.ShardGeneration:
+        return grpc.ShardGeneration(id=str(model.id), start=model.start)
 
     @classmethod
     def convert_remote_shard_info(cls, model: rest.RemoteShardInfo) -> grpc.RemoteShardInfo:
