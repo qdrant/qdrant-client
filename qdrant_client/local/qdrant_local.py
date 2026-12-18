@@ -1208,8 +1208,11 @@ class QdrantLocal(QdrantBase):
             collection.create_dense_vector_name(vector_name, vector_name_config.dense)
         elif isinstance(vector_name_config, rest_models.SparseVectorNameConfig):
             self._validate_new_vector_name(vector_name, "sparse")
-            # same rule as `create_collection`: the empty name is the unnamed dense vector
-            if not vector_name:
+            # same rule as `create_collection`: the empty name belongs to the unnamed dense
+            # vector. A collection created before this rule can already carry it, and
+            # re-creating it with the same configuration is still a no-op, so only a new
+            # empty name is refused.
+            if not vector_name and vector_name not in collection.sparse_vectors:
                 raise ValueError("Sparse vector name cannot be empty")
             collection.create_sparse_vector_name(vector_name, vector_name_config.sparse)
         else:

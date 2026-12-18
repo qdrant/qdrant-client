@@ -869,15 +869,13 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             cls._validate_new_vector_size(vectors_config.size)
         for vector_name in sparse_vectors_config or {}:
             cls._validate_new_vector_name(vector_name, "sparse")
-        # the server reserves the empty name for the default dense vector
         if sparse_vectors_config is not None and "" in sparse_vectors_config:
             raise ValueError("Sparse vector name cannot be empty")
         if isinstance(vectors_config, Mapping):
             for vector_name in vectors_config:
                 if vector_name in (sparse_vectors_config or {}):
                     raise ValueError(
-                        "Dense and sparse vector names must be unique - "
-                        f"duplicate found with '{vector_name}'"
+                        f"Dense and sparse vector names must be unique - duplicate found with '{vector_name}'"
                     )
 
     def _collection_path(self, collection_name: str) -> str | None:
@@ -962,7 +960,6 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         **kwargs: Any,
     ) -> bool:
         self._validate_new_collection_name(collection_name)
-        # a rejected configuration must not cost the caller the existing collection
         self._validate_new_collection_config(vectors_config, sparse_vectors_config)
         await self.delete_collection(collection_name)
         return await self.create_collection(
@@ -1095,8 +1092,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             collection.create_dense_vector_name(vector_name, vector_name_config.dense)
         elif isinstance(vector_name_config, rest_models.SparseVectorNameConfig):
             self._validate_new_vector_name(vector_name, "sparse")
-            # same rule as `create_collection`: the empty name is the unnamed dense vector
-            if not vector_name:
+            if not vector_name and vector_name not in collection.sparse_vectors:
                 raise ValueError("Sparse vector name cannot be empty")
             collection.create_sparse_vector_name(vector_name, vector_name_config.sparse)
         else:

@@ -3,6 +3,7 @@ import math
 import pytest
 
 from qdrant_client import QdrantClient, models
+from qdrant_client.async_qdrant_client import AsyncQdrantClient
 
 
 @pytest.fixture
@@ -432,3 +433,74 @@ def test_empty_sparse_vector_name_is_rejected(qdrant: QdrantClient):
         vector_name="sparse_name",
         vector_name_config=models.SparseVectorNameConfig(sparse=models.SparseVectorConfig()),
     )
+
+
+def _legacy_empty_sparse_name_collection(client, create_collection):
+    """Build the state an older client could leave behind: the empty sparse name, stored.
+
+    Only a collection whose dense vectors are all named can hold it, since the empty name
+    belongs to the unnamed dense vector otherwise.
+    """
+    create_collection(
+        collection_name="test_collection",
+        vectors_config={"dense": models.VectorParams(size=2, distance=models.Distance.COSINE)},
+        sparse_vectors_config={"legacy": models.SparseVectorParams()},
+    )
+    collection = client._client._get_collection("test_collection")
+    collection.sparse_vectors[""] = collection.sparse_vectors.pop("legacy")
+    collection.config.sparse_vectors[""] = collection.config.sparse_vectors.pop("legacy")
+    return collection
+
+
+def test_legacy_empty_sparse_vector_name_recreate_is_a_no_op(qdrant: QdrantClient):
+    """Re-creating an empty sparse name that an older collection already holds must not fail."""
+    _legacy_empty_sparse_name_collection(qdrant, qdrant.create_collection)
+
+    result = qdrant.create_vector_name(
+        collection_name="test_collection",
+        vector_name="",
+        vector_name_config=models.SparseVectorNameConfig(sparse=models.SparseVectorConfig()),
+    )
+
+    assert result.status == models.UpdateStatus.COMPLETED
+    assert "" in qdrant._client._get_collection("test_collection").sparse_vectors
+
+
+@pytest.mark.asyncio
+async def test_async_legacy_empty_sparse_vector_name_recreate_is_a_no_op():
+    """The async client keeps the same no-op for a legacy empty sparse name."""
+    client = AsyncQdrantClient(":memory:")
+    await client.create_collection(
+        collection_name="test_collection",
+        vectors_config={"dense": models.VectorParams(size=2, distance=models.Distance.COSINE)},
+        sparse_vectors_config={"legacy": models.SparseVectorParams()},
+    )
+    collection = client._client._get_collection("test_collection")
+    collection.sparse_vectors[""] = collection.sparse_vectors.pop("legacy")
+    collection.config.sparse_vectors[""] = collection.config.sparse_vectors.pop("legacy")
+
+    result = await client.create_vector_name(
+        collection_name="test_collection",
+        vector_name="",
+        vector_name_config=models.SparseVectorNameConfig(sparse=models.SparseVectorConfig()),
+    )
+
+    assert result.status == models.UpdateStatus.COMPLETED
+    assert "" in client._client._get_collection("test_collection").sparse_vectors
+
+
+@pytest.mark.asyncio
+async def test_async_empty_sparse_vector_name_is_rejected():
+    """A genuinely new empty sparse name is still refused by the async client."""
+    client = AsyncQdrantClient(":memory:")
+    await client.create_collection(
+        collection_name="test_collection",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE),
+    )
+
+    with pytest.raises(ValueError, match="Sparse vector name cannot be empty"):
+        await client.create_vector_name(
+            collection_name="test_collection",
+            vector_name="",
+            vector_name_config=models.SparseVectorNameConfig(sparse=models.SparseVectorConfig()),
+        )
