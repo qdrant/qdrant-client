@@ -1092,7 +1092,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             collection.create_dense_vector_name(vector_name, vector_name_config.dense)
         elif isinstance(vector_name_config, rest_models.SparseVectorNameConfig):
             self._validate_new_vector_name(vector_name, "sparse")
-            if not vector_name and vector_name not in collection.sparse_vectors:
+            if not vector_name:
                 raise ValueError("Sparse vector name cannot be empty")
             collection.create_sparse_vector_name(vector_name, vector_name_config.sparse)
         else:
