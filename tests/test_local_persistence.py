@@ -11,7 +11,7 @@ from decimal import Decimal
 import numpy as np
 import pytest
 
-from qdrant_client import QdrantClient
+from qdrant_client import AsyncQdrantClient, QdrantClient
 import qdrant_client.http.models as rest
 from qdrant_client._pydantic_compat import construct
 from qdrant_client.local.persistence import CollectionPersistence
@@ -615,6 +615,61 @@ def test_collection_metadata_is_stored_as_json(tmp_path):
         "updated": "2021-01-01T00:00:00",
     }
     client.close()
+
+
+def test_recreate_with_invalid_metadata_preserves_persisted_points(tmp_path):
+    vectors = rest.VectorParams(size=2, distance=rest.Distance.DOT)
+    point = rest.PointStruct(id=1, vector=[1.0, 0.0])
+    with closing(QdrantClient(path=str(tmp_path))) as client:
+        client.create_collection("c", vectors_config=vectors, metadata={"original": True})
+        client.upsert("c", [point])
+        with (
+            pytest.warns(DeprecationWarning),
+            pytest.raises((TypeError, ValueError), match="serializ"),
+        ):
+            client.recreate_collection("c", vectors_config=vectors, metadata={"bad": object()})
+
+    with closing(QdrantClient(path=str(tmp_path))) as client:
+        assert client.get_collection("c").config.metadata == {"original": True}
+        assert [record.id for record in client.retrieve("c", [1])] == [1]
+        with pytest.warns(DeprecationWarning):
+            assert client.recreate_collection(
+                "c", vectors_config=vectors, metadata={"created": datetime(2020, 1, 1)}
+            )
+        assert client.get_collection("c").config.metadata == {"created": "2020-01-01T00:00:00"}
+
+
+@pytest.mark.asyncio
+async def test_async_recreate_with_invalid_metadata_preserves_persisted_points(tmp_path):
+    vectors = rest.VectorParams(size=2, distance=rest.Distance.DOT)
+    point = rest.PointStruct(id=1, vector=[1.0, 0.0])
+    client = AsyncQdrantClient(path=str(tmp_path))
+    try:
+        await client.create_collection("c", vectors_config=vectors, metadata={"original": True})
+        await client.upsert("c", [point])
+        with (
+            pytest.warns(DeprecationWarning),
+            pytest.raises((TypeError, ValueError), match="serializ"),
+        ):
+            await client.recreate_collection(
+                "c", vectors_config=vectors, metadata={"bad": object()}
+            )
+    finally:
+        await client.close()
+
+    client = AsyncQdrantClient(path=str(tmp_path))
+    try:
+        assert (await client.get_collection("c")).config.metadata == {"original": True}
+        assert [record.id for record in await client.retrieve("c", [1])] == [1]
+        with pytest.warns(DeprecationWarning):
+            assert await client.recreate_collection(
+                "c", vectors_config=vectors, metadata={"created": datetime(2020, 1, 1)}
+            )
+        assert (await client.get_collection("c")).config.metadata == {
+            "created": "2020-01-01T00:00:00"
+        }
+    finally:
+        await client.close()
 
 
 def insert_raw_point(collection_dir, point_id: int, value: bytes) -> None:
