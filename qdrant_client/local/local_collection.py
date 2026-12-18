@@ -2538,114 +2538,65 @@ class LocalCollection:
         if not search_results:
             return []
 
-        # distance matrix between candidates
-        candidate_distance_matrix: dict[
-            tuple[models.ExtendedPointId, models.ExtendedPointId], float
-        ] = {}
-
-        candidate_vectors = []
-        candidate_ids = []
-        candidates: list[models.ScoredPoint] = []
-
-        # `with_vectors` might be different from `using`, thus we need to retrieve vectors explicitly
-        for point in search_results:
-            idx = self.ids[point.id]
-            candidate_vector = self._get_vectors(idx, [using])
-            if isinstance(candidate_vector, dict):
-                candidate_vector = candidate_vector.get(using)
-
-            candidate_vectors.append(candidate_vector)
-            candidate_ids.append(point.id)
-            candidates.append(point)
-
-        query_raw_similarities: dict[models.ExtendedPointId, float] = {}
-        id_to_point = {point.id: point for point in search_results}
-
-        distance = (
-            self.get_vector_params(using).distance if using not in self.sparse_vectors else None
-        )
-        query_vector = (
-            np.array(query_vector)
-            if not isinstance(query_vector, SparseVector)
-            else sort_sparse_vector(query_vector)
-        )
-
-        for candidate_id, candidate_vector in zip(candidate_ids, candidate_vectors):
-            if isinstance(candidate_vector, list) and isinstance(candidate_vector[0], float):
-                candidate_vector_np = np.array(candidate_vector)
-                if not isinstance(candidate_vectors, np.ndarray):
-                    candidate_vectors = np.array(candidate_vectors)
-                nearest_candidates = calculate_distance_core(
-                    candidate_vector_np, candidate_vectors, distance
+        # Read the search field independently of the caller's with_vectors projection.
+        indices = [self.ids[point.id] for point in search_results]
+        if isinstance(query_vector, SparseVector):
+            sparse = [self.sparse_vectors[using][i] for i in indices]
+            relevance = calculate_distance_sparse(
+                sort_sparse_vector(query_vector), sparse, empty_is_zero=True
+            ).tolist()
+        else:
+            distance = self.get_vector_params(using).distance
+            # Cosine scoring normalizes its inputs in place. Work on copies, keeping the
+            # precision of the previous list-to-array conversion.
+            if using in self.multivectors:
+                multi = [self.multivectors[using][i].astype(float) for i in indices]
+                relevance = calculate_multi_distance_core(
+                    np.asarray(query_vector), multi, distance
                 ).tolist()
-                query_raw_similarities[candidate_id] = calculate_distance_core(
-                    query_vector, candidate_vector_np[np.newaxis, :], distance
-                ).tolist()[0]
-            elif isinstance(candidate_vector, SparseVector):
-                nearest_candidates = calculate_distance_sparse(
-                    candidate_vector,
-                    candidate_vectors,
-                    empty_is_zero=True,
-                ).tolist()
-                query_raw_similarities[candidate_id] = calculate_distance_sparse(
-                    query_vector,
-                    [candidate_vector],
-                    empty_is_zero=True,
-                ).tolist()[0]
             else:
-                candidate_vector_np = np.array(candidate_vector)
-                if not isinstance(candidate_vectors[0], np.ndarray):
-                    candidate_vectors = [np.array(multivec) for multivec in candidate_vectors]
-                nearest_candidates = calculate_multi_distance_core(
-                    candidate_vector_np,
-                    candidate_vectors,
-                    distance,
+                dense = self.vectors[using][indices].astype(float, copy=False)
+                relevance = calculate_distance_core(
+                    np.asarray(query_vector), dense, distance
                 ).tolist()
-                query_raw_similarities[candidate_id] = calculate_multi_distance_core(
-                    query_vector, [candidate_vector_np], distance
-                ).tolist()[0]
-
-            for i in range(len(candidate_ids)):
-                candidate_distance_matrix[(candidate_id, candidate_ids[i])] = nearest_candidates[i]
 
         # Core keeps the pending candidates in an insertion-ordered set and removes the chosen
         # one with `swap_remove`, which moves the last element into the freed slot. It then picks
         # the best candidate with `max_by_key`, which returns the *last* maximum on ties (unlike
         # `np.argmax`, which returns the first). Both details are reproduced here, otherwise
         # exact ties in relevance or in MMR score are resolved differently than in core.
-        pending = list(range(len(candidate_ids)))
+        pending = list(range(len(search_results)))
+        selected = [swap_remove(pending, last_argmax(relevance))]
 
-        # first point is the most relevant one
-        seed_position = last_argmax(
-            [query_raw_similarities[candidate_ids[index]] for index in pending]
-        )
-        selected = [swap_remove(pending, seed_position)]
-
-        while len(selected) < limit and len(pending) > 0:
-            mmr_scores = []
-
-            for pending_index in pending:
-                relevance_score = query_raw_similarities[candidate_ids[pending_index]]
-                similarities_to_selected = []
-                for selected_index in selected:
-                    similarities_to_selected.append(
-                        candidate_distance_matrix[
-                            (candidate_ids[pending_index], candidate_ids[selected_index])
-                        ]
+        # Only the newest selection can increase a candidate's redundancy penalty.
+        # Keep one running maximum per candidate instead of the full pairwise matrix.
+        max_similarity = [-math.inf] * len(search_results)
+        while len(selected) < limit and pending:
+            newest = selected[-1]
+            if isinstance(query_vector, SparseVector):
+                similarities = calculate_distance_sparse(
+                    sparse[newest], sparse, empty_is_zero=True
+                ).tolist()
+            elif using in self.multivectors:
+                # MaxSim is asymmetric: score each pending candidate against the selection.
+                similarities = [0.0] * len(search_results)
+                for i in pending:
+                    similarities[i] = float(
+                        calculate_multi_distance_core(multi[i], [multi[newest]], distance)[0]
                     )
-                max_similarity_to_selected = max(similarities_to_selected)
-                mmr_score = (
-                    lambda_ * relevance_score - (1.0 - lambda_) * max_similarity_to_selected
-                )
-                mmr_scores.append(mmr_score)
+            else:
+                similarities = calculate_distance_core(dense[newest], dense, distance).tolist()
 
-            if all(
-                [np.isneginf(sim) for sim in mmr_scores]
-            ):  # no points left passing score threshold
+            mmr_scores = []
+            for i in pending:
+                max_similarity[i] = max(max_similarity[i], similarities[i])
+                mmr_scores.append(lambda_ * relevance[i] - (1.0 - lambda_) * max_similarity[i])
+
+            if all(np.isneginf(sim) for sim in mmr_scores):
                 break
             selected.append(swap_remove(pending, last_argmax(mmr_scores)))
 
-        return [id_to_point[candidate_ids[index]] for index in selected]
+        return [search_results[i] for i in selected]
 
     def _rescore_with_formula(
         self,
