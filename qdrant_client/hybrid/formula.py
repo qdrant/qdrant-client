@@ -4,7 +4,7 @@ from datetime import datetime
 
 from qdrant_client.conversions.common_types import get_args_subscribed
 from qdrant_client.http import models
-from typing import Any, Sequence
+from typing import Any, Sequence, TypeGuard
 
 from qdrant_client.local import datetime_utils
 from qdrant_client.local.geo import geo_distance
@@ -426,8 +426,8 @@ def evaluate_variable(
                 return score
 
         defined_default = defaults.get(score_default_key(var), None)
-        if defined_default is not None:
-            return defined_default
+        if is_number(defined_default):
+            return float(defined_default)
 
         return DEFAULT_SCORE
 
@@ -478,5 +478,5 @@ def raise_no_operands_error(operator: str) -> None:
     raise ValueError(f"`{operator}` needs at least one operand")
 
 
-def is_number(value: Any) -> bool:
+def is_number(value: Any) -> TypeGuard[int | float]:
     return isinstance(value, (int, float)) and not isinstance(value, bool)

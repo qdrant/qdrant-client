@@ -3071,11 +3071,24 @@ def test_formula_query_score_defaults():
     formulas = [
         models.FormulaQuery(formula="$score", defaults={"$score[0]": 7.0}),
         models.FormulaQuery(formula="$score[0]", defaults={"$score": 7.0}),
+        models.FormulaQuery(formula="$score", defaults={"$score": True}),
+        models.FormulaQuery(formula="$score", defaults={"$score": "2.5"}),
+        models.FormulaQuery(formula="$score", defaults={"$score": "not_a_number"}),
+        models.FormulaQuery(formula="$score", defaults={"$score": [1.0]}),
+        models.FormulaQuery(formula="$score", defaults={"$score": {"a": 1}}),
     ]
 
+    # points 5..9 tie at the fallback score (7.0 or 0.0) and the server orders ties arbitrarily;
+    # sort by id so every point's score and id are compared deterministically
     for formula in formulas:
         compare_clients_results(
-            local_client, http_client, grpc_client, query_formula, formula=formula
+            local_client,
+            http_client,
+            grpc_client,
+            query_formula,
+            formula=formula,
+            is_context_search=True,
+            abs_tol=1e-6,
         )
 
 
