@@ -11,18 +11,10 @@ def get_context_headers() -> dict[str, str]:
     return _context_headers.get()
 
 
-def _merge_headers(current: dict[str, str], extra_headers: dict[str, str]) -> dict[str, str]:
-    # HTTP and gRPC header names are case-insensitive; inner entries override outer ones
-    by_lower = {key.lower(): (key, value) for key, value in current.items()}
-    for key, value in extra_headers.items():
-        by_lower[key.lower()] = (key, value)
-    return dict(by_lower.values())
-
-
 @contextmanager
 def headers(extra_headers: dict[str, str]) -> Iterator[None]:
     current = _context_headers.get()
-    merged = _merge_headers(current, extra_headers)
+    merged = {**current, **extra_headers}
     token = _context_headers.set(merged)
     try:
         yield
@@ -33,7 +25,7 @@ def headers(extra_headers: dict[str, str]) -> Iterator[None]:
 @asynccontextmanager
 async def async_headers(extra_headers: dict[str, str]) -> AsyncIterator[None]:
     current = _context_headers.get()
-    merged = _merge_headers(current, extra_headers)
+    merged = {**current, **extra_headers}
     token = _context_headers.set(merged)
     try:
         yield
