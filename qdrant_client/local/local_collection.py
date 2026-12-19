@@ -1398,7 +1398,12 @@ class LocalCollection:
             return None
 
         group_id_types = get_args_subscribed(models.GroupId)
-        if any(type(value) not in group_id_types for value in values):
+        # The server accepts i64/u64 group ids; Python integers have no fixed width.
+        if any(
+            type(value) not in group_id_types
+            or (type(value) is int and not -(2**63) <= value < 2**64)
+            for value in values
+        ):
             return None
 
         # dedup keeping the payload order: set() orders str values by the hash seed
