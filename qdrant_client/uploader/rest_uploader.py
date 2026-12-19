@@ -79,7 +79,7 @@ def batch_to_points(
     elif isinstance(vectors_batch, dict):
         # a part of an array per name, split into a dict per point. A part of an array of arrays,
         # e.g. of multivectors of different lengths, makes a list of arrays
-        columns = {name: part.tolist() for name, part in vectors_batch.items()}
+        columns = {name: _to_list(part) for name, part in vectors_batch.items()}
         vectors_batch = [
             {name: _to_list(vector) for name, vector in zip(columns, row)}
             for row in zip(*columns.values())
@@ -138,13 +138,13 @@ class RestBatchUploader(BaseUploader):
 
     @classmethod
     def _vector_batches_from_numpy_named_vectors(
-        cls, vectors: dict[str, types.NumpyArray], batch_size: int
-    ) -> Iterable[dict[str, types.NumpyArray]]:
+        cls, vectors: dict[str, Any], batch_size: int
+    ) -> Iterable[dict[str, Any]]:
         """Batches of named vectors as a part of each array, for the reasons of `_from_numpy`"""
-        if len(set([arr.shape[0] for arr in vectors.values()])) != 1:
+        if len(set([len(arr) for arr in vectors.values()])) != 1:
             raise ValueError("Each named vector should have the same number of vectors")
 
-        num_vectors = next(iter(vectors.values())).shape[0]
+        num_vectors = len(next(iter(vectors.values())))
         for start in range(0, num_vectors, batch_size):
             yield {name: value[start : start + batch_size] for name, value in vectors.items()}
 
