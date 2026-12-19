@@ -1326,7 +1326,7 @@ class LocalCollection:
         bm25 = query.text.scoring.bm25 if query.text.scoring is not None else models.Bm25Params()
         k1 = bm25.k if bm25.k is not None else DEFAULT_K1
         b = bm25.b if bm25.b is not None else DEFAULT_B
-        if k1 < 0:
+        if not math.isfinite(k1) or k1 < 0:
             raise ValueError(f"BM25 k value {k1} is invalid. Must be 0.0 or larger.")
         if not 0 <= b <= 1:
             raise ValueError(f"BM25 b value {b} is invalid. Must be from 0.0 to 1.0.")
