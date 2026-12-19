@@ -143,11 +143,7 @@ class QdrantRemote(QdrantBase):
 
         limits = kwargs.pop("limits", None)
         if limits is None:
-            if self._host in ["localhost", "127.0.0.1"]:
-                # Disable keep-alive for local connections
-                # Cause in some cases, it may cause extra delays
-                limits = httpx.Limits(max_connections=None, max_keepalive_connections=0)
-            elif self._pool_size is not None:
+            if self._pool_size is not None:
                 # Set http connection pooling to `self._pool_size`, if no limits are specified.
                 limits = httpx.Limits(max_connections=self._pool_size)
         elif self._pool_size is not None:
