@@ -340,7 +340,46 @@ class GrpcToRest:
             ),
             # a proto map is never None, an empty one means no metadata
             metadata=cls.convert_payload(model.metadata) if len(model.metadata) > 0 else None,
+            rescoring_strategy=(
+                cls.convert_rescoring_strategy(model.rescoring_strategy)
+                if model.HasField("rescoring_strategy")
+                else None
+            ),
         )
+
+    @classmethod
+    def convert_rescoring_strategy(
+        cls, model: grpc.RescoringStrategy.ValueType
+    ) -> rest.RescoringStrategy:
+        if model == grpc.RescoringAuto:
+            return rest.RescoringStrategyOneOf.AUTO
+        if model == grpc.RescoringBySegment:
+            return rest.RescoringStrategyOneOf1.BY_SEGMENT
+        if model == grpc.RescoringByShard:
+            return rest.RescoringStrategyOneOf2.BY_SHARD
+        raise ValueError(f"invalid RescoringStrategy model: {model}")  # pragma: no cover
+
+    @classmethod
+    def convert_indexing_algorithm(
+        cls, model: grpc.IndexingAlgorithm.ValueType
+    ) -> rest.IndexingAlgorithm:
+        if model == grpc.IndexingAlgorithmAuto:
+            return rest.IndexingAlgorithm.AUTO
+        if model == grpc.IndexingAlgorithmHnsw:
+            return rest.IndexingAlgorithm.HNSW
+        raise ValueError(f"invalid IndexingAlgorithm model: {model}")  # pragma: no cover
+
+    @classmethod
+    def convert_indexing_effort(cls, model: grpc.IndexingEffort.ValueType) -> rest.IndexingEffort:
+        if model == grpc.IndexingEffortLow:
+            return rest.IndexingEffort.LOW
+        if model == grpc.IndexingEffortMedium:
+            return rest.IndexingEffort.MEDIUM
+        if model == grpc.IndexingEffortHigh:
+            return rest.IndexingEffort.HIGH
+        if model == grpc.IndexingEffortXHigh:
+            return rest.IndexingEffort.XHIGH
+        raise ValueError(f"invalid IndexingEffort model: {model}")  # pragma: no cover
 
     @classmethod
     def convert_hnsw_config_diff(cls, model: grpc.HnswConfigDiff) -> rest.HnswConfigDiff:
@@ -357,6 +396,16 @@ class GrpcToRest:
             memory=cls.convert_memory(model.memory) if model.HasField("memory") else None,
             payload_m=model.payload_m if model.HasField("payload_m") else None,
             inline_storage=model.inline_storage if model.HasField("inline_storage") else None,
+            indexing_algorithm=(
+                cls.convert_indexing_algorithm(model.indexing_algorithm)
+                if model.HasField("indexing_algorithm")
+                else None
+            ),
+            indexing_effort=(
+                cls.convert_indexing_effort(model.indexing_effort)
+                if model.HasField("indexing_effort")
+                else None
+            ),
         )
 
     @classmethod
@@ -374,6 +423,16 @@ class GrpcToRest:
             memory=cls.convert_memory(model.memory) if model.HasField("memory") else None,
             payload_m=model.payload_m if model.HasField("payload_m") else None,
             inline_storage=model.inline_storage if model.HasField("inline_storage") else None,
+            indexing_algorithm=(
+                cls.convert_indexing_algorithm(model.indexing_algorithm)
+                if model.HasField("indexing_algorithm")
+                else None
+            ),
+            indexing_effort=(
+                cls.convert_indexing_effort(model.indexing_effort)
+                if model.HasField("indexing_effort")
+                else None
+            ),
         )
 
     @classmethod
@@ -639,9 +698,7 @@ class GrpcToRest:
             if model.HasField("acorn")
             else None,
             idf=cls.convert_idf_params(model.idf) if model.HasField("idf") else None,
-            max_sparse_dims=(
-                model.max_sparse_dims if model.HasField("max_sparse_dims") else None
-            ),
+            max_sparse_dims=(model.max_sparse_dims if model.HasField("max_sparse_dims") else None),
         )
 
     @classmethod
@@ -677,9 +734,44 @@ class GrpcToRest:
         raise ValueError(f"invalid OrderValue model: {model}")  # pragma: no cover
 
     @classmethod
+    def convert_prefetch_result(cls, model: grpc.PrefetchResult) -> rest.PrefetchResult | None:
+        kind = model.WhichOneof("kind")
+        if kind is None:
+            return None
+        return rest.PrefetchResult(
+            score=model.score if kind == "score" else None,
+            prefetch=[cls.convert_prefetch_result(p) for p in model.prefetch] or None,
+        )
+
+    @classmethod
+    def convert_query_batch_error(cls, model: grpc.QueryBatchError) -> rest.QueryBatchError:
+        return rest.QueryBatchError(
+            code=cls.convert_query_batch_error_code(model.code),
+            message=model.message,
+            point_id=cls.convert_point_id(model.point_id) if model.HasField("point_id") else None,
+        )
+
+    @classmethod
+    def convert_query_batch_error_code(
+        cls, model: grpc.QueryBatchErrorCode.ValueType
+    ) -> rest.QueryBatchErrorCode:
+        if model == grpc.Other:
+            return rest.QueryBatchErrorCode.OTHER
+        if model == grpc.PointNotFound:
+            return rest.QueryBatchErrorCode.POINT_NOT_FOUND
+        if model == grpc.NotFound:
+            return rest.QueryBatchErrorCode.NOT_FOUND
+        if model == grpc.BadRequest:
+            return rest.QueryBatchErrorCode.BAD_REQUEST
+        raise ValueError(f"invalid QueryBatchErrorCode model: {model}")  # pragma: no cover
+
+    @classmethod
     def convert_scored_point(cls, model: grpc.ScoredPoint) -> rest.ScoredPoint:
         return construct(
             rest.ScoredPoint,
+            prefetch=[cls.convert_prefetch_result(p) for p in model.prefetch]
+            if model.prefetch
+            else None,
             id=cls.convert_point_id(model.id),
             # HasField raises on map fields
             payload=cls.convert_payload(model.payload) if len(model.payload) > 0 else None,
@@ -941,6 +1033,11 @@ class GrpcToRest:
                 else None
             ),
             metadata=(cls.convert_payload(model.metadata) if len(model.metadata) > 0 else None),
+            rescoring_strategy=(
+                cls.convert_rescoring_strategy(model.rescoring_strategy)
+                if model.HasField("rescoring_strategy")
+                else None
+            ),
         )
 
     @classmethod
@@ -1557,6 +1654,9 @@ class GrpcToRest:
                 nearest=cls.convert_vector_input(val.nearest), mmr=cls.convert_mmr(val.mmr)
             )
 
+        if name == "dbsf":
+            return rest.DbsfQuery(dbsf=rest.Dbsf(weights=list(model.dbsf.weights) or None))
+
         if name == "rrf":
             rrf = model.rrf
             return rest.RrfQuery(
@@ -1680,6 +1780,11 @@ class GrpcToRest:
     @classmethod
     def convert_query_points(cls, model: grpc.QueryPoints) -> rest.QueryRequest:
         return rest.QueryRequest(
+            with_prefetch_scores=(
+                model.with_prefetch_scores.enable
+                if model.with_prefetch_scores.HasField("enable")
+                else None
+            ),
             shard_key=(
                 cls.convert_shard_key_selector(model.shard_key_selector)
                 if model.HasField("shard_key_selector")
@@ -2983,7 +3088,21 @@ class GrpcToRest:
             else None,
             points_count=model.points_count,
             state=cls.convert_replica_state(model.state),
+            history=cls.convert_shard_history(model.history)
+            if model.HasField("history")
+            else None,
         )
+
+    @classmethod
+    def convert_shard_history(cls, model: grpc.ShardHistory) -> rest.ShardHistory:
+        return rest.ShardHistory(
+            version=model.version,
+            generations=[cls.convert_shard_generation(g) for g in model.generations],
+        )
+
+    @classmethod
+    def convert_shard_generation(cls, model: grpc.ShardGeneration) -> rest.Generation:
+        return rest.Generation(id=model.id, start=model.start)
 
     @classmethod
     def convert_remote_shard_info(cls, model: grpc.RemoteShardInfo) -> rest.RemoteShardInfo:
@@ -3366,8 +3485,23 @@ class RestToGrpc:
         raise ValueError(f"invalid OrderValue model: {model}")  # pragma: no cover
 
     @classmethod
+    def convert_prefetch_result(cls, model: rest.PrefetchResult | None) -> grpc.PrefetchResult:
+        if model is None:
+            return grpc.PrefetchResult()
+        return grpc.PrefetchResult(
+            score=model.score,
+            unscored=grpc.PrefetchResultUnscored() if model.score is None else None,
+            prefetch=[cls.convert_prefetch_result(p) for p in model.prefetch]
+            if model.prefetch
+            else None,
+        )
+
+    @classmethod
     def convert_scored_point(cls, model: rest.ScoredPoint) -> grpc.ScoredPoint:
         return grpc.ScoredPoint(
+            prefetch=[cls.convert_prefetch_result(p) for p in model.prefetch]
+            if model.prefetch
+            else None,
             id=cls.convert_extended_point_id(model.id),
             payload=cls.convert_payload(model.payload) if model.payload is not None else None,
             score=model.score,
@@ -3416,7 +3550,9 @@ class RestToGrpc:
         return payload_to_grpc(model)
 
     @classmethod
-    def convert_hnsw_config_diff(cls, model: rest.HnswConfigDiff) -> grpc.HnswConfigDiff:
+    def convert_hnsw_config_diff(
+        cls, model: rest.HnswConfigDiff | rest.HnswConfig
+    ) -> grpc.HnswConfigDiff:
         return grpc.HnswConfigDiff(
             ef_construct=model.ef_construct,
             full_scan_threshold=model.full_scan_threshold,
@@ -3426,6 +3562,16 @@ class RestToGrpc:
             memory=cls.convert_memory(model.memory) if model.memory is not None else None,
             payload_m=model.payload_m,
             inline_storage=model.inline_storage,
+            indexing_algorithm=(
+                cls.convert_indexing_algorithm(model.indexing_algorithm)
+                if model.indexing_algorithm is not None
+                else None
+            ),
+            indexing_effort=(
+                cls.convert_indexing_effort(model.indexing_effort)
+                if model.indexing_effort is not None
+                else None
+            ),
         )
 
     @classmethod
@@ -3490,20 +3636,50 @@ class RestToGrpc:
                 else None
             ),
             metadata=cls.convert_payload(model.metadata) if model.metadata is not None else None,
+            rescoring_strategy=(
+                cls.convert_rescoring_strategy(model.rescoring_strategy)
+                if model.rescoring_strategy is not None
+                else None
+            ),
         )
 
     @classmethod
+    def convert_rescoring_strategy(
+        cls, model: rest.RescoringStrategy
+    ) -> grpc.RescoringStrategy.ValueType:
+        if model == rest.RescoringStrategyOneOf.AUTO:
+            return grpc.RescoringAuto
+        if model == rest.RescoringStrategyOneOf1.BY_SEGMENT:
+            return grpc.RescoringBySegment
+        if model == rest.RescoringStrategyOneOf2.BY_SHARD:
+            return grpc.RescoringByShard
+        raise ValueError(f"invalid RescoringStrategy model: {model}")
+
+    @classmethod
+    def convert_indexing_algorithm(
+        cls, model: rest.IndexingAlgorithm
+    ) -> grpc.IndexingAlgorithm.ValueType:
+        if model == rest.IndexingAlgorithm.AUTO:
+            return grpc.IndexingAlgorithmAuto
+        if model == rest.IndexingAlgorithm.HNSW:
+            return grpc.IndexingAlgorithmHnsw
+        raise ValueError(f"invalid IndexingAlgorithm model: {model}")  # pragma: no cover
+
+    @classmethod
+    def convert_indexing_effort(cls, model: rest.IndexingEffort) -> grpc.IndexingEffort.ValueType:
+        if model == rest.IndexingEffort.LOW:
+            return grpc.IndexingEffortLow
+        if model == rest.IndexingEffort.MEDIUM:
+            return grpc.IndexingEffortMedium
+        if model == rest.IndexingEffort.HIGH:
+            return grpc.IndexingEffortHigh
+        if model == rest.IndexingEffort.XHIGH:
+            return grpc.IndexingEffortXHigh
+        raise ValueError(f"invalid IndexingEffort model: {model}")  # pragma: no cover
+
+    @classmethod
     def convert_hnsw_config(cls, model: rest.HnswConfig) -> grpc.HnswConfigDiff:
-        return grpc.HnswConfigDiff(
-            ef_construct=model.ef_construct,
-            full_scan_threshold=model.full_scan_threshold,
-            m=model.m,
-            max_indexing_threads=model.max_indexing_threads,
-            on_disk=model.on_disk,
-            memory=cls.convert_memory(model.memory) if model.memory is not None else None,
-            payload_m=model.payload_m,
-            inline_storage=model.inline_storage,
-        )
+        return cls.convert_hnsw_config_diff(model)
 
     @classmethod
     def convert_wal_config(cls, model: rest.WalConfig) -> grpc.WalConfigDiff:
@@ -3656,6 +3832,11 @@ class RestToGrpc:
                 else None
             ),
             metadata=(cls.convert_payload(model.metadata) if model.metadata is not None else None),
+            rescoring_strategy=(
+                cls.convert_rescoring_strategy(model.rescoring_strategy)
+                if model.rescoring_strategy is not None
+                else None
+            ),
         )
 
     @classmethod
@@ -4269,6 +4450,12 @@ class RestToGrpc:
         if isinstance(model, rest.FormulaQuery):
             return grpc.Query(formula=cls.convert_formula_query(model))
 
+        if isinstance(model, rest.DbsfQuery):
+            # A repeated field cannot distinguish an empty list from omitted weights.
+            if model.dbsf.weights == []:
+                raise ValueError("DBSF weights must not be empty")
+            return grpc.Query(dbsf=grpc.Dbsf(weights=model.dbsf.weights))
+
         if isinstance(model, rest.RrfQuery):
             rrf = grpc.Rrf()
             if model.rrf.k is not None:
@@ -4491,6 +4678,11 @@ class RestToGrpc:
             [model.prefetch] if isinstance(model.prefetch, rest.Prefetch) else model.prefetch
         )
         return grpc.QueryPoints(
+            with_prefetch_scores=(
+                grpc.WithPrefetchScoresSelector(enable=model.with_prefetch_scores)
+                if model.with_prefetch_scores is not None
+                else None
+            ),
             collection_name=collection_name,
             prefetch=(
                 [cls.convert_prefetch_query(p) for p in prefetch]
@@ -5713,7 +5905,21 @@ class RestToGrpc:
             else None,
             points_count=model.points_count,
             state=cls.convert_replica_state(model.state),
+            history=cls.convert_shard_history(model.history)
+            if model.history is not None
+            else None,
         )
+
+    @classmethod
+    def convert_shard_history(cls, model: rest.ShardHistory) -> grpc.ShardHistory:
+        return grpc.ShardHistory(
+            version=model.version,
+            generations=[cls.convert_shard_generation(g) for g in model.generations],
+        )
+
+    @classmethod
+    def convert_shard_generation(cls, model: rest.Generation) -> grpc.ShardGeneration:
+        return grpc.ShardGeneration(id=str(model.id), start=model.start)
 
     @classmethod
     def convert_remote_shard_info(cls, model: rest.RemoteShardInfo) -> grpc.RemoteShardInfo:

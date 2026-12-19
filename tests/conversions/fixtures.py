@@ -380,6 +380,8 @@ collection_params_4 = grpc.CollectionParams(
 )
 
 hnsw_config = grpc.HnswConfigDiff(
+    indexing_algorithm=grpc.IndexingAlgorithmHnsw,
+    indexing_effort=grpc.IndexingEffortXHigh,
     m=16,
     ef_construct=100,
     full_scan_threshold=10000,
@@ -389,6 +391,8 @@ hnsw_config = grpc.HnswConfigDiff(
 )
 
 hnsw_config_2 = grpc.HnswConfigDiff(
+    indexing_algorithm=grpc.IndexingAlgorithmAuto,
+    indexing_effort=grpc.IndexingEffortLow,
     m=16,
     ef_construct=100,
     full_scan_threshold=10000,
@@ -486,6 +490,7 @@ collection_config_w_metadata = grpc.CollectionConfig(
     wal_config=wal_config,
     strict_mode_config=strict_mode_config,
     metadata=metadata,
+    rescoring_strategy=grpc.RescoringBySegment,
 )
 
 payload_value = {
@@ -568,7 +573,21 @@ named_vectors_output = grpc.VectorsOutput(
 )
 
 scored_point = grpc.ScoredPoint(
-    id=point_id, payload=payload, score=0.99, vectors=single_vector_output, version=12
+    id=point_id,
+    payload=payload,
+    score=0.99,
+    vectors=single_vector_output,
+    version=12,
+    prefetch=[
+        grpc.PrefetchResult(),
+        grpc.PrefetchResult(
+            score=0.0,
+            prefetch=[
+                grpc.PrefetchResult(unscored=grpc.PrefetchResultUnscored()),
+                grpc.PrefetchResult(score=0.75),
+            ],
+        ),
+    ],
 )
 scored_point_order_value_int = grpc.ScoredPoint(
     id=point_id,
@@ -1240,6 +1259,7 @@ update_collection = grpc.UpdateCollection(
     optimizers_config=optimizer_config,
     hnsw_config=hnsw_config,
     quantization_config=quantization_config_diff_disabled,
+    rescoring_strategy=grpc.RescoringByShard,
 )
 
 collections_params_diff = grpc.CollectionParamsDiff(
@@ -1396,6 +1416,7 @@ lookup_location_4 = grpc.LookupLocation(
 )
 
 query_points = grpc.QueryPoints(
+    with_prefetch_scores=grpc.WithPrefetchScoresSelector(enable=False),
     collection_name="collection-123",
     prefetch=[grpc.PrefetchQuery(using="cba")],
     query=grpc.Query(nearest=grpc.VectorInput(dense=grpc.DenseVector(data=[0.1, 0.2, 0.3]))),
@@ -1997,11 +2018,21 @@ remote_shard_info_no_shard_key = grpc.RemoteShardInfo(
     shard_id=11, peer_id=22, state=grpc.ReplicaState.ActiveRead
 )
 
+shard_generation = grpc.ShardGeneration(id="7c3b2e6c-1f0a-4c55-9d7e-2b1a5f0c8e41", start=10)
+shard_history = grpc.ShardHistory(
+    version=42,
+    generations=[
+        grpc.ShardGeneration(id="0a9d6f1e-4b2c-4e8a-b3f5-6c7d8e9f0a1b"),
+        shard_generation,
+    ],
+)
+
 local_shard_info = grpc.LocalShardInfo(
     shard_id=1,
     points_count=999,
     state=grpc.ReplicaState.Partial,
     shard_key=grpc.ShardKey(keyword="sheep"),
+    history=shard_history,
 )
 local_shard_info_no_shard_key = grpc.LocalShardInfo(
     shard_id=0, points_count=1000, state=grpc.ReplicaState.Active
@@ -2322,6 +2353,8 @@ fixtures = {
         query_formula,
         query_nearest_with_mmr,
         query_nearest_with_mmr_default,
+        grpc.Query(dbsf=grpc.Dbsf(weights=[0.5, 2.0])),
+        grpc.Query(dbsf=grpc.Dbsf()),
         query_rrf,
         query_rrf_default,
         query_rrf_explicit_none,
@@ -2396,7 +2429,17 @@ fixtures = {
     "ShardTransferInfo": [shard_transfer_info, shard_transfer_info_no_to_shard_id],
     "RemoteShardInfo": [remote_shard_info, remote_shard_info_no_shard_key],
     "LocalShardInfo": [local_shard_info, local_shard_info_no_shard_key],
+    "ShardHistory": [shard_history],
+    "ShardGeneration": [shard_generation],
     "CollectionClusterInfo": [collection_cluster_info],
+    "RescoringStrategy": [grpc.RescoringAuto, grpc.RescoringBySegment, grpc.RescoringByShard],
+    "IndexingAlgorithm": [grpc.IndexingAlgorithmAuto, grpc.IndexingAlgorithmHnsw],
+    "IndexingEffort": [
+        grpc.IndexingEffortLow,
+        grpc.IndexingEffortMedium,
+        grpc.IndexingEffortHigh,
+        grpc.IndexingEffortXHigh,
+    ],
 }
 
 
