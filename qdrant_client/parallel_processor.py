@@ -2,6 +2,7 @@ import logging
 import os
 import time
 from collections import defaultdict
+from contextlib import nullcontext
 from enum import Enum
 from multiprocessing import Queue, get_context
 from multiprocessing.context import BaseContext
@@ -10,6 +11,7 @@ from multiprocessing.sharedctypes import Synchronized as BaseValue
 from queue import Empty, Full
 from typing import Any, Iterable, Type
 
+from qdrant_client.context_headers import get_context_headers, headers
 # Single item should be processed in less than:
 processing_timeout = 10 * 60  # seconds
 
@@ -40,6 +42,7 @@ def _worker(
     num_active_workers: BaseValue,
     worker_id: int,
     kwargs: dict[str, Any] | None = None,
+    context_headers: dict[str, str] | None = None,
 ) -> None:
     """
     A worker that pulls data pints off the input queue, and places the execution result on the output queue.
@@ -52,18 +55,21 @@ def _worker(
 
     logging.info(f"Reader worker: {worker_id} PID: {os.getpid()}")
     try:
-        worker = worker_class.start(**kwargs)
+        # ContextVar does not cross spawn/forkserver process boundaries, so restore
+        # active context headers inside the worker before starting and processing.
+        with headers(context_headers) if context_headers else nullcontext():
+            worker = worker_class.start(**kwargs)
 
-        # Keep going until you get an item that's None.
-        def input_queue_iterable() -> Iterable[Any]:
-            while True:
-                item = input_queue.get()
-                if item == QueueSignals.stop:
-                    break
-                yield item
+            # Keep going until you get an item that's None.
+            def input_queue_iterable() -> Iterable[Any]:
+                while True:
+                    item = input_queue.get()
+                    if item == QueueSignals.stop:
+                        break
+                    yield item
 
-        for processed_item in worker.process(input_queue_iterable()):
-            output_queue.put(processed_item)
+            for processed_item in worker.process(input_queue_iterable()):
+                output_queue.put(processed_item)
     except Exception as e:  # pylint: disable=broad-except
         logging.exception(e)
         output_queue.put(QueueSignals.error)
@@ -139,6 +145,8 @@ class ParallelWorkerPool:
         assert isinstance(ctx_value, BaseValue)
         self.num_active_workers = ctx_value
 
+        context_headers = dict(get_context_headers()) or None
+
         for worker_id in range(0, self.num_workers):
             assert hasattr(self.ctx, "Process")
             process = self.ctx.Process(
@@ -150,6 +158,7 @@ class ParallelWorkerPool:
                     self.num_active_workers,
                     worker_id,
                     kwargs.copy(),
+                    context_headers,
                 ),
             )
             process.start()
