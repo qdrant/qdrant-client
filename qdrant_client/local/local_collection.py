@@ -1,3 +1,4 @@
+import heapq
 import json
 import math
 import uuid
@@ -2669,11 +2670,11 @@ class LocalCollection:
             point.id for prefetch in prefetches_results for point in prefetch
         )
 
-        # Evaluate formula for each point
-        rescored: list[models.ScoredPoint] = []
+        # Score every candidate, but only copy the requested payloads and vectors for the top hits.
+        rescored: list[tuple[float, ExtendedPointId]] = []
         for point_id in points_to_rescore:
             internal_id = self.ids[point_id]
-            payload = self._get_payload(internal_id, True) or {}
+            payload = self._get_payload(internal_id, True, return_copy=False) or {}
             has_vector = self._calculate_has_vector(internal_id)
             score = evaluate_expression(
                 expression=query.formula,
@@ -2689,19 +2690,24 @@ class LocalCollection:
                 score_f32 = np.float32(score)
                 if not np.isfinite(score_f32):
                     raise_non_finite_error(f"{score} as f32 = {score_f32}")
-            point = construct(
-                models.ScoredPoint,
-                id=point_id,
-                score=float(score_f32),
-                version=0,
-                payload=self._get_payload(internal_id, with_payload),
-                vector=self._get_vectors(internal_id, with_vectors),
+            rescored.append((float(score_f32), point_id))
+
+        # Key only on score so equal scores retain the first-seen prefetch order.
+        top = heapq.nlargest(limit, rescored, key=lambda item: item[0])
+        results = []
+        for score, point_id in top:
+            internal_id = self.ids[point_id]
+            results.append(
+                construct(
+                    models.ScoredPoint,
+                    id=point_id,
+                    score=score,
+                    version=0,
+                    payload=self._get_payload(internal_id, with_payload),
+                    vector=self._get_vectors(internal_id, with_vectors),
+                )
             )
-            rescored.append(point)
-
-        rescored.sort(key=lambda x: x.score, reverse=True)
-
-        return rescored[:limit]
+        return results
 
     def _relevance_feedback(
         self,
