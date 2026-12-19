@@ -4,6 +4,8 @@ from typing import AsyncIterator, Awaitable, Callable, Iterator
 
 from httpx import Request, Response
 
+from qdrant_client.common.client_warnings import show_warning_once
+
 _context_headers: ContextVar[dict[str, str]] = ContextVar("_context_headers", default={})
 
 
@@ -11,10 +13,23 @@ def get_context_headers() -> dict[str, str]:
     return _context_headers.get()
 
 
+def _drop_user_agent(extra_headers: dict[str, str]) -> dict[str, str]:
+    # the client always sends its own User-Agent, as it does for `headers` passed to the client
+    if not any(key.lower() == "user-agent" for key in extra_headers):
+        return extra_headers
+    show_warning_once(
+        message="`User-Agent` has been passed in `headers`, but "
+        "it will be overridden with the builtin value.",
+        category=UserWarning,
+        stacklevel=6,
+    )
+    return {key: value for key, value in extra_headers.items() if key.lower() != "user-agent"}
+
+
 @contextmanager
 def headers(extra_headers: dict[str, str]) -> Iterator[None]:
     current = _context_headers.get()
-    merged = {**current, **extra_headers}
+    merged = {**current, **_drop_user_agent(extra_headers)}
     token = _context_headers.set(merged)
     try:
         yield
@@ -25,7 +40,7 @@ def headers(extra_headers: dict[str, str]) -> Iterator[None]:
 @asynccontextmanager
 async def async_headers(extra_headers: dict[str, str]) -> AsyncIterator[None]:
     current = _context_headers.get()
-    merged = {**current, **extra_headers}
+    merged = {**current, **_drop_user_agent(extra_headers)}
     token = _context_headers.set(merged)
     try:
         yield
