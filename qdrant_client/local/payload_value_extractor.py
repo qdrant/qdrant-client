@@ -1,3 +1,4 @@
+import re
 import uuid
 from functools import lru_cache
 from typing import Any
@@ -133,13 +134,18 @@ def _exclude(value: Any, tree: dict) -> Any:
     return value
 
 
+_UUID_HYPHENATED = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+_UUID_PATTERN = re.compile(
+    rf"(?:[0-9a-fA-F]{{32}}|{_UUID_HYPHENATED}|\{{{_UUID_HYPHENATED}\}}|urn:uuid:{_UUID_HYPHENATED})"
+)
+
+
 def parse_uuid(value: Any) -> uuid.UUID | None:
     """
     Parse UUID from value.
     Args:
         value: arbitrary value
     """
-    try:
-        return uuid.UUID(str(value))
-    except ValueError:
+    if not isinstance(value, str) or _UUID_PATTERN.fullmatch(value) is None:
         return None
+    return uuid.UUID(value)
