@@ -1,6 +1,6 @@
 import collections
 import inspect
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Iterable
 
 import grpc
 
@@ -130,6 +130,20 @@ class _ClientAsyncCallDetails(
     pass
 
 
+def _merge_metadata(
+    metadata: list[tuple[str, Any]],
+    overrides: Iterable[tuple[str, str]],
+) -> list[tuple[str, Any]]:
+    # gRPC only accepts lowercase metadata keys and Qdrant reads the first value for a key,
+    # so overriding headers must remove any existing entries with the same lowercase name.
+    deduped = {key.lower(): value for key, value in overrides}
+    if not deduped:
+        return metadata
+    result = [(key, value) for key, value in metadata if key.lower() not in deduped]
+    result.extend(deduped.items())
+    return result
+
+
 def header_adder_interceptor(
     new_metadata: list[tuple[str, str]],
     auth_token_provider: Callable[[], str] | None = None,
@@ -155,7 +169,7 @@ def header_adder_interceptor(
         _request_streaming: Any,
         _response_streaming: Any,
     ) -> tuple[_ClientCallDetails, Any, Any]:
-        metadata = []
+        metadata: list[tuple[str, Any]] = []
 
         if client_call_details.metadata is not None:
             metadata = list(client_call_details.metadata)
@@ -168,16 +182,15 @@ def header_adder_interceptor(
                 )
             )
 
-        if auth_token_provider:
+        metadata = _merge_metadata(metadata, get_context_headers().items())
+
+        if auth_token_provider is not None:
             token: Any = auth_token_provider()
             if inspect.isawaitable(token):
                 if inspect.iscoroutine(token):
                     token.close()  # never awaited, close it to avoid a RuntimeWarning
                 raise ValueError("Synchronous channel requires synchronous auth token provider.")
-            metadata.append(("authorization", f"Bearer {token}"))
-
-        for key, value in get_context_headers().items():
-            metadata.append((key.lower(), value))
+            metadata = _merge_metadata(metadata, [("authorization", f"Bearer {token}")])
 
         client_call_details = _ClientCallDetails(
             client_call_details.method,
@@ -220,7 +233,7 @@ def header_adder_async_interceptor(
         _request_streaming: Any,
         _response_streaming: Any,
     ) -> tuple[_ClientAsyncCallDetails, Any, Any]:
-        metadata = []
+        metadata: list[tuple[str, Any]] = []
         if client_call_details.metadata is not None:
             metadata = list(client_call_details.metadata)
         # gRPC only accepts lowercase metadata keys, while HTTP header names are case-insensitive
@@ -232,14 +245,13 @@ def header_adder_async_interceptor(
                 )
             )
 
-        if auth_token_provider:
+        metadata = _merge_metadata(metadata, get_context_headers().items())
+
+        if auth_token_provider is not None:
             token: Any = auth_token_provider()
             if inspect.isawaitable(token):
                 token = await token
-            metadata.append(("authorization", f"Bearer {token}"))
-
-        for key, value in get_context_headers().items():
-            metadata.append((key.lower(), value))
+            metadata = _merge_metadata(metadata, [("authorization", f"Bearer {token}")])
 
         client_call_details = client_call_details._replace(metadata=metadata)
         return client_call_details, request_iterator, process_response
