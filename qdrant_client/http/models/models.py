@@ -1,10 +1,11 @@
 from datetime import date, datetime
 from enum import Enum
-from typing import Annotated, Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Sequence, Union
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 from pydantic.types import StrictBool, StrictFloat, StrictInt, StrictStr
+from qdrant_client._iterables import IterableToList
 from qdrant_client._numpy_vectors import NumpyVectorsToLists
 
 Payload = Dict[str, Any]
@@ -92,9 +93,9 @@ class AuditTelemetry(BaseModel):
 
 
 class Batch(BaseModel, extra="forbid"):
-    ids: List["ExtendedPointId"] = Field(..., description="")
+    ids: Annotated[Sequence["ExtendedPointId"], IterableToList] = Field(..., description="")
     vectors: Annotated["BatchVectorStruct", NumpyVectorsToLists] = Field(..., description="")
-    payloads: Optional[List["Payload"]] = Field(default=None, description="")
+    payloads: Optional[Annotated[Sequence["Payload"], IterableToList]] = Field(default=None, description="")
 
 
 class BinaryQuantization(BaseModel, extra="forbid"):
