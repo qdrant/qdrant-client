@@ -1404,6 +1404,23 @@ class LocalCollection:
         # dedup keeping the payload order: set() orders str values by the hash seed
         return list(dict.fromkeys(values))
 
+    def _fill_group_lookups(
+        self, groups: list[models.PointGroup], with_lookup: types.WithLookupInterface
+    ) -> None:
+        if isinstance(with_lookup, str):
+            with_lookup = models.WithLookup(collection=with_lookup)
+
+        records = self.retrieve(
+            ids=[group.id for group in groups],
+            with_payload=True if with_lookup.with_payload is None else with_lookup.with_payload,
+            with_vectors=with_lookup.with_vectors,
+        )
+        # Like core, key lookups by the returned point id. Retrieval normalizes UUIDs,
+        # but the group id is a payload value and must match that key exactly.
+        by_id = {record.id: record for record in records}
+        for group in groups:
+            group.lookup = by_id.get(group.id)
+
     def query_groups(
         self,
         group_by: str,
@@ -1479,23 +1496,8 @@ class LocalCollection:
 
         groups_result: list[models.PointGroup] = list(groups.values())[:limit]
 
-        if isinstance(with_lookup, str):
-            with_lookup = models.WithLookup(
-                collection=with_lookup,
-                with_payload=None,
-                with_vectors=None,
-            )
-
         if with_lookup is not None and with_lookup_collection is not None:
-            for group in groups_result:
-                lookup = with_lookup_collection.retrieve(
-                    ids=[group.id],
-                    with_payload=(
-                        True if with_lookup.with_payload is None else with_lookup.with_payload
-                    ),
-                    with_vectors=with_lookup.with_vectors,
-                )
-                group.lookup = next(iter(lookup), None)
+            with_lookup_collection._fill_group_lookups(groups_result, with_lookup)
 
         return models.GroupsResult(groups=groups_result)
 
@@ -1552,23 +1554,8 @@ class LocalCollection:
 
         groups_result: list[models.PointGroup] = list(groups.values())[:limit]
 
-        if isinstance(with_lookup, str):
-            with_lookup = models.WithLookup(
-                collection=with_lookup,
-                with_payload=None,
-                with_vectors=None,
-            )
-
         if with_lookup is not None and with_lookup_collection is not None:
-            for group in groups_result:
-                lookup = with_lookup_collection.retrieve(
-                    ids=[group.id],
-                    with_payload=(
-                        True if with_lookup.with_payload is None else with_lookup.with_payload
-                    ),
-                    with_vectors=with_lookup.with_vectors,
-                )
-                group.lookup = next(iter(lookup), None)
+            with_lookup_collection._fill_group_lookups(groups_result, with_lookup)
 
         return models.GroupsResult(groups=groups_result)
 

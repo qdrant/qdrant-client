@@ -431,6 +431,38 @@ def test_group_search_value_types():
         } == expected_groups
 
 
+def test_group_lookup_matches_the_original_group_id():
+    # Point requests accept several spellings of a UUID. Group ids are payload values,
+    # and only the exact id of the returned document gets the lookup.
+    doc_id = "7fc74851-4d32-42c3-a273-3075a2f78901"
+    group_ids = [doc_id.upper(), doc_id.replace("-", ""), doc_id, 7, "7"]
+    chunks = [
+        models.PointStruct(id=i, vector=[float(i), 1.0], payload={"doc": key})
+        for i, key in enumerate(group_ids)
+    ]
+    documents = [
+        models.PointStruct(id=doc_id, vector=[1.0, 0.0]),
+        models.PointStruct(id=7, vector=[0.0, 1.0]),
+    ]
+    config = models.VectorParams(size=2, distance=models.Distance.DOT)
+
+    for client in (init_local(), init_remote()):
+        init_client(client, chunks, vectors_config=config)
+        init_client(
+            client, documents, collection_name=LOOKUP_COLLECTION_NAME, vectors_config=config
+        )
+        result = client.query_points_groups(
+            COLLECTION_NAME, group_by="doc", query=[1.0, 0.0], with_lookup=LOOKUP_COLLECTION_NAME
+        )
+        assert {g.id: g.lookup.id if g.lookup else None for g in result.groups} == {
+            doc_id.upper(): None,
+            doc_id.replace("-", ""): None,
+            doc_id: doc_id,
+            7: 7,
+            "7": None,
+        }
+
+
 def test_group_by_array_index():
     """`group_by` paths with an array index, and values which are arrays themselves.
 
