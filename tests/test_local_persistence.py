@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from qdrant_client import AsyncQdrantClient, QdrantClient
 import qdrant_client.http.models as rest
@@ -628,6 +629,8 @@ def test_recreate_with_invalid_metadata_preserves_persisted_points(tmp_path):
             pytest.raises((TypeError, ValueError), match="serializ"),
         ):
             client.recreate_collection("c", vectors_config=vectors, metadata={"bad": object()})
+        with pytest.warns(DeprecationWarning), pytest.raises(ValidationError, match="metadata"):
+            client.recreate_collection("c", vectors_config=vectors, metadata=["x"])  # type: ignore[arg-type]
 
     with closing(QdrantClient(path=str(tmp_path))) as client:
         assert client.get_collection("c").config.metadata == {"original": True}
@@ -653,6 +656,12 @@ async def test_async_recreate_with_invalid_metadata_preserves_persisted_points(t
         ):
             await client.recreate_collection(
                 "c", vectors_config=vectors, metadata={"bad": object()}
+            )
+        with pytest.warns(DeprecationWarning), pytest.raises(ValidationError, match="metadata"):
+            await client.recreate_collection(
+                "c",
+                vectors_config=vectors,
+                metadata=["x"],  # type: ignore[arg-type]
             )
     finally:
         await client.close()
