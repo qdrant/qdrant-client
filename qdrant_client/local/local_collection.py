@@ -1090,22 +1090,15 @@ class LocalCollection:
             return fused[offset:]
 
         elif isinstance(query, models.FormulaQuery):
-            # Re-score with formula
-            rescored = self._rescore_with_formula(
+            return self._rescore_with_formula(
                 query=query,
                 prefetches_results=sources,
-                limit=limit + offset,
+                limit=limit,
+                offset=offset,
+                score_threshold=score_threshold,
                 with_payload=with_payload,
                 with_vectors=with_vectors,
             )
-
-            rescored = [
-                point
-                for point in rescored
-                if score_threshold is None or point.score >= score_threshold
-            ]
-
-            return rescored[offset:]
         else:
             # Re-score with vector
             sources_ids = set()
@@ -2653,6 +2646,8 @@ class LocalCollection:
         query: models.FormulaQuery,
         prefetches_results: list[list[models.ScoredPoint]],
         limit: int,
+        offset: int,
+        score_threshold: float | None,
         with_payload: types.WithPayloadInterface,
         with_vectors: types.WithVector,
     ) -> list[models.ScoredPoint]:
@@ -2690,12 +2685,14 @@ class LocalCollection:
                 score_f32 = np.float32(score)
                 if not np.isfinite(score_f32):
                     raise_non_finite_error(f"{score} as f32 = {score_f32}")
-            rescored.append((float(score_f32), point_id))
+            score = float(score_f32)
+            if score_threshold is None or score >= score_threshold:
+                rescored.append((score, point_id))
 
         # Key only on score so equal scores retain the first-seen prefetch order.
-        top = heapq.nlargest(limit, rescored, key=lambda item: item[0])
+        top = heapq.nlargest(limit + offset, rescored, key=lambda item: item[0])
         results = []
-        for score, point_id in top:
+        for score, point_id in top[offset:]:
             internal_id = self.ids[point_id]
             results.append(
                 construct(

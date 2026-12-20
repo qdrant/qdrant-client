@@ -139,8 +139,21 @@ def test_formula_rejects_invalid_slice(
         )
 
 
+@pytest.mark.parametrize(
+    "offset, threshold, expected",
+    [
+        (0, None, [(1, 2.0), (7, 1.0)]),
+        (1, None, [(7, 1.0), (3, 1.0)]),
+        (3, None, [(9, 1.0)]),
+        (4, None, []),
+        (1, 2.0, []),
+    ],
+)
 def test_formula_rerank_keeps_prefetch_order_and_projects_only_selected_vectors(
     monkeypatch: pytest.MonkeyPatch,
+    offset: int,
+    threshold: float | None,
+    expected: list[tuple[int, float]],
 ) -> None:
     client = QdrantClient(":memory:")
     client.create_collection(
@@ -178,13 +191,16 @@ def test_formula_rerank_keeps_prefetch_order_and_projects_only_selected_vectors(
         ],
         query=models.FormulaQuery(formula="boost"),
         limit=2,
+        offset=offset,
+        score_threshold=threshold,
         with_payload=["source"],
         with_vectors=True,
     ).points
-    # The last candidate wins. The first prefetch breaks the tie for the remaining slot.
-    assert [(hit.id, hit.score) for hit in hits] == [(1, 2.0), (7, 1.0)]
-    assert projected == [1, 7]
-    assert hits[0].vector == [1.0, 4.0]
-    assert hits[0].payload == {"source": {"line": 1}}
-    hits[0].payload["source"]["line"] = 99
-    assert client.retrieve("chunks", [1])[0].payload == {"boost": 2, "source": {"line": 1}}
+    # The last candidate wins. Tied points keep their prefetch order across pages.
+    assert [(hit.id, hit.score) for hit in hits] == expected
+    assert projected == [point_id for point_id, _ in expected]
+    if offset == 0:
+        assert hits[0].vector == [1.0, 4.0]
+        assert hits[0].payload == {"source": {"line": 1}}
+        hits[0].payload["source"]["line"] = 99
+        assert client.retrieve("chunks", [1])[0].payload == {"boost": 2, "source": {"line": 1}}
