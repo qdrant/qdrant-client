@@ -1,3 +1,5 @@
+import math
+
 from qdrant_client.http import models
 
 
@@ -12,6 +14,12 @@ def reciprocal_rank_fusion(
 ) -> list[models.ScoredPoint]:
     if weights is not None and len(weights) != len(responses):
         raise ValueError("Length of weights must match the number of responses in RRF")
+
+    # The server rejects non-finite weights. Without this check a NaN weight
+    # silently turns every fused score into NaN, and an infinite weight with
+    # k = 1 divides by zero in compute_score below.
+    if weights is not None and not all(math.isfinite(weight) for weight in weights):
+        raise ValueError(f"RRF weights must be finite, got {weights}")
 
     ranking_constant = (
         ranking_constant_k if ranking_constant_k is not None else DEFAULT_RANKING_CONSTANT_K
