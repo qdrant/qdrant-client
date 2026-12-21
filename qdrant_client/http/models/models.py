@@ -94,7 +94,19 @@ class AuditTelemetry(BaseModel):
 class Batch(BaseModel, extra="forbid"):
     ids: List["ExtendedPointId"] = Field(..., description="")
     vectors: Annotated["BatchVectorStruct", NumpyVectorsToLists] = Field(..., description="")
-    payloads: Optional[List["Payload"]] = Field(default=None, description="")
+    payloads: Optional[List[Optional["Payload"]]] = Field(default=None, description="")
+
+
+class BatchErrorMode(str, Enum):
+    """
+    Defines how an error in one of the queries of a batch affects the whole batch  * `fail_batch` - default, an error in any query fails the whole batch request * `fail_query` - an error caused by a query itself (e.g. a referenced point is not found) fails only that query. Its result is returned with empty `points` and the `error` field set, other queries are executed normally. Errors not related to a specific query (e.g. timeout, unavailable shards, strict mode) still fail the whole batch.
+    """
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+    BATCH = "fail_batch"
+    QUERY = "fail_query"
 
 
 class BinaryQuantization(BaseModel, extra="forbid"):
@@ -303,6 +315,10 @@ class CollectionConfig(BaseModel):
         default=None,
         description="Arbitrary JSON metadata for the collection This can be used to store application-specific information such as creation time, migration data, inference model info, etc.",
     )
+    rescoring_strategy: Optional["RescoringStrategy"] = Field(
+        default=None,
+        description="How a search that rescores quantized results splits the rescoring across segments. Not shown if `auto`, the strategy recommended by this version (`by_shard`).",
+    )
 
 
 class CollectionConfigTelemetry(BaseModel):
@@ -314,6 +330,7 @@ class CollectionConfigTelemetry(BaseModel):
     strict_mode_config: Optional["StrictModeConfigOutput"] = Field(default=None, description="")
     uuid: Optional[UUID] = Field(default=None, description="")
     metadata: Optional["Payload"] = Field(default=None, description="Arbitrary JSON metadata for the collection")
+    rescoring_strategy: "RescoringStrategy" = Field(..., description="")
 
 
 class CollectionDescription(BaseModel):
@@ -596,6 +613,10 @@ class CreateCollection(BaseModel, extra="forbid"):
     )
     payload: Optional["PayloadStorageParams"] = Field(default=None, description="Configuration of the payload storage")
     id_tracker: Optional["IdTrackerParams"] = Field(default=None, description="Configuration of the point id tracker")
+    rescoring_strategy: Optional["RescoringStrategy"] = Field(
+        default=None,
+        description="How a search that rescores quantized results splits the rescoring across segments. Default: `auto`, the strategy recommended by this version (`by_shard`).",
+    )
     hnsw_config: Optional["HnswConfigDiff"] = Field(
         default=None,
         description="Custom params for HNSW index. If none - values from service configuration file are used.",
@@ -702,6 +723,21 @@ class DatetimeRange(BaseModel, extra="forbid"):
     gt: Optional[Union[datetime, date]] = Field(default=None, description="point.key &gt; range.gt")
     gte: Optional[Union[datetime, date]] = Field(default=None, description="point.key &gt;= range.gte")
     lte: Optional[Union[datetime, date]] = Field(default=None, description="point.key &lt;= range.lte")
+
+
+class Dbsf(BaseModel, extra="forbid"):
+    """
+    Parameters for Distribution-Based Score Fusion
+    """
+
+    weights: Optional[List[float]] = Field(
+        default=None,
+        description="Weights for each prefetch source. Normalized scores of each prefetch are multiplied by its weight before being summed. Higher weight gives more influence on the final ranking. If not specified, all prefetches are weighted equally. The number of weights should match the number of prefetches. Weights must be non-negative.",
+    )
+
+
+class DbsfQuery(BaseModel, extra="forbid"):
+    dbsf: "Dbsf" = Field(..., description="")
 
 
 class DecayParamsExpression(BaseModel, extra="forbid"):
@@ -889,6 +925,10 @@ class DistributedReplicaTelemetry(BaseModel):
     partial_snapshot: Optional["PartialSnapshotTelemetry"] = Field(
         default=None, description="Partial snapshot telemetry"
     )
+    history: Optional["ShardHistory"] = Field(
+        default=None,
+        description="History of the replica&#x27;s data, as generations of updates. Replicas that share a generation have the same data up to where it ends on either of them, so they can be synced with partial snapshots.",
+    )
 
 
 class DistributedShardTelemetry(BaseModel):
@@ -914,7 +954,7 @@ class DivParams(BaseModel, extra="forbid"):
 
 class Document(BaseModel, extra="forbid"):
     """
-    WARN: Work-in-progress, unimplemented  Text document for embedding. Requires inference infrastructure, unimplemented.
+    Text document to be embedded into a vector by the specified model.  The `qdrant/bm25` model is computed by Qdrant itself and works everywhere. Other models require Qdrant Cloud Inference.
     """
 
     text: str = Field(
@@ -926,7 +966,7 @@ class Document(BaseModel, extra="forbid"):
     )
     options: Optional["DocumentOptions"] = Field(
         default=None,
-        description="Additional options for the model, will be passed to the inference service as-is. See model cards for available options.",
+        description="Additional options for the model. For the `qdrant/bm25` model, these are the BM25 parameters. For other models, they are passed to the inference service as-is; see model cards for available options.",
     )
 
 
@@ -1034,17 +1074,21 @@ class FeatureFlags(BaseModel):
         default=True,
         description="Send the payload of a raw point as the byte blob it is stored as, so the sending node does not parse it and neither node builds a protobuf value tree for it. The receiving node still parses the blob, once, when the operation is applied. Only has an effect on points transferred raw, see [`Self::transfer_raw_points`].  Read on the sending side only: nodes accept raw payloads regardless.",
     )
-    persist_proxy_segments: Optional[bool] = Field(
-        default=False,
-        description="Persist proxy segment changes on disk. Prevents pinning the WAL while proxy segments are open. Replays the persisted changes on startup to guarantee data consistency. Required for serverless deployments where storage and compute is separated.",
-    )
     combined_vector_storage: Optional[bool] = Field(
         default=True,
         description="When `hnsw_config.inline_storage` enabled, use the `GraphInline` vector storage (aka inline-storage without standalone vector storage) for new segments.  Existing `GraphInline` segments are always readable, regardless of this flag.",
     )
+    versioned_deletes: Optional[bool] = Field(
+        default=False,
+        description="Record the version of every delete, in formats older readers cannot parse: versioned delete entries in appendable mappings logs, and a delete log next to the deleted mask of immutable segments, which takes their deletes in place of the mask. Followers use the versions to never apply the delete of a moved point before they see its new copy. Gates writing only: both formats are always read, and the deletes of an immutable segment are the union of its mask and its log.",
+    )
+    pipnn_graph_building: Optional[bool] = Field(
+        default=True,
+        description="Build the main HNSW graph of large segments with PiPNN instead of inserting point by point. When disabled, PiPNN is *never* used and graphs are built with HNSW, whatever the `indexing_algorithm` of the HNSW config. When enabled, the `auto` algorithm uses PiPNN where it applies: segments that are large enough, have no older graph to build from, and whose vectors support it. Only changes how graphs are built: the resulting graph has the same format either way.  Enabled by default.",
+    )
     serverless_compatible: Optional[bool] = Field(
         default=False,
-        description="Serverless-compatible deployment mode. Implies [`Self::write_segment_manifest`], [`Self::append_only_mutations`], [`Self::compact_bitmask`], [`Self::append_only_storages`], [`Self::compact_logstore_tracker`] and [`Self::persist_proxy_segments`].  Note that this will only be applied when passed into [`init_feature_flags`].",
+        description="Serverless-compatible deployment mode. Implies [`Self::write_segment_manifest`], [`Self::append_only_mutations`], [`Self::compact_bitmask`], [`Self::append_only_storages`], [`Self::compact_logstore_tracker`] and [`Self::versioned_deletes`].  Note that this will only be applied when passed into [`init_feature_flags`].",
     )
 
 
@@ -1168,7 +1212,10 @@ class GeoDistance(BaseModel, extra="forbid"):
 
 class GeoDistanceParams(BaseModel, extra="forbid"):
     origin: "GeoPoint" = Field(..., description="")
-    to: str = Field(..., description="Payload field with the destination geo point")
+    to: str = Field(
+        ...,
+        description="Payload field with the destination geo point. If the field holds several geo points, the distance to the nearest one is used",
+    )
 
 
 class GeoIndexParams(BaseModel, extra="forbid"):
@@ -1262,15 +1309,39 @@ class HardwareUsage(BaseModel):
     Usage of the hardware resources, spent to process the request
     """
 
-    cpu: int = Field(..., description="Usage of the hardware resources, spent to process the request")
-    payload_io_read: int = Field(..., description="Usage of the hardware resources, spent to process the request")
-    payload_io_write: int = Field(..., description="Usage of the hardware resources, spent to process the request")
-    payload_index_io_read: int = Field(..., description="Usage of the hardware resources, spent to process the request")
-    payload_index_io_write: int = Field(
-        ..., description="Usage of the hardware resources, spent to process the request"
+    cpu: Optional[int] = Field(
+        default=None, description="Usage of the hardware resources, spent to process the request"
     )
-    vector_io_read: int = Field(..., description="Usage of the hardware resources, spent to process the request")
-    vector_io_write: int = Field(..., description="Usage of the hardware resources, spent to process the request")
+    payload_io_read: Optional[int] = Field(
+        default=None, description="Usage of the hardware resources, spent to process the request"
+    )
+    payload_io_write: Optional[int] = Field(
+        default=None, description="Usage of the hardware resources, spent to process the request"
+    )
+    payload_index_io_read: Optional[int] = Field(
+        default=None, description="Usage of the hardware resources, spent to process the request"
+    )
+    payload_index_io_write: Optional[int] = Field(
+        default=None, description="Usage of the hardware resources, spent to process the request"
+    )
+    vector_io_read: Optional[int] = Field(
+        default=None, description="Usage of the hardware resources, spent to process the request"
+    )
+    vector_io_write: Optional[int] = Field(
+        default=None, description="Usage of the hardware resources, spent to process the request"
+    )
+    remote_io_cached_read: Optional[int] = Field(
+        default=None, description="Usage of the hardware resources, spent to process the request"
+    )
+    remote_io_non_cached_read: Optional[int] = Field(
+        default=None, description="Usage of the hardware resources, spent to process the request"
+    )
+    updated_bytes: Optional[int] = Field(
+        default=None, description="Usage of the hardware resources, spent to process the request"
+    )
+    updated_indexed_bytes: Optional[int] = Field(
+        default=None, description="Usage of the hardware resources, spent to process the request"
+    )
 
 
 class HasIdCondition(BaseModel, extra="forbid"):
@@ -1298,9 +1369,9 @@ class HnswConfig(BaseModel):
         ...,
         description="Number of edges per node in the index graph. Larger the value - more accurate the search, more space required. Set to 0 to disable the main HNSW graph. Additional payload-aware links may still be built when the effective payload M is positive (see payload_m). This setting alone does not guarantee exact search.",
     )
-    ef_construct: int = Field(
-        ...,
-        description="Number of neighbours to consider during the index building. Larger the value - more accurate the search, more time required to build index.",
+    ef_construct: Optional[int] = Field(
+        default=None,
+        description="Number of neighbours to consider during the index building. Larger the value - more accurate the search, more time required to build index. If unset, derived from `indexing_effort`: 64 for `low`, 100 for `medium`, 200 for `high`, 400 for `xhigh`.",
     )
     full_scan_threshold: int = Field(
         ...,
@@ -1326,6 +1397,13 @@ class HnswConfig(BaseModel):
         default=None,
         description="Store copies of original and quantized vectors within the HNSW index file. Default: false. Enabling this option will trade the search speed for disk usage by reducing amount of random seeks during the search. Requires quantized vectors to be enabled. Multi-vectors are not supported.",
     )
+    indexing_algorithm: Optional["IndexingAlgorithm"] = Field(
+        default=None, description="Algorithm that builds the graph. Default: `auto`."
+    )
+    indexing_effort: Optional["IndexingEffort"] = Field(
+        default=None,
+        description="How much work the graph build may spend on quality. Sets the parameters of graphs built by PiPNN, and the default `ef_construct` of graphs built by HNSW. Default: `medium`.",
+    )
 
 
 class HnswConfigDiff(BaseModel, extra="forbid"):
@@ -1335,7 +1413,7 @@ class HnswConfigDiff(BaseModel, extra="forbid"):
     )
     ef_construct: Optional[int] = Field(
         default=None,
-        description="Number of neighbours to consider during the index building. Larger the value - more accurate the search, more time required to build the index.",
+        description="Number of neighbours to consider during the index building. Larger the value - more accurate the search, more time required to build the index. If unset, derived from `indexing_effort`: 64 for `low`, 100 for `medium`, 200 for `high`, 400 for `xhigh`.",
     )
     full_scan_threshold: Optional[int] = Field(
         default=None,
@@ -1360,6 +1438,13 @@ class HnswConfigDiff(BaseModel, extra="forbid"):
     inline_storage: Optional[bool] = Field(
         default=None,
         description="Store copies of original and quantized vectors within the HNSW index file. Default: false. Enabling this option will trade the search speed for disk usage by reducing amount of random seeks during the search. Requires quantized vectors to be enabled. Multi-vectors are not supported.",
+    )
+    indexing_algorithm: Optional["IndexingAlgorithm"] = Field(
+        default=None, description="Algorithm that builds the graph. Default: `auto`."
+    )
+    indexing_effort: Optional["IndexingEffort"] = Field(
+        default=None,
+        description="How much work the graph build may spend on quality. Sets the parameters of graphs built by PiPNN, and the default `ef_construct` of graphs built by HNSW. Default: `medium`.",
     )
 
 
@@ -1402,7 +1487,7 @@ class IdfScope(str, Enum):
 
 class Image(BaseModel, extra="forbid"):
     """
-    WARN: Work-in-progress, unimplemented  Image object for embedding. Requires inference infrastructure, unimplemented.
+    Image to be embedded into a vector by the specified model.  Requires Qdrant Cloud Inference.
     """
 
     image: Any = Field(..., description="Image data: base64 encoded image or an URL")
@@ -1445,9 +1530,35 @@ class IndexesOneOf1(BaseModel):
     )
 
 
+class IndexingAlgorithm(str, Enum):
+    """
+    Algorithm that builds the HNSW graph. Searches work the same way on graphs built by any of them.  * `auto` - Pick per segment: PiPNN for the main graph of large segments with vectors it supports, HNSW otherwise. Default.  * `hnsw` - Insert the points one by one into the graph. `ef_construct` controls the quality.
+    """
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+    AUTO = "auto"
+    HNSW = "hnsw"
+
+
+class IndexingEffort(str, Enum):
+    """
+    How much work the graph build may spend on quality. Higher efforts take longer to build and give more accurate searches.  Sets the parameters of graphs built by PiPNN, and the default `ef_construct` of graphs built by HNSW. An `ef_construct` set explicitly takes precedence.
+    """
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    XHIGH = "xhigh"
+
+
 class InferenceObject(BaseModel, extra="forbid"):
     """
-    WARN: Work-in-progress, unimplemented  Custom object for embedding. Requires inference infrastructure, unimplemented.
+    Custom object to be embedded into a vector by the specified model.  Requires Qdrant Cloud Inference.
     """
 
     object: Any = Field(
@@ -1485,68 +1596,68 @@ class InlineResponse20010(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["CollectionClusterInfo"] = Field(default=None, description="")
+    result: Optional["CollectionExistence"] = Field(default=None, description="")
 
 
 class InlineResponse20011(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["OptimizationsResponse"] = Field(default=None, description="")
+    result: Optional["CollectionClusterInfo"] = Field(default=None, description="")
 
 
 class InlineResponse20012(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["CollectionsAliasesResponse"] = Field(default=None, description="")
+    result: Optional["OptimizationsResponse"] = Field(default=None, description="")
 
 
 class InlineResponse20013(BaseModel):
+    usage: Optional["Usage"] = Field(default=None, description="")
+    time: Optional[float] = Field(default=None, description="Time spent to process this request")
+    status: Optional[str] = Field(default=None, description="")
+    result: Optional["CollectionsAliasesResponse"] = Field(default=None, description="")
+
+
+class InlineResponse20014(BaseModel):
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
     result: Optional[bool] = Field(default=None, description="")
 
 
-class InlineResponse20014(BaseModel):
+class InlineResponse20015(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
     result: Optional[List["SnapshotDescription"]] = Field(default=None, description="")
 
 
-class InlineResponse20015(BaseModel):
+class InlineResponse20016(BaseModel):
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
     result: Optional["SnapshotDescription"] = Field(default=None, description="")
-
-
-class InlineResponse20016(BaseModel):
-    usage: Optional["Usage"] = Field(default=None, description="")
-    time: Optional[float] = Field(default=None, description="Time spent to process this request")
-    status: Optional[str] = Field(default=None, description="")
-    result: Optional["Record"] = Field(default=None, description="")
 
 
 class InlineResponse20017(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional[List["Record"]] = Field(default=None, description="")
+    result: Optional["Record"] = Field(default=None, description="")
 
 
 class InlineResponse20018(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional[List["UpdateResult"]] = Field(default=None, description="")
+    result: Optional[List["Record"]] = Field(default=None, description="")
 
 
 class InlineResponse20019(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["ScrollResult"] = Field(default=None, description="")
+    result: Optional[List["UpdateResult"]] = Field(default=None, description="")
 
 
 class InlineResponse2002(BaseModel):
@@ -1560,45 +1671,52 @@ class InlineResponse20020(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["CountResult"] = Field(default=None, description="")
+    result: Optional["ScrollResult"] = Field(default=None, description="")
 
 
 class InlineResponse20021(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["FacetResponse"] = Field(default=None, description="")
+    result: Optional["CountResult"] = Field(default=None, description="")
 
 
 class InlineResponse20022(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["QueryResponse"] = Field(default=None, description="")
+    result: Optional["FacetResponse"] = Field(default=None, description="")
 
 
 class InlineResponse20023(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional[List["QueryResponse"]] = Field(default=None, description="")
+    result: Optional["QueryResponse"] = Field(default=None, description="")
 
 
 class InlineResponse20024(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["GroupsResult"] = Field(default=None, description="")
+    result: Optional[List["QueryResponse"]] = Field(default=None, description="")
 
 
 class InlineResponse20025(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["SearchMatrixPairsResponse"] = Field(default=None, description="")
+    result: Optional["GroupsResult"] = Field(default=None, description="")
 
 
 class InlineResponse20026(BaseModel):
+    usage: Optional["Usage"] = Field(default=None, description="")
+    time: Optional[float] = Field(default=None, description="Time spent to process this request")
+    status: Optional[str] = Field(default=None, description="")
+    result: Optional["SearchMatrixPairsResponse"] = Field(default=None, description="")
+
+
+class InlineResponse20027(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
@@ -1623,35 +1741,35 @@ class InlineResponse2005(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["QuotaStatus"] = Field(default=None, description="")
+    result: Optional["SharedIndexingStatus"] = Field(default=None, description="")
 
 
 class InlineResponse2006(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["CollectionsResponse"] = Field(default=None, description="")
+    result: Optional["QuotaStatus"] = Field(default=None, description="")
 
 
 class InlineResponse2007(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["CollectionInfo"] = Field(default=None, description="")
+    result: Optional["CollectionsResponse"] = Field(default=None, description="")
 
 
 class InlineResponse2008(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["UpdateResult"] = Field(default=None, description="")
+    result: Optional["CollectionInfo"] = Field(default=None, description="")
 
 
 class InlineResponse2009(BaseModel):
     usage: Optional["Usage"] = Field(default=None, description="")
     time: Optional[float] = Field(default=None, description="Time spent to process this request")
     status: Optional[str] = Field(default=None, description="")
-    result: Optional["CollectionExistence"] = Field(default=None, description="")
+    result: Optional["UpdateResult"] = Field(default=None, description="")
 
 
 class InlineResponse202(BaseModel):
@@ -1823,6 +1941,10 @@ class LocalShardTelemetry(BaseModel):
     async_scorer: Optional[bool] = Field(default=None, description="")
     indexed_only_excluded_vectors: Optional[Dict[str, int]] = Field(default=None, description="")
     update_queue: Optional["ShardUpdateQueueInfo"] = Field(default=None, description="Update queue status")
+    history: Optional["ShardHistory"] = Field(
+        default=None,
+        description="History of the shard&#x27;s data, as generations of updates. Replicas that share a generation have the same data up to where it ends on either of them, so they can be synced with partial snapshots.",
+    )
 
 
 class Log10Expression(BaseModel, extra="forbid"):
@@ -2508,6 +2630,21 @@ class Prefetch(BaseModel, extra="forbid"):
     )
 
 
+class PrefetchResult(BaseModel):
+    """
+    Result of a point in a single prefetch of a query
+    """
+
+    score: Optional[float] = Field(
+        default=None,
+        description="Score the point had in this prefetch, before it was rescored by the parent query. `null` if this prefetch does not produce a score (order by, sample, no query).",
+    )
+    prefetch: Optional[List[Optional["PrefetchResult"]]] = Field(
+        default=None,
+        description="Results of the inner prefetches of this prefetch, in request order. Absent if this prefetch has no inner prefetches. `null` if the point did not come out of that inner prefetch.",
+    )
+
+
 class ProductQuantization(BaseModel, extra="forbid"):
     product: "ProductQuantizationConfig" = Field(..., description="")
 
@@ -2549,6 +2686,32 @@ class QuantizationSearchParams(BaseModel, extra="forbid"):
         default=None,
         description="Oversampling factor for quantization. Default is 1.0.  Defines how many extra vectors should be preselected using quantized index, and then re-scored using original vectors.  For example, if `oversampling` is 2.4 and `limit` is 100, then 240 vectors will be preselected using quantized index, and then top-100 will be returned after re-scoring.",
     )
+
+
+class QueryBatchError(BaseModel):
+    """
+    Error of a single query in a batch
+    """
+
+    code: "QueryBatchErrorCode" = Field(..., description="Error of a single query in a batch")
+    message: str = Field(..., description="Human-readable description of the error")
+    point_id: Optional["ExtendedPointId"] = Field(
+        default=None, description="ID of the point which was not found, if `code` is `point_not_found`"
+    )
+
+
+class QueryBatchErrorCode(str, Enum):
+    """
+    Category of an error of a single query in a batch  * `point_not_found` - a point referenced by the query (e.g. as a recommend example) does not exist * `not_found` - some other object referenced by the query does not exist * `bad_request` - the query is invalid * `other` - any other error
+    """
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+    POINT_NOT_FOUND = "point_not_found"
+    NOT_FOUND = "not_found"
+    BAD_REQUEST = "bad_request"
+    OTHER = "other"
 
 
 class QueryGroupsRequest(BaseModel, extra="forbid"):
@@ -2628,14 +2791,25 @@ class QueryRequest(BaseModel, extra="forbid"):
         default=None,
         description="The location to use for IDs lookup, if not specified - use the current collection and the &#x27;using&#x27; vector Note: the other collection vectors should have the same vector size as the &#x27;using&#x27; vector in the current collection",
     )
+    with_prefetch_scores: Optional["WithPrefetchScores"] = Field(
+        default=None,
+        description="Options for returning the score of each point in every prefetch of the request. Default is false. The scores are returned in the `prefetch` field of each point, in the same shape as the request&#x27;s `prefetch`.",
+    )
 
 
 class QueryRequestBatch(BaseModel, extra="forbid"):
     searches: List["QueryRequest"] = Field(..., description="")
+    on_error: Optional["BatchErrorMode"] = Field(
+        default=None, description="What to do if one of the queries in the batch fails. Default: `fail_batch`"
+    )
 
 
 class QueryResponse(BaseModel):
     points: List["ScoredPoint"] = Field(..., description="")
+    error: Optional["QueryBatchError"] = Field(
+        default=None,
+        description="Error of this query, if it failed. Only set in batch responses requested with `on_error: fail_query`.",
+    )
 
 
 class QuotaConfig(BaseModel, extra="forbid"):
@@ -2910,6 +3084,19 @@ class RequestsTelemetry(BaseModel):
     grpc: "GrpcTelemetry" = Field(..., description="")
 
 
+class RescoringStrategy(str, Enum):
+    """
+    How a search that rescores quantized results with the original vectors splits the rescoring work across the segments of a shard.  Transitional setting: it lets existing collections keep their search results while new collections use `by_shard`. It is expected to be deprecated in a future release.  * `auto` - Not chosen by the user: the strategy recommended by this Qdrant version. `by_shard`, except that a segment whose original vectors are kept in RAM (not `memory: cold`) rescores by itself its probabilistic share of `oversampling * limit`, when the search is sampled over several segments. Default for new collections. Not shown in collection info.  * `by_segment` - Each segment returns up to `limit` points, raised to `hnsw_ef`, and rescores `oversampling` times that many candidates. A shard with many segments reads many more original vectors than `oversampling * limit`. Collections created before this setting existed use it.  * `by_shard` - `oversampling` applies to the shard: segments return their best candidates by quantized score, the shard keeps the best `oversampling * limit` of them and rescores only those with the original vectors.
+    """
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+    AUTO = "auto"
+    BY_SEGMENT = "by_segment"
+    BY_SHARD = "by_shard"
+
+
 class ReshardingDirection(str, Enum):
     """
     Resharding direction, scale up or down in number of shards  - `up` - Scale up, add a new shard  - `down` - Scale down, remove a shard
@@ -3044,6 +3231,10 @@ class ScoredPoint(BaseModel):
     vector: Optional["VectorStructOutput"] = Field(default=None, description="Vector of the point")
     shard_key: Optional["ShardKey"] = Field(default=None, description="Shard Key")
     order_value: Optional["OrderValue"] = Field(default=None, description="Order-by value")
+    prefetch: Optional[List[Optional["PrefetchResult"]]] = Field(
+        default=None,
+        description="Results of the point in each prefetch of the request, returned if `with_prefetch_scores` is enabled. Element `i` belongs to the prefetch `i` of the request. `null` if the point did not come out of that prefetch.",
+    )
 
 
 class ScrollRequest(BaseModel, extra="forbid"):
@@ -3128,7 +3319,7 @@ class SearchParams(BaseModel, extra="forbid"):
     )
     exact: Optional[bool] = Field(
         default=False,
-        description="Search without approximation. If set to true, search may run long but with exact results.",
+        description="Search without approximation. If set to true, search may run long but with exact results. Cannot be used together with `max_sparse_dims`.",
     )
     quantization: Optional["QuantizationSearchParams"] = Field(default=None, description="Quantization params")
     indexed_only: Optional[bool] = Field(
@@ -3139,6 +3330,10 @@ class SearchParams(BaseModel, extra="forbid"):
     idf: Optional["IdfParams"] = Field(
         default=None,
         description="Which population IDF statistics are computed over. By default (or with explicit `&quot;global&quot;`) statistics are collection-wide. Only applicable to sparse vectors with the IDF modifier enabled, and to BM25 over a text index.",
+    )
+    max_sparse_dims: Optional[int] = Field(
+        default=None,
+        description="Only applicable to sparse vectors. Keep only the provided number of dimensions from the query. Dimensions are selected by largest absolute weight. This parameter enables approximate sparse search (Qdrant&#x27;s default is exact): use with caution. Cannot be used together with `exact`.",
     )
 
 
@@ -3243,6 +3438,17 @@ class SetPayloadOperation(BaseModel, extra="forbid"):
     set_payload: "SetPayload" = Field(..., description="")
 
 
+class SetSharedIndexing(BaseModel, extra="forbid"):
+    """
+    Body of `PUT /cluster/settings/shared_indexing`. Only the switch: the indexing service and its parameters are configured in the settings, and unknown fields are rejected rather than silently ignored.
+    """
+
+    enabled: bool = Field(
+        ...,
+        description="Let new index builds go to the shared indexing service, or keep them local. Builds already running on the service are not affected.",
+    )
+
+
 class ShardCleanStatusFailedTelemetry(BaseModel):
     reason: str = Field(..., description="")
 
@@ -3263,6 +3469,23 @@ class ShardCleanStatusTelemetryOneOf1(BaseModel):
 
 class ShardCleanStatusTelemetryOneOf2(BaseModel):
     failed: "ShardCleanStatusFailedTelemetry" = Field(..., description="")
+
+
+class ShardGeneration(BaseModel):
+    id: UUID = Field(..., description="Random id of the generation")
+    start: int = Field(..., description="Version the generation starts at. It covers the versions above it.")
+
+
+class ShardHistory(BaseModel):
+    """
+    Generations of a shard, with the version they were judged against. Both are needed to tell how much history two replicas share.
+    """
+
+    version: int = Field(..., description="Highest segment version of the shard")
+    generations: List["ShardGeneration"] = Field(
+        ...,
+        description="Generations of the shard, oldest first, without an empty last generation. Each covers the versions above its start, up to the start of the next one, or up to `version` for the last.",
+    )
 
 
 class ShardKeyDescription(BaseModel):
@@ -3350,6 +3573,21 @@ class ShardUpdateQueueInfo(BaseModel):
 class ShardingMethod(str, Enum):
     AUTO = "auto"
     CUSTOM = "custom"
+
+
+class SharedIndexingStatus(BaseModel):
+    """
+    Response of `GET /cluster/settings/shared_indexing`.
+    """
+
+    configured: bool = Field(
+        ...,
+        description="Whether a shared indexing service is configured and usable on the peer serving the request. If not, the switch has no effect there.",
+    )
+    enabled: bool = Field(
+        ...,
+        description="Whether new index builds on the peer serving the request go to the shared indexing service: the switch set through the API, or `indexing_service.enabled_by_default` until it is set. Always `false` if the service is not configured on this peer.",
+    )
 
 
 class Slice(BaseModel, extra="forbid"):
@@ -3644,6 +3882,10 @@ class StrictModeConfig(BaseModel, extra="forbid"):
     unindexed_filtering_update: Optional[bool] = Field(
         default=None, description="Allow usage of unindexed fields in filtered updates (e.g. delete by payload)."
     )
+    require_tenant_filter: Optional[bool] = Field(
+        default=None,
+        description="Require filter-based reads (e.g. search, scroll, count, facet) to restrict results to tenants. Applies only when the collection has a payload index with `is_tenant: true`: the top-level `must` of the request filter must then contain a `match` (`value` or `any`) condition on one of the tenant keys. Reads by point id are not affected.",
+    )
     search_max_hnsw_ef: Optional[int] = Field(
         default=None, description="Max HNSW ef value allowed in search parameters."
     )
@@ -3696,6 +3938,10 @@ class StrictModeConfigOutput(BaseModel):
     )
     unindexed_filtering_update: Optional[bool] = Field(
         default=None, description="Allow usage of unindexed fields in filtered updates (e.g. delete by payload)."
+    )
+    require_tenant_filter: Optional[bool] = Field(
+        default=None,
+        description="Require filter-based reads (e.g. search, scroll, count, facet) to restrict results to tenants. Applies only when the collection has a payload index with `is_tenant: true`: the top-level `must` of the request filter must then contain a `match` (`value` or `any`) condition on one of the tenant keys. Reads by point id are not affected.",
     )
     search_max_hnsw_ef: Optional[int] = Field(default=None, description="Max HNSW value allowed in search parameters.")
     search_allow_exact: Optional[bool] = Field(default=None, description="Whether exact search is allowed or not.")
@@ -3950,6 +4196,10 @@ class UpdateCollection(BaseModel, extra="forbid"):
     metadata: Optional["Payload"] = Field(
         default=None,
         description="Metadata to update for the collection. If provided, this will merge with existing metadata. Individual keys can be removed by setting their value to `null`.",
+    )
+    rescoring_strategy: Optional["RescoringStrategy"] = Field(
+        default=None,
+        description="How a search that rescores quantized results splits the rescoring across segments. Takes effect on the next search; nothing is rebuilt. `auto` returns to the strategy recommended by this version. If none - it is left unchanged.",
     )
 
 
@@ -4435,6 +4685,7 @@ Query = Union[
     OrderByQuery,
     FusionQuery,
     RrfQuery,
+    DbsfQuery,
     FormulaQuery,
     SampleQuery,
     RelevanceFeedbackQuery,
@@ -4540,6 +4791,7 @@ WithLookupInterface = Union[
     StrictStr,
     WithLookup,
 ]
+WithPrefetchScores = Union[StrictBool,]
 WithVector = Union[
     StrictBool,
     List[StrictStr],

@@ -1,9 +1,13 @@
 import base64
 import dbm
+import enum
+import io
 import pickle
 import sqlite3
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
+
+from pydantic import BaseModel
 
 from qdrant_client.http import models
 from qdrant_client._pydantic_compat import construct
@@ -12,6 +16,47 @@ from qdrant_client.local.utils import normalize_point_id
 
 STORAGE_FILE_NAME_OLD = "storage.dbm"
 STORAGE_FILE_NAME = "storage.sqlite"
+
+MODELS_MODULE = models.PointStruct.__module__
+# Besides models, points written by older versions can hold these payload values, and sets
+# pickled with a protocol older than 4
+ALLOWED_GLOBALS = {
+    ("builtins", "frozenset"),
+    ("builtins", "set"),
+    ("datetime", "date"),
+    ("datetime", "datetime"),
+    ("datetime", "time"),
+    ("datetime", "timedelta"),
+    ("datetime", "timezone"),
+    ("decimal", "Decimal"),
+    ("uuid", "UUID"),
+}
+
+
+class PointUnpickler(pickle.Unpickler):
+    """Unpickles stored points, but refuses any other object, which could run code on load"""
+
+    def find_class(self, module: str, name: str) -> Any:
+        if module == MODELS_MODULE:
+            cls = super().find_class(module, name)
+            if (
+                isinstance(cls, type)
+                and cls.__module__ == module
+                and issubclass(cls, (BaseModel, enum.Enum))
+            ):
+                return cls
+        elif (module, name) in ALLOWED_GLOBALS:
+            return super().find_class(module, name)
+        raise pickle.UnpicklingError(
+            f"Can't load a stored point that refers to {module}.{name}: local storage only "
+            "loads Qdrant models and plain values. qdrant-client 1.19 and older stored payload "
+            "values as given. To keep such points, open the storage with qdrant-client 1.20.0 "
+            "and upsert them again."
+        )
+
+
+def load_point(value: bytes) -> models.PointStruct:
+    return PointUnpickler(io.BytesIO(value)).load()
 
 
 def check_legacy_storage(location: str) -> None:
@@ -27,7 +72,6 @@ def check_legacy_storage(location: str) -> None:
 
 
 class CollectionPersistence:
-    CHECK_SAME_THREAD: bool | None = None
     # pinned, since the default protocol changed from 4 to 5 in Python 3.14, and keys with it
     KEY_PICKLE_PROTOCOL = 4
 
@@ -49,25 +93,12 @@ class CollectionPersistence:
         self.location = Path(location) / STORAGE_FILE_NAME
         self.location.parent.mkdir(exist_ok=True, parents=True)
 
-        if self.CHECK_SAME_THREAD is None and force_disable_check_same_thread is False:
-            with sqlite3.connect(":memory:") as tmp_conn:
-                # it is unsafe to use `sqlite3.threadsafety` until python3.11 since it was hardcoded to 1, thus we
-                # need to fetch threadsafe with a query
-                # THREADSAFE = 0: Threads may not share the module
-                # THREADSAFE = 1: Threads may share the module, connections and cursors. Default for Linux.
-                # THREADSAFE = 2: Threads may share the module, but not connections. Default for macOS.
-                threadsafe = tmp_conn.execute(
-                    "select * from pragma_compile_options where compile_options like 'THREADSAFE=%'"
-                ).fetchone()[0]
-                self.__class__.CHECK_SAME_THREAD = threadsafe != "THREADSAFE=1"
-
-        if force_disable_check_same_thread:
-            self.__class__.CHECK_SAME_THREAD = False
-
-        self.storage = sqlite3.connect(
-            str(self.location),
-            check_same_thread=self.CHECK_SAME_THREAD,  # type: ignore
-        )
+        # `sqlite3.threadsafety` maps SQLite's THREADSAFE compile option to a DB-API level:
+        # THREADSAFE = 0 -> 0: Threads may not share the module
+        # THREADSAFE = 1 -> 3: Threads may share the module, connections and cursors. Linux default.
+        # THREADSAFE = 2 -> 1: Threads may share the module, but not connections. macOS default.
+        check_same_thread = sqlite3.threadsafety != 3 and not force_disable_check_same_thread
+        self.storage = sqlite3.connect(str(self.location), check_same_thread=check_same_thread)
 
         self._ensure_table()
         # stored keys which differ from `encode_key(point_id)`
@@ -88,9 +119,23 @@ class CollectionPersistence:
             point: point to persist
         """
         point_id = normalize_point_id(point.id)
-        point = construct(
-            models.PointStruct, id=point_id, vector=point.vector, payload=point.payload
-        )
+        vector = point.vector
+        if isinstance(vector, dict):
+            # pydantic 1 keeps float subclasses, such as np.float64, in sparse vector values,
+            # and `load` refuses them
+            vector = {
+                name: (
+                    construct(
+                        models.SparseVector,
+                        indices=value.indices,
+                        values=[float(v) for v in value.values],
+                    )
+                    if isinstance(value, models.SparseVector)
+                    else value
+                )
+                for name, value in vector.items()
+            }
+        point = construct(models.PointStruct, id=point_id, vector=vector, payload=point.payload)
         key = self.encode_key(point_id)
         value = pickle.dumps(point)
 
@@ -137,7 +182,10 @@ class CollectionPersistence:
         loaded = set()
         outdated = []
         for rowid, key, value in cursor.fetchall():
-            point = pickle.loads(value)
+            try:
+                point = load_point(value)
+            except pickle.UnpicklingError as e:
+                raise pickle.UnpicklingError(f"{self.location}: {e}") from None
             point_id = normalize_point_id(point.id)
             if point_id in loaded:
                 outdated.append(rowid)

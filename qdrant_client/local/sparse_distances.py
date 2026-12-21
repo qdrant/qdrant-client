@@ -1,10 +1,18 @@
+from bisect import bisect_left
+from itertools import permutations
 from typing import Callable, Sequence, TypeAlias
 
 import numpy as np
 
 from qdrant_client.conversions import common_types as types
 from qdrant_client.http.models import SparseVector
-from qdrant_client.local.distances import EPSILON, fast_sigmoid, scaled_fast_sigmoid
+from qdrant_client.local.distances import (
+    EPSILON,
+    NAIVE_FEEDBACK_CONFIDENCE_MARGIN,
+    NaiveFeedbackCoefficients,
+    fast_sigmoid,
+    scaled_fast_sigmoid,
+)
 from qdrant_client.local.sparse import (
     empty_sparse_vector,
     is_sorted,
@@ -88,8 +96,41 @@ class SparseContextQuery:
         )
 
 
+class SparseFeedbackItem:
+    def __init__(self, vector: SparseVector, score: float):
+        validate_sparse_vector(vector)
+        self.vector: SparseVector = sort_sparse_vector(vector)
+        self.score = score
+
+
+class SparseNaiveFeedbackQuery:
+    def __init__(
+        self,
+        target: SparseVector,
+        feedback: list[SparseFeedbackItem],
+        coefficients: NaiveFeedbackCoefficients,
+    ):
+        validate_sparse_vector(target)
+        self.target: SparseVector = sort_sparse_vector(target)
+        self.feedback = feedback
+        self.coefficients = coefficients
+
+    def transform_sparse(
+        self, foo: Callable[["SparseVector"], "SparseVector"]
+    ) -> "SparseNaiveFeedbackQuery":
+        return SparseNaiveFeedbackQuery(
+            target=foo(self.target),
+            feedback=[SparseFeedbackItem(foo(item.vector), item.score) for item in self.feedback],
+            coefficients=self.coefficients,
+        )
+
+
 SparseQueryVector: TypeAlias = (
-    SparseVector | SparseDiscoveryQuery | SparseContextQuery | SparseRecoQuery
+    SparseVector
+    | SparseDiscoveryQuery
+    | SparseContextQuery
+    | SparseRecoQuery
+    | SparseNaiveFeedbackQuery
 )
 
 
@@ -106,6 +147,7 @@ def calculate_distance_sparse(
             Simple nearest search requires `empty_is_zero` to be False, while methods like
             recommend, discovery, and context search require True.
     """
+    assert is_sorted(query), "Query sparse vector must be sorted"
     scores = []
 
     for vector in vectors:
@@ -121,25 +163,28 @@ def calculate_distance_sparse(
     return np.array(scores, dtype=np.float32)
 
 
-# Expects sorted indices
+# Expects sorted indices: stored vectors are sorted when written,
+# `calculate_distance_sparse` checks the query
 # Returns None if no overlap
 def sparse_dot_product(vector1: SparseVector, vector2: SparseVector) -> np.float32 | None:
     result = 0.0
-    i, j = 0, 0
     overlap = False
 
-    assert is_sorted(vector1), "Query sparse vector must be sorted"
-    assert is_sorted(vector2), "Sparse vector to compare with must be sorted"
-
-    while i < len(vector1.indices) and j < len(vector2.indices):
-        if vector1.indices[i] == vector2.indices[j]:
+    # Probe the longer vector from the previous match instead of walking its gaps.
+    if len(vector1.indices) > len(vector2.indices):
+        vector1, vector2 = vector2, vector1
+    indices = vector2.indices
+    values = vector2.values
+    size = len(indices)
+    j = 0
+    for index, value in zip(vector1.indices, vector1.values):
+        if j < size and indices[j] < index:
+            j = bisect_left(indices, index, j + 1)
+        if j == size:
+            break
+        if indices[j] == index:
             overlap = True
-            result += vector1.values[i] * vector2.values[j]
-            i += 1
-            j += 1
-        elif vector1.indices[i] < vector2.indices[j]:
-            i += 1
-        else:
+            result += value * values[j]
             j += 1
 
     if overlap:
@@ -162,7 +207,8 @@ def calculate_sparse_discovery_ranks(
             [
                 1 if is_bigger else 0 if is_equal else -1
                 for is_bigger, is_equal in zip(pos > neg, pos == neg)
-            ]
+            ],
+            dtype=np.int32,
         )
 
         overall_ranks += pair_ranks
@@ -257,6 +303,25 @@ def calculate_sparse_recommend_sum_scores(
     return pos - neg
 
 
+def calculate_sparse_naive_feedback_scores(
+    query: SparseNaiveFeedbackQuery, vectors: list[SparseVector]
+) -> types.NumpyArray:
+    coefficients = query.coefficients
+    scores = coefficients.a * calculate_distance_sparse(query.target, vectors, empty_is_zero=True)
+
+    for positive, negative in permutations(query.feedback, 2):
+        confidence = positive.score - negative.score
+        if confidence <= NAIVE_FEEDBACK_CONFIDENCE_MARGIN:
+            continue
+
+        partial_computation = (confidence**coefficients.b) * coefficients.c
+        sim_pos = calculate_distance_sparse(positive.vector, vectors, empty_is_zero=True)
+        sim_neg = calculate_distance_sparse(negative.vector, vectors, empty_is_zero=True)
+        scores += partial_computation * (sim_pos - sim_neg)
+
+    return scores
+
+
 # Expects sorted indices
 def combine_aggregate(vector1: SparseVector, vector2: SparseVector, op: Callable) -> SparseVector:
     result = empty_sparse_vector()
@@ -289,19 +354,19 @@ def combine_aggregate(vector1: SparseVector, vector2: SparseVector, op: Callable
     return result
 
 
-# Expects sorted indices
 def sparse_avg(vectors: Sequence[SparseVector]) -> SparseVector:
-    result = empty_sparse_vector()
     if len(vectors) == 0:
-        return result
+        return empty_sparse_vector()
 
-    sparse_count = 0
+    # sum per index over all examples, then sort once: merging pairwise re-copies the union
+    totals: dict[int, float] = {}
     for vector in vectors:
-        sparse_count += 1
-        result = combine_aggregate(result, vector, lambda v1, v2: v1 + v2)
+        for index, value in zip(vector.indices, vector.values):
+            totals[index] = totals.get(index, 0.0) + value
 
-    result.values = np.divide(result.values, sparse_count).tolist()
-    return result
+    indices = sorted(totals)
+    count = len(vectors)
+    return SparseVector(indices=indices, values=[totals[i] / count for i in indices])
 
 
 # Expects sorted indices

@@ -13,7 +13,7 @@ from qdrant_client.local.multi_distances import (
     MultiRecoQuery,
     calculate_multi_distance,
 )
-from qdrant_client.local.sparse_distances import calculate_distance_sparse
+from qdrant_client.local.sparse_distances import calculate_distance_sparse, sparse_avg
 
 
 def test_distances() -> None:
@@ -63,6 +63,17 @@ def test_distances() -> None:
     multivector_query = np.array([[1, 2, 3], [3, 4, 5]])
     docs = [np.array([[1, 2, 3], [0, 1, 2]])]
     assert calculate_multi_distance(multivector_query, docs, models.Distance.DOT)[0] == 40.0
+
+
+def test_sparse_average_keeps_cancelled_entries_and_counts_empty_examples() -> None:
+    examples = [
+        models.SparseVector(indices=[3, 9], values=[2.0, 3.0]),
+        models.SparseVector(indices=[1, 3], values=[-6.0, -2.0]),
+        models.SparseVector(indices=[], values=[]),
+    ]
+    # A shared index with a zero score is distinct from no overlap in sparse search.
+    assert sparse_avg(examples) == models.SparseVector(indices=[1, 3, 9], values=[-2.0, 0.0, 1.0])
+    assert sparse_avg([]) == models.SparseVector(indices=[], values=[])
 
 
 def test_cosine_does_not_mutate_query() -> None:

@@ -75,6 +75,52 @@ Pinned: Memory.ValueType  # 3
 """Data is loaded in RAM and never evicted."""
 global___Memory = Memory
 
+class _IndexingAlgorithm:
+    ValueType = typing.NewType("ValueType", builtins.int)
+    V: typing_extensions.TypeAlias = ValueType
+
+class _IndexingAlgorithmEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._EnumTypeWrapper[_IndexingAlgorithm.ValueType], builtins.type):  # noqa: F821
+    DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
+    IndexingAlgorithmUnknown: _IndexingAlgorithm.ValueType  # 0
+    IndexingAlgorithmAuto: _IndexingAlgorithm.ValueType  # 1
+    """Pick per segment: PiPNN for the main graph of large segments with vectors it supports,
+    HNSW otherwise.
+    """
+    IndexingAlgorithmHnsw: _IndexingAlgorithm.ValueType  # 2
+    """Insert the points one by one into the graph. `ef_construct` controls the quality."""
+
+class IndexingAlgorithm(_IndexingAlgorithm, metaclass=_IndexingAlgorithmEnumTypeWrapper): ...
+
+IndexingAlgorithmUnknown: IndexingAlgorithm.ValueType  # 0
+IndexingAlgorithmAuto: IndexingAlgorithm.ValueType  # 1
+"""Pick per segment: PiPNN for the main graph of large segments with vectors it supports,
+HNSW otherwise.
+"""
+IndexingAlgorithmHnsw: IndexingAlgorithm.ValueType  # 2
+"""Insert the points one by one into the graph. `ef_construct` controls the quality."""
+global___IndexingAlgorithm = IndexingAlgorithm
+
+class _IndexingEffort:
+    ValueType = typing.NewType("ValueType", builtins.int)
+    V: typing_extensions.TypeAlias = ValueType
+
+class _IndexingEffortEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._EnumTypeWrapper[_IndexingEffort.ValueType], builtins.type):  # noqa: F821
+    DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
+    IndexingEffortUnknown: _IndexingEffort.ValueType  # 0
+    IndexingEffortLow: _IndexingEffort.ValueType  # 1
+    IndexingEffortMedium: _IndexingEffort.ValueType  # 2
+    IndexingEffortHigh: _IndexingEffort.ValueType  # 3
+    IndexingEffortXHigh: _IndexingEffort.ValueType  # 4
+
+class IndexingEffort(_IndexingEffort, metaclass=_IndexingEffortEnumTypeWrapper): ...
+
+IndexingEffortUnknown: IndexingEffort.ValueType  # 0
+IndexingEffortLow: IndexingEffort.ValueType  # 1
+IndexingEffortMedium: IndexingEffort.ValueType  # 2
+IndexingEffortHigh: IndexingEffort.ValueType  # 3
+IndexingEffortXHigh: IndexingEffort.ValueType  # 4
+global___IndexingEffort = IndexingEffort
+
 class _Modifier:
     ValueType = typing.NewType("ValueType", builtins.int)
     V: typing_extensions.TypeAlias = ValueType
@@ -274,6 +320,50 @@ Auto: ShardingMethod.ValueType  # 0
 Custom: ShardingMethod.ValueType  # 1
 """Shard by user-defined key"""
 global___ShardingMethod = ShardingMethod
+
+class _RescoringStrategy:
+    ValueType = typing.NewType("ValueType", builtins.int)
+    V: typing_extensions.TypeAlias = ValueType
+
+class _RescoringStrategyEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._EnumTypeWrapper[_RescoringStrategy.ValueType], builtins.type):  # noqa: F821
+    DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
+    RescoringAuto: _RescoringStrategy.ValueType  # 0
+    """Not chosen by the user: the strategy recommended by this Qdrant version.
+    RescoringByShard, except that a segment whose original vectors are kept in RAM
+    (not `memory: cold`) rescores by itself its probabilistic share of
+    `oversampling * limit`, when the search is sampled over several segments.
+    Default for new collections; not reported in collection info.
+    """
+    RescoringBySegment: _RescoringStrategy.ValueType  # 1
+    """Each segment rescores `oversampling` times its own result count.
+    Collections created before this setting existed use it.
+    """
+    RescoringByShard: _RescoringStrategy.ValueType  # 2
+    """`oversampling` applies to the shard: the shard keeps the best
+    `oversampling * limit` candidates of all segments by quantized score and rescores only those.
+    """
+
+class RescoringStrategy(_RescoringStrategy, metaclass=_RescoringStrategyEnumTypeWrapper):
+    """How a search that rescores quantized results splits the rescoring across segments.
+    Transitional setting, expected to be deprecated in a future release.
+    """
+
+RescoringAuto: RescoringStrategy.ValueType  # 0
+"""Not chosen by the user: the strategy recommended by this Qdrant version.
+RescoringByShard, except that a segment whose original vectors are kept in RAM
+(not `memory: cold`) rescores by itself its probabilistic share of
+`oversampling * limit`, when the search is sampled over several segments.
+Default for new collections; not reported in collection info.
+"""
+RescoringBySegment: RescoringStrategy.ValueType  # 1
+"""Each segment rescores `oversampling` times its own result count.
+Collections created before this setting existed use it.
+"""
+RescoringByShard: RescoringStrategy.ValueType  # 2
+"""`oversampling` applies to the shard: the shard keeps the best
+`oversampling * limit` candidates of all segments by quantized score and rescores only those.
+"""
+global___RescoringStrategy = RescoringStrategy
 
 class _TokenizerType:
     ValueType = typing.NewType("ValueType", builtins.int)
@@ -931,6 +1021,8 @@ class HnswConfigDiff(google.protobuf.message.Message):
     PAYLOAD_M_FIELD_NUMBER: builtins.int
     INLINE_STORAGE_FIELD_NUMBER: builtins.int
     MEMORY_FIELD_NUMBER: builtins.int
+    INDEXING_ALGORITHM_FIELD_NUMBER: builtins.int
+    INDEXING_EFFORT_FIELD_NUMBER: builtins.int
     m: builtins.int
     """Number of edges per node in the index graph.
     Larger the value - more accurate the search, more space required.
@@ -941,6 +1033,8 @@ class HnswConfigDiff(google.protobuf.message.Message):
     ef_construct: builtins.int
     """Number of neighbours to consider during the index building.
     Larger the value - more accurate the search, more time required to build the index.
+    If unset, derived from `indexing_effort`: 64 for `Low`, 100 for `Medium`, 200 for `High`,
+    400 for `XHigh`.
     """
     full_scan_threshold: builtins.int
     """Minimal size threshold (in KiloBytes) below which full-scan is preferred over HNSW search.
@@ -975,6 +1069,12 @@ class HnswConfigDiff(google.protobuf.message.Message):
     """Memory placement of the HNSW graph.
     Overrides the deprecated `on_disk` flag if both are set.
     """
+    indexing_algorithm: global___IndexingAlgorithm.ValueType
+    """Algorithm that builds the graph. Default: `Auto`."""
+    indexing_effort: global___IndexingEffort.ValueType
+    """How much work the graph build may spend on quality. Sets the parameters of graphs built
+    by PiPNN, and the default `ef_construct` of graphs built by HNSW. Default: `Medium`.
+    """
     def __init__(
         self,
         *,
@@ -986,13 +1086,19 @@ class HnswConfigDiff(google.protobuf.message.Message):
         payload_m: builtins.int | None = ...,
         inline_storage: builtins.bool | None = ...,
         memory: global___Memory.ValueType | None = ...,
+        indexing_algorithm: global___IndexingAlgorithm.ValueType | None = ...,
+        indexing_effort: global___IndexingEffort.ValueType | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["_ef_construct", b"_ef_construct", "_full_scan_threshold", b"_full_scan_threshold", "_inline_storage", b"_inline_storage", "_m", b"_m", "_max_indexing_threads", b"_max_indexing_threads", "_memory", b"_memory", "_on_disk", b"_on_disk", "_payload_m", b"_payload_m", "ef_construct", b"ef_construct", "full_scan_threshold", b"full_scan_threshold", "inline_storage", b"inline_storage", "m", b"m", "max_indexing_threads", b"max_indexing_threads", "memory", b"memory", "on_disk", b"on_disk", "payload_m", b"payload_m"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_ef_construct", b"_ef_construct", "_full_scan_threshold", b"_full_scan_threshold", "_inline_storage", b"_inline_storage", "_m", b"_m", "_max_indexing_threads", b"_max_indexing_threads", "_memory", b"_memory", "_on_disk", b"_on_disk", "_payload_m", b"_payload_m", "ef_construct", b"ef_construct", "full_scan_threshold", b"full_scan_threshold", "inline_storage", b"inline_storage", "m", b"m", "max_indexing_threads", b"max_indexing_threads", "memory", b"memory", "on_disk", b"on_disk", "payload_m", b"payload_m"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_ef_construct", b"_ef_construct", "_full_scan_threshold", b"_full_scan_threshold", "_indexing_algorithm", b"_indexing_algorithm", "_indexing_effort", b"_indexing_effort", "_inline_storage", b"_inline_storage", "_m", b"_m", "_max_indexing_threads", b"_max_indexing_threads", "_memory", b"_memory", "_on_disk", b"_on_disk", "_payload_m", b"_payload_m", "ef_construct", b"ef_construct", "full_scan_threshold", b"full_scan_threshold", "indexing_algorithm", b"indexing_algorithm", "indexing_effort", b"indexing_effort", "inline_storage", b"inline_storage", "m", b"m", "max_indexing_threads", b"max_indexing_threads", "memory", b"memory", "on_disk", b"on_disk", "payload_m", b"payload_m"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_ef_construct", b"_ef_construct", "_full_scan_threshold", b"_full_scan_threshold", "_indexing_algorithm", b"_indexing_algorithm", "_indexing_effort", b"_indexing_effort", "_inline_storage", b"_inline_storage", "_m", b"_m", "_max_indexing_threads", b"_max_indexing_threads", "_memory", b"_memory", "_on_disk", b"_on_disk", "_payload_m", b"_payload_m", "ef_construct", b"ef_construct", "full_scan_threshold", b"full_scan_threshold", "indexing_algorithm", b"indexing_algorithm", "indexing_effort", b"indexing_effort", "inline_storage", b"inline_storage", "m", b"m", "max_indexing_threads", b"max_indexing_threads", "memory", b"memory", "on_disk", b"on_disk", "payload_m", b"payload_m"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_ef_construct", b"_ef_construct"]) -> typing_extensions.Literal["ef_construct"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_full_scan_threshold", b"_full_scan_threshold"]) -> typing_extensions.Literal["full_scan_threshold"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_indexing_algorithm", b"_indexing_algorithm"]) -> typing_extensions.Literal["indexing_algorithm"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_indexing_effort", b"_indexing_effort"]) -> typing_extensions.Literal["indexing_effort"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_inline_storage", b"_inline_storage"]) -> typing_extensions.Literal["inline_storage"] | None: ...
     @typing.overload
@@ -1478,6 +1584,7 @@ class StrictModeConfig(google.protobuf.message.Message):
     MAX_POINTS_COUNT_FIELD_NUMBER: builtins.int
     MAX_PAYLOAD_INDEX_COUNT_FIELD_NUMBER: builtins.int
     MAX_RESIDENT_MEMORY_PERCENT_FIELD_NUMBER: builtins.int
+    REQUIRE_TENANT_FILTER_FIELD_NUMBER: builtins.int
     enabled: builtins.bool
     """Whether strict mode is enabled for a collection or not."""
     max_query_limit: builtins.int
@@ -1525,6 +1632,11 @@ class StrictModeConfig(google.protobuf.message.Message):
     Reject memory-consuming update operations when process resident memory exceeds this percentage of total RAM (cgroup-aware, 1-100).
     Delete-style operations are still allowed so memory can be freed.
     """
+    require_tenant_filter: builtins.bool
+    """Require filter-based reads (e.g. search, scroll, count, facet) to restrict results to tenants.
+    Applies only when the collection has a payload index with `is_tenant: true`: the top-level `must`
+    of the request filter must then contain a `match` (`value` or `any`) condition on one of the tenant keys.
+    """
     def __init__(
         self,
         *,
@@ -1549,9 +1661,10 @@ class StrictModeConfig(google.protobuf.message.Message):
         max_points_count: builtins.int | None = ...,
         max_payload_index_count: builtins.int | None = ...,
         max_resident_memory_percent: builtins.int | None = ...,
+        require_tenant_filter: builtins.bool | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["_condition_max_size", b"_condition_max_size", "_enabled", b"_enabled", "_filter_max_conditions", b"_filter_max_conditions", "_max_collection_payload_size_bytes", b"_max_collection_payload_size_bytes", "_max_collection_vector_size_bytes", b"_max_collection_vector_size_bytes", "_max_payload_index_count", b"_max_payload_index_count", "_max_points_count", b"_max_points_count", "_max_query_limit", b"_max_query_limit", "_max_resident_memory_percent", b"_max_resident_memory_percent", "_max_timeout", b"_max_timeout", "_multivector_config", b"_multivector_config", "_read_rate_limit", b"_read_rate_limit", "_search_allow_exact", b"_search_allow_exact", "_search_max_batchsize", b"_search_max_batchsize", "_search_max_hnsw_ef", b"_search_max_hnsw_ef", "_search_max_oversampling", b"_search_max_oversampling", "_sparse_config", b"_sparse_config", "_unindexed_filtering_retrieve", b"_unindexed_filtering_retrieve", "_unindexed_filtering_update", b"_unindexed_filtering_update", "_upsert_max_batchsize", b"_upsert_max_batchsize", "_write_rate_limit", b"_write_rate_limit", "condition_max_size", b"condition_max_size", "enabled", b"enabled", "filter_max_conditions", b"filter_max_conditions", "max_collection_payload_size_bytes", b"max_collection_payload_size_bytes", "max_collection_vector_size_bytes", b"max_collection_vector_size_bytes", "max_payload_index_count", b"max_payload_index_count", "max_points_count", b"max_points_count", "max_query_limit", b"max_query_limit", "max_resident_memory_percent", b"max_resident_memory_percent", "max_timeout", b"max_timeout", "multivector_config", b"multivector_config", "read_rate_limit", b"read_rate_limit", "search_allow_exact", b"search_allow_exact", "search_max_batchsize", b"search_max_batchsize", "search_max_hnsw_ef", b"search_max_hnsw_ef", "search_max_oversampling", b"search_max_oversampling", "sparse_config", b"sparse_config", "unindexed_filtering_retrieve", b"unindexed_filtering_retrieve", "unindexed_filtering_update", b"unindexed_filtering_update", "upsert_max_batchsize", b"upsert_max_batchsize", "write_rate_limit", b"write_rate_limit"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_condition_max_size", b"_condition_max_size", "_enabled", b"_enabled", "_filter_max_conditions", b"_filter_max_conditions", "_max_collection_payload_size_bytes", b"_max_collection_payload_size_bytes", "_max_collection_vector_size_bytes", b"_max_collection_vector_size_bytes", "_max_payload_index_count", b"_max_payload_index_count", "_max_points_count", b"_max_points_count", "_max_query_limit", b"_max_query_limit", "_max_resident_memory_percent", b"_max_resident_memory_percent", "_max_timeout", b"_max_timeout", "_multivector_config", b"_multivector_config", "_read_rate_limit", b"_read_rate_limit", "_search_allow_exact", b"_search_allow_exact", "_search_max_batchsize", b"_search_max_batchsize", "_search_max_hnsw_ef", b"_search_max_hnsw_ef", "_search_max_oversampling", b"_search_max_oversampling", "_sparse_config", b"_sparse_config", "_unindexed_filtering_retrieve", b"_unindexed_filtering_retrieve", "_unindexed_filtering_update", b"_unindexed_filtering_update", "_upsert_max_batchsize", b"_upsert_max_batchsize", "_write_rate_limit", b"_write_rate_limit", "condition_max_size", b"condition_max_size", "enabled", b"enabled", "filter_max_conditions", b"filter_max_conditions", "max_collection_payload_size_bytes", b"max_collection_payload_size_bytes", "max_collection_vector_size_bytes", b"max_collection_vector_size_bytes", "max_payload_index_count", b"max_payload_index_count", "max_points_count", b"max_points_count", "max_query_limit", b"max_query_limit", "max_resident_memory_percent", b"max_resident_memory_percent", "max_timeout", b"max_timeout", "multivector_config", b"multivector_config", "read_rate_limit", b"read_rate_limit", "search_allow_exact", b"search_allow_exact", "search_max_batchsize", b"search_max_batchsize", "search_max_hnsw_ef", b"search_max_hnsw_ef", "search_max_oversampling", b"search_max_oversampling", "sparse_config", b"sparse_config", "unindexed_filtering_retrieve", b"unindexed_filtering_retrieve", "unindexed_filtering_update", b"unindexed_filtering_update", "upsert_max_batchsize", b"upsert_max_batchsize", "write_rate_limit", b"write_rate_limit"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_condition_max_size", b"_condition_max_size", "_enabled", b"_enabled", "_filter_max_conditions", b"_filter_max_conditions", "_max_collection_payload_size_bytes", b"_max_collection_payload_size_bytes", "_max_collection_vector_size_bytes", b"_max_collection_vector_size_bytes", "_max_payload_index_count", b"_max_payload_index_count", "_max_points_count", b"_max_points_count", "_max_query_limit", b"_max_query_limit", "_max_resident_memory_percent", b"_max_resident_memory_percent", "_max_timeout", b"_max_timeout", "_multivector_config", b"_multivector_config", "_read_rate_limit", b"_read_rate_limit", "_require_tenant_filter", b"_require_tenant_filter", "_search_allow_exact", b"_search_allow_exact", "_search_max_batchsize", b"_search_max_batchsize", "_search_max_hnsw_ef", b"_search_max_hnsw_ef", "_search_max_oversampling", b"_search_max_oversampling", "_sparse_config", b"_sparse_config", "_unindexed_filtering_retrieve", b"_unindexed_filtering_retrieve", "_unindexed_filtering_update", b"_unindexed_filtering_update", "_upsert_max_batchsize", b"_upsert_max_batchsize", "_write_rate_limit", b"_write_rate_limit", "condition_max_size", b"condition_max_size", "enabled", b"enabled", "filter_max_conditions", b"filter_max_conditions", "max_collection_payload_size_bytes", b"max_collection_payload_size_bytes", "max_collection_vector_size_bytes", b"max_collection_vector_size_bytes", "max_payload_index_count", b"max_payload_index_count", "max_points_count", b"max_points_count", "max_query_limit", b"max_query_limit", "max_resident_memory_percent", b"max_resident_memory_percent", "max_timeout", b"max_timeout", "multivector_config", b"multivector_config", "read_rate_limit", b"read_rate_limit", "require_tenant_filter", b"require_tenant_filter", "search_allow_exact", b"search_allow_exact", "search_max_batchsize", b"search_max_batchsize", "search_max_hnsw_ef", b"search_max_hnsw_ef", "search_max_oversampling", b"search_max_oversampling", "sparse_config", b"sparse_config", "unindexed_filtering_retrieve", b"unindexed_filtering_retrieve", "unindexed_filtering_update", b"unindexed_filtering_update", "upsert_max_batchsize", b"upsert_max_batchsize", "write_rate_limit", b"write_rate_limit"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_condition_max_size", b"_condition_max_size", "_enabled", b"_enabled", "_filter_max_conditions", b"_filter_max_conditions", "_max_collection_payload_size_bytes", b"_max_collection_payload_size_bytes", "_max_collection_vector_size_bytes", b"_max_collection_vector_size_bytes", "_max_payload_index_count", b"_max_payload_index_count", "_max_points_count", b"_max_points_count", "_max_query_limit", b"_max_query_limit", "_max_resident_memory_percent", b"_max_resident_memory_percent", "_max_timeout", b"_max_timeout", "_multivector_config", b"_multivector_config", "_read_rate_limit", b"_read_rate_limit", "_require_tenant_filter", b"_require_tenant_filter", "_search_allow_exact", b"_search_allow_exact", "_search_max_batchsize", b"_search_max_batchsize", "_search_max_hnsw_ef", b"_search_max_hnsw_ef", "_search_max_oversampling", b"_search_max_oversampling", "_sparse_config", b"_sparse_config", "_unindexed_filtering_retrieve", b"_unindexed_filtering_retrieve", "_unindexed_filtering_update", b"_unindexed_filtering_update", "_upsert_max_batchsize", b"_upsert_max_batchsize", "_write_rate_limit", b"_write_rate_limit", "condition_max_size", b"condition_max_size", "enabled", b"enabled", "filter_max_conditions", b"filter_max_conditions", "max_collection_payload_size_bytes", b"max_collection_payload_size_bytes", "max_collection_vector_size_bytes", b"max_collection_vector_size_bytes", "max_payload_index_count", b"max_payload_index_count", "max_points_count", b"max_points_count", "max_query_limit", b"max_query_limit", "max_resident_memory_percent", b"max_resident_memory_percent", "max_timeout", b"max_timeout", "multivector_config", b"multivector_config", "read_rate_limit", b"read_rate_limit", "require_tenant_filter", b"require_tenant_filter", "search_allow_exact", b"search_allow_exact", "search_max_batchsize", b"search_max_batchsize", "search_max_hnsw_ef", b"search_max_hnsw_ef", "search_max_oversampling", b"search_max_oversampling", "sparse_config", b"sparse_config", "unindexed_filtering_retrieve", b"unindexed_filtering_retrieve", "unindexed_filtering_update", b"unindexed_filtering_update", "upsert_max_batchsize", b"upsert_max_batchsize", "write_rate_limit", b"write_rate_limit"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_condition_max_size", b"_condition_max_size"]) -> typing_extensions.Literal["condition_max_size"] | None: ...
     @typing.overload
@@ -1576,6 +1689,8 @@ class StrictModeConfig(google.protobuf.message.Message):
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_multivector_config", b"_multivector_config"]) -> typing_extensions.Literal["multivector_config"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_read_rate_limit", b"_read_rate_limit"]) -> typing_extensions.Literal["read_rate_limit"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_require_tenant_filter", b"_require_tenant_filter"]) -> typing_extensions.Literal["require_tenant_filter"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_search_allow_exact", b"_search_allow_exact"]) -> typing_extensions.Literal["search_allow_exact"] | None: ...
     @typing.overload
@@ -1774,6 +1889,7 @@ class CreateCollection(google.protobuf.message.Message):
     METADATA_FIELD_NUMBER: builtins.int
     PAYLOAD_FIELD_NUMBER: builtins.int
     ID_TRACKER_FIELD_NUMBER: builtins.int
+    RESCORING_STRATEGY_FIELD_NUMBER: builtins.int
     collection_name: builtins.str
     """Name of the collection"""
     @property
@@ -1824,6 +1940,8 @@ class CreateCollection(google.protobuf.message.Message):
     @property
     def id_tracker(self) -> global___IdTrackerParams:
         """Configuration of the point id tracker"""
+    rescoring_strategy: global___RescoringStrategy.ValueType
+    """How a search that rescores quantized results splits the rescoring across segments, default = RescoringAuto"""
     def __init__(
         self,
         *,
@@ -1844,9 +1962,10 @@ class CreateCollection(google.protobuf.message.Message):
         metadata: collections.abc.Mapping[builtins.str, json_with_int_pb2.Value] | None = ...,
         payload: global___PayloadStorageParams | None = ...,
         id_tracker: global___IdTrackerParams | None = ...,
+        rescoring_strategy: global___RescoringStrategy.ValueType | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_id_tracker", b"_id_tracker", "_on_disk_payload", b"_on_disk_payload", "_optimizers_config", b"_optimizers_config", "_payload", b"_payload", "_quantization_config", b"_quantization_config", "_replication_factor", b"_replication_factor", "_shard_number", b"_shard_number", "_sharding_method", b"_sharding_method", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "_wal_config", b"_wal_config", "_write_consistency_factor", b"_write_consistency_factor", "hnsw_config", b"hnsw_config", "id_tracker", b"id_tracker", "on_disk_payload", b"on_disk_payload", "optimizers_config", b"optimizers_config", "payload", b"payload", "quantization_config", b"quantization_config", "replication_factor", b"replication_factor", "shard_number", b"shard_number", "sharding_method", b"sharding_method", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config", "wal_config", b"wal_config", "write_consistency_factor", b"write_consistency_factor"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_id_tracker", b"_id_tracker", "_on_disk_payload", b"_on_disk_payload", "_optimizers_config", b"_optimizers_config", "_payload", b"_payload", "_quantization_config", b"_quantization_config", "_replication_factor", b"_replication_factor", "_shard_number", b"_shard_number", "_sharding_method", b"_sharding_method", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "_wal_config", b"_wal_config", "_write_consistency_factor", b"_write_consistency_factor", "collection_name", b"collection_name", "hnsw_config", b"hnsw_config", "id_tracker", b"id_tracker", "metadata", b"metadata", "on_disk_payload", b"on_disk_payload", "optimizers_config", b"optimizers_config", "payload", b"payload", "quantization_config", b"quantization_config", "replication_factor", b"replication_factor", "shard_number", b"shard_number", "sharding_method", b"sharding_method", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config", "wal_config", b"wal_config", "write_consistency_factor", b"write_consistency_factor"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_id_tracker", b"_id_tracker", "_on_disk_payload", b"_on_disk_payload", "_optimizers_config", b"_optimizers_config", "_payload", b"_payload", "_quantization_config", b"_quantization_config", "_replication_factor", b"_replication_factor", "_rescoring_strategy", b"_rescoring_strategy", "_shard_number", b"_shard_number", "_sharding_method", b"_sharding_method", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "_wal_config", b"_wal_config", "_write_consistency_factor", b"_write_consistency_factor", "hnsw_config", b"hnsw_config", "id_tracker", b"id_tracker", "on_disk_payload", b"on_disk_payload", "optimizers_config", b"optimizers_config", "payload", b"payload", "quantization_config", b"quantization_config", "replication_factor", b"replication_factor", "rescoring_strategy", b"rescoring_strategy", "shard_number", b"shard_number", "sharding_method", b"sharding_method", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config", "wal_config", b"wal_config", "write_consistency_factor", b"write_consistency_factor"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_id_tracker", b"_id_tracker", "_on_disk_payload", b"_on_disk_payload", "_optimizers_config", b"_optimizers_config", "_payload", b"_payload", "_quantization_config", b"_quantization_config", "_replication_factor", b"_replication_factor", "_rescoring_strategy", b"_rescoring_strategy", "_shard_number", b"_shard_number", "_sharding_method", b"_sharding_method", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "_wal_config", b"_wal_config", "_write_consistency_factor", b"_write_consistency_factor", "collection_name", b"collection_name", "hnsw_config", b"hnsw_config", "id_tracker", b"id_tracker", "metadata", b"metadata", "on_disk_payload", b"on_disk_payload", "optimizers_config", b"optimizers_config", "payload", b"payload", "quantization_config", b"quantization_config", "replication_factor", b"replication_factor", "rescoring_strategy", b"rescoring_strategy", "shard_number", b"shard_number", "sharding_method", b"sharding_method", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config", "wal_config", b"wal_config", "write_consistency_factor", b"write_consistency_factor"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_hnsw_config", b"_hnsw_config"]) -> typing_extensions.Literal["hnsw_config"] | None: ...
     @typing.overload
@@ -1861,6 +1980,8 @@ class CreateCollection(google.protobuf.message.Message):
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_quantization_config", b"_quantization_config"]) -> typing_extensions.Literal["quantization_config"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_replication_factor", b"_replication_factor"]) -> typing_extensions.Literal["replication_factor"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_rescoring_strategy", b"_rescoring_strategy"]) -> typing_extensions.Literal["rescoring_strategy"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_shard_number", b"_shard_number"]) -> typing_extensions.Literal["shard_number"] | None: ...
     @typing.overload
@@ -1910,6 +2031,7 @@ class UpdateCollection(google.protobuf.message.Message):
     SPARSE_VECTORS_CONFIG_FIELD_NUMBER: builtins.int
     STRICT_MODE_CONFIG_FIELD_NUMBER: builtins.int
     METADATA_FIELD_NUMBER: builtins.int
+    RESCORING_STRATEGY_FIELD_NUMBER: builtins.int
     collection_name: builtins.str
     """Name of the collection"""
     @property
@@ -1945,6 +2067,10 @@ class UpdateCollection(google.protobuf.message.Message):
         """Arbitrary JSON-like metadata for the collection, will be merged with
         already stored metadata
         """
+    rescoring_strategy: global___RescoringStrategy.ValueType
+    """How a search that rescores quantized results splits the rescoring across segments.
+    RescoringAuto returns to the strategy recommended by this version.
+    """
     def __init__(
         self,
         *,
@@ -1958,9 +2084,10 @@ class UpdateCollection(google.protobuf.message.Message):
         sparse_vectors_config: global___SparseVectorConfig | None = ...,
         strict_mode_config: global___StrictModeConfig | None = ...,
         metadata: collections.abc.Mapping[builtins.str, json_with_int_pb2.Value] | None = ...,
+        rescoring_strategy: global___RescoringStrategy.ValueType | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_optimizers_config", b"_optimizers_config", "_params", b"_params", "_quantization_config", b"_quantization_config", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "hnsw_config", b"hnsw_config", "optimizers_config", b"optimizers_config", "params", b"params", "quantization_config", b"quantization_config", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_optimizers_config", b"_optimizers_config", "_params", b"_params", "_quantization_config", b"_quantization_config", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "collection_name", b"collection_name", "hnsw_config", b"hnsw_config", "metadata", b"metadata", "optimizers_config", b"optimizers_config", "params", b"params", "quantization_config", b"quantization_config", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_optimizers_config", b"_optimizers_config", "_params", b"_params", "_quantization_config", b"_quantization_config", "_rescoring_strategy", b"_rescoring_strategy", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "hnsw_config", b"hnsw_config", "optimizers_config", b"optimizers_config", "params", b"params", "quantization_config", b"quantization_config", "rescoring_strategy", b"rescoring_strategy", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_hnsw_config", b"_hnsw_config", "_optimizers_config", b"_optimizers_config", "_params", b"_params", "_quantization_config", b"_quantization_config", "_rescoring_strategy", b"_rescoring_strategy", "_sparse_vectors_config", b"_sparse_vectors_config", "_strict_mode_config", b"_strict_mode_config", "_timeout", b"_timeout", "_vectors_config", b"_vectors_config", "collection_name", b"collection_name", "hnsw_config", b"hnsw_config", "metadata", b"metadata", "optimizers_config", b"optimizers_config", "params", b"params", "quantization_config", b"quantization_config", "rescoring_strategy", b"rescoring_strategy", "sparse_vectors_config", b"sparse_vectors_config", "strict_mode_config", b"strict_mode_config", "timeout", b"timeout", "vectors_config", b"vectors_config"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_hnsw_config", b"_hnsw_config"]) -> typing_extensions.Literal["hnsw_config"] | None: ...
     @typing.overload
@@ -1969,6 +2096,8 @@ class UpdateCollection(google.protobuf.message.Message):
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_params", b"_params"]) -> typing_extensions.Literal["params"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_quantization_config", b"_quantization_config"]) -> typing_extensions.Literal["quantization_config"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_rescoring_strategy", b"_rescoring_strategy"]) -> typing_extensions.Literal["rescoring_strategy"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_sparse_vectors_config", b"_sparse_vectors_config"]) -> typing_extensions.Literal["sparse_vectors_config"] | None: ...
     @typing.overload
@@ -2187,6 +2316,7 @@ class CollectionConfig(google.protobuf.message.Message):
     QUANTIZATION_CONFIG_FIELD_NUMBER: builtins.int
     STRICT_MODE_CONFIG_FIELD_NUMBER: builtins.int
     METADATA_FIELD_NUMBER: builtins.int
+    RESCORING_STRATEGY_FIELD_NUMBER: builtins.int
     @property
     def params(self) -> global___CollectionParams:
         """Collection parameters"""
@@ -2208,6 +2338,10 @@ class CollectionConfig(google.protobuf.message.Message):
     @property
     def metadata(self) -> google.protobuf.internal.containers.MessageMap[builtins.str, json_with_int_pb2.Value]:
         """Arbitrary JSON metadata for the collection"""
+    rescoring_strategy: global___RescoringStrategy.ValueType
+    """How a search that rescores quantized results splits the rescoring across segments.
+    Not set if RescoringAuto.
+    """
     def __init__(
         self,
         *,
@@ -2218,11 +2352,14 @@ class CollectionConfig(google.protobuf.message.Message):
         quantization_config: global___QuantizationConfig | None = ...,
         strict_mode_config: global___StrictModeConfig | None = ...,
         metadata: collections.abc.Mapping[builtins.str, json_with_int_pb2.Value] | None = ...,
+        rescoring_strategy: global___RescoringStrategy.ValueType | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["_quantization_config", b"_quantization_config", "_strict_mode_config", b"_strict_mode_config", "hnsw_config", b"hnsw_config", "optimizer_config", b"optimizer_config", "params", b"params", "quantization_config", b"quantization_config", "strict_mode_config", b"strict_mode_config", "wal_config", b"wal_config"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_quantization_config", b"_quantization_config", "_strict_mode_config", b"_strict_mode_config", "hnsw_config", b"hnsw_config", "metadata", b"metadata", "optimizer_config", b"optimizer_config", "params", b"params", "quantization_config", b"quantization_config", "strict_mode_config", b"strict_mode_config", "wal_config", b"wal_config"]) -> None: ...
+    def HasField(self, field_name: typing_extensions.Literal["_quantization_config", b"_quantization_config", "_rescoring_strategy", b"_rescoring_strategy", "_strict_mode_config", b"_strict_mode_config", "hnsw_config", b"hnsw_config", "optimizer_config", b"optimizer_config", "params", b"params", "quantization_config", b"quantization_config", "rescoring_strategy", b"rescoring_strategy", "strict_mode_config", b"strict_mode_config", "wal_config", b"wal_config"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_quantization_config", b"_quantization_config", "_rescoring_strategy", b"_rescoring_strategy", "_strict_mode_config", b"_strict_mode_config", "hnsw_config", b"hnsw_config", "metadata", b"metadata", "optimizer_config", b"optimizer_config", "params", b"params", "quantization_config", b"quantization_config", "rescoring_strategy", b"rescoring_strategy", "strict_mode_config", b"strict_mode_config", "wal_config", b"wal_config"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_quantization_config", b"_quantization_config"]) -> typing_extensions.Literal["quantization_config"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing_extensions.Literal["_rescoring_strategy", b"_rescoring_strategy"]) -> typing_extensions.Literal["rescoring_strategy"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_strict_mode_config", b"_strict_mode_config"]) -> typing_extensions.Literal["strict_mode_config"] | None: ...
 

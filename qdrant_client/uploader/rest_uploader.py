@@ -11,6 +11,7 @@ from qdrant_client.http import SyncApis
 from qdrant_client import models as rest
 from qdrant_client.uploader.uploader import BaseUploader
 from qdrant_client.common.client_warnings import show_warning
+from qdrant_client.context_headers import rest_headers_middleware
 from qdrant_client.conversions import common_types as types
 from qdrant_client.conversions.conversion import GrpcToRest
 
@@ -110,7 +111,8 @@ class RestBatchUploader(BaseUploader):
         **kwargs: Any,
     ):
         self.collection_name = collection_name
-        self.openapi_client: SyncApis = SyncApis(host=uri, **kwargs)
+        self._uri = uri
+        self._kwargs = kwargs
         self.max_retries = max_retries
         self._wait = wait
         self._shard_key_selector = shard_key_selector
@@ -159,14 +161,17 @@ class RestBatchUploader(BaseUploader):
         return cls(uri=uri, collection_name=collection_name, max_retries=max_retries, **kwargs)
 
     def process(self, items: Iterable[Any]) -> Iterable[bool]:
-        for batch in items:
-            yield upload_batch(
-                self.openapi_client,
-                self.collection_name,
-                batch,
-                shard_key_selector=self._shard_key_selector,
-                max_retries=self.max_retries,
-                update_filter=self._update_filter,
-                update_mode=self._update_mode,
-                wait=self._wait,
-            )
+        with SyncApis(host=self._uri, **self._kwargs) as openapi_client:
+            # headers set with `context_headers.headers`, as the client's own requests send them
+            openapi_client.client.add_middleware(rest_headers_middleware)
+            for batch in items:
+                yield upload_batch(
+                    openapi_client,
+                    self.collection_name,
+                    batch,
+                    shard_key_selector=self._shard_key_selector,
+                    max_retries=self.max_retries,
+                    update_filter=self._update_filter,
+                    update_mode=self._update_mode,
+                    wait=self._wait,
+                )

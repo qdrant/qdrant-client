@@ -1095,6 +1095,25 @@ def test_rejected_upsert_leaves_the_collection_untouched(local_client, remote_cl
         compare_collections(local_client, remote_client, UPLOAD_NUM_VECTORS)
 
 
+def test_upsert_rejects_point_ids_outside_uint64(local_client, remote_client):
+    """Point ids are u64 on the server, an id outside that range rejects the whole batch."""
+    points = generate_fixtures(10)
+    local_client.upload_points(COLLECTION_NAME, points, wait=True)
+    remote_client.upload_points(COLLECTION_NAME, points, wait=True)
+
+    vector = deepcopy(points[0].vector)
+    # goes first, so a write applied before the bad id would show up
+    healthy_point = models.PointStruct(id=len(points), vector=vector)
+    for point_id in (-1, 2**64):
+        batch = [healthy_point, models.PointStruct(id=point_id, vector=vector)]
+        with pytest.raises(ValueError, match="unsigned 64-bit integer"):
+            local_client.upsert(COLLECTION_NAME, batch)
+        with pytest.raises(qdrant_client.http.exceptions.UnexpectedResponse):
+            remote_client.upsert(COLLECTION_NAME, batch, wait=True)
+
+    compare_collections(local_client, remote_client, len(points))
+
+
 def test_rejected_update_vectors_leaves_the_collection_untouched(local_client, remote_client):
     """A rejected point must not take the valid points sent alongside it down with it."""
     points = generate_fixtures(UPLOAD_NUM_VECTORS)
@@ -1172,6 +1191,35 @@ def test_rejected_mismatched_batch_leaves_the_collection_untouched(prefer_grpc):
             remote_client.upsert(COLLECTION_NAME, batch, wait=True)
 
         compare_collections(local_client, remote_client, UPLOAD_NUM_VECTORS)
+
+
+@pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_upsert_batch_with_none_payload(prefer_grpc):
+    """A None payload in a batch, `null` on the server, stores the point with an empty payload.
+
+    Over gRPC the client splits the batch into points itself, and used to fail on it.
+    """
+    local_client = init_local()
+    remote_client = init_remote(prefer_grpc=prefer_grpc)
+    initialize_fixture_collection(local_client)
+    initialize_fixture_collection(remote_client)
+
+    point = generate_fixtures(1)[0]
+    vectors = {name: [vector, vector] for name, vector in point.vector.items()}
+
+    def batch(ids):
+        return models.Batch(ids=ids, vectors=vectors, payloads=[{"a": 1}, None])
+
+    for client in (local_client, remote_client):
+        client.upsert(COLLECTION_NAME, batch([1, 2]), wait=True)
+        client.batch_update_points(
+            COLLECTION_NAME,
+            [models.UpsertOperation(upsert=models.PointsBatch(batch=batch([3, 4])))],
+        )
+        payloads = [p.payload for p in client.retrieve(COLLECTION_NAME, [1, 2, 3, 4])]
+        assert payloads == [{"a": 1}, {}, {"a": 1}, {}]
+
+    compare_collections(local_client, remote_client, 4)
 
 
 def test_batch_update_rejects_empty_operation(local_client, remote_client):

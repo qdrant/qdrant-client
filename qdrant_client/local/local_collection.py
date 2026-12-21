@@ -59,12 +59,14 @@ from qdrant_client.local.multi_distances import (
     MultiDiscoveryQuery,
     MultiContextQuery,
     MultiContextPair,
+    MultiNaiveFeedbackQuery,
     calculate_multi_distance,
     calculate_multi_recommend_best_scores,
     calculate_multi_discovery_scores,
     calculate_multi_context_scores,
     calculate_multi_recommend_sum_scores,
     calculate_multi_distance_core,
+    calculate_multi_naive_feedback_scores,
 )
 from qdrant_client.local.bm25 import (
     DEFAULT_B,
@@ -103,11 +105,14 @@ from qdrant_client.local.sparse_distances import (
     SparseContextPair,
     SparseContextQuery,
     SparseDiscoveryQuery,
+    SparseFeedbackItem,
+    SparseNaiveFeedbackQuery,
     SparseQueryVector,
     SparseRecoQuery,
     calculate_distance_sparse,
     calculate_sparse_context_scores,
     calculate_sparse_discovery_scores,
+    calculate_sparse_naive_feedback_scores,
     calculate_sparse_recommend_best_scores,
     merge_positive_and_negative_avg,
     sparse_avg,
@@ -200,6 +205,29 @@ def _validate_vector_names_to_delete(vector_names: Sequence[str]) -> None:
     # the server rejects this while parsing the request
     if len(vector_names) == 0:
         raise ValueError("must specify vector names to delete")
+
+
+class QueryError(ValueError):
+    """A failure that can be returned for one query in a batch."""
+
+    def __init__(
+        self,
+        message: str,
+        point_id: ExtendedPointId | None = None,
+        code: models.QueryBatchErrorCode = models.QueryBatchErrorCode.BAD_REQUEST,
+    ) -> None:
+        super().__init__(message)
+        self.point_id = point_id
+        self.code = code
+
+    def as_batch_error(self) -> models.QueryBatchError:
+        if self.point_id is not None:
+            return models.QueryBatchError(
+                code=models.QueryBatchErrorCode.POINT_NOT_FOUND,
+                message=f"No point with id {self.point_id} found",
+                point_id=self.point_id,
+            )
+        return models.QueryBatchError(code=self.code, message=str(self))
 
 
 class LocalCollection:
@@ -451,9 +479,12 @@ class LocalCollection:
                         )
                         deleted_ids.append((idx, name))
 
+            # vectors are stored already normalized (see `_to_stored_point`),
+            # normalizing them again would change their last bits
+
             # setup dense vectors by name
             for name, named_vectors in vectors.items():
-                self.vectors[name] = np.array(named_vectors)
+                self.vectors[name] = np.array(named_vectors, dtype=np.float32)
                 self.deleted_per_vector[name] = np.zeros(len(self.payload), dtype=bool)
 
             # setup sparse vectors by name
@@ -465,7 +496,9 @@ class LocalCollection:
 
             # setup multivectors by name
             for name, named_vectors in multivectors.items():
-                self.multivectors[name] = [np.array(vector) for vector in named_vectors]
+                self.multivectors[name] = [
+                    np.array(vector, dtype=np.float32) for vector in named_vectors
+                ]
                 self.deleted_per_vector[name] = np.zeros(len(self.payload), dtype=bool)
 
             # track deleted points by named vector
@@ -630,7 +663,13 @@ class LocalCollection:
                 f"got a str: {with_vectors!r}"
             )
 
-        requested_names = None if with_vectors is True else set(with_vectors)
+        if not isinstance(with_vectors, bool):
+            for name in with_vectors:
+                if name not in self._all_vectors_keys:
+                    raise ValueError(f"Wrong input: Not existing vector name error: {name}")
+            requested_names = set(with_vectors)
+        else:
+            requested_names = None
 
         def included(name: str) -> bool:
             if requested_names is not None and name not in requested_names:
@@ -752,6 +791,30 @@ class LocalCollection:
 
         vectors = vectors[: len(self.payload)]
 
+        query_vectors: list[types.NumpyArray] = []  # sparse vectors have no fixed size
+        if isinstance(query_vector, np.ndarray):
+            query_vectors = [query_vector]
+        elif isinstance(query_vector, (RecoQuery, MultiRecoQuery)):
+            query_vectors = [*query_vector.positive, *query_vector.negative]
+        elif isinstance(query_vector, (DiscoveryQuery, MultiDiscoveryQuery)):
+            query_vectors = [query_vector.target]
+            for pair in query_vector.context:
+                query_vectors += [pair.positive, pair.negative]
+        elif isinstance(query_vector, (ContextQuery, MultiContextQuery)):
+            for pair in query_vector.context_pairs:
+                query_vectors += [pair.positive, pair.negative]
+        elif isinstance(query_vector, (NaiveFeedbackQuery, MultiNaiveFeedbackQuery)):
+            query_vectors = [item.vector for item in query_vector.feedback] + [query_vector.target]
+
+        # numpy broadcasts a one-element vector instead of failing like the server
+        for vector in query_vectors:
+            expected_dim = self.get_vector_params(name).size
+            if vector.shape[-1] != expected_dim:
+                raise ValueError(
+                    "Wrong input: Vector dimension error: "
+                    f"expected dim: {expected_dim}, got {vector.shape[-1]}"
+                )
+
         if isinstance(query_vector, np.ndarray):
             if len(query_vector.shape) == 1:
                 scores = calculate_distance(query_vector, vectors, distance)
@@ -820,14 +883,23 @@ class LocalCollection:
             scores = calculate_distance_sparse(query_vector, vectors)
         elif isinstance(query_vector, NaiveFeedbackQuery):
             scores = calculate_naive_feedback_query(query_vector, vectors, distance)
+        elif isinstance(query_vector, SparseNaiveFeedbackQuery):
+            if rescore_idf:
+                query_vector = query_vector.transform_sparse(
+                    lambda x: self._rescore_idf(x, name, idf_corpus)
+                )
+            scores = calculate_sparse_naive_feedback_scores(query_vector, vectors)
+        elif isinstance(query_vector, MultiNaiveFeedbackQuery):
+            scores = calculate_multi_naive_feedback_scores(query_vector, vectors, distance)
         else:
             raise (ValueError(f"Unsupported query vector type {type(query_vector)}"))
 
         mask = self._payload_and_non_deleted_mask(query_filter, vector_name=name)
 
-        required_order = distance_to_order(distance)
-
-        if required_order == DistanceOrder.BIGGER_IS_BETTER or isinstance(
+        # Custom scoring queries (recommend, discovery, context, feedback) produce
+        # bigger-is-better scores whatever the distance is, and score_threshold follows the
+        # order of the scores, not the one of the distance (as in the server).
+        custom_scoring = isinstance(
             query_vector,
             (
                 DiscoveryQuery,
@@ -837,8 +909,13 @@ class LocalCollection:
                 MultiContextQuery,
                 MultiRecoQuery,
                 NaiveFeedbackQuery,
+                MultiNaiveFeedbackQuery,
             ),  # sparse structures are not required, sparse always uses DOT
-        ):
+        )
+        bigger_is_better = (
+            custom_scoring or distance_to_order(distance) == DistanceOrder.BIGGER_IS_BETTER
+        )
+        if bigger_is_better:
             order = np.argsort(scores)[::-1]
         else:
             order = np.argsort(scores)
@@ -858,7 +935,7 @@ class LocalCollection:
             point_id = self.ids_inv[idx]
 
             if score_threshold is not None:
-                if required_order == DistanceOrder.BIGGER_IS_BETTER:
+                if bigger_is_better:
                     if score <= score_threshold:
                         break
                 else:
@@ -890,6 +967,7 @@ class LocalCollection:
         score_threshold: float | None = None,
         using: str | None = None,
         search_params: types.SearchParams | None = None,
+        with_prefetch_scores: bool | None = None,
         **kwargs: Any,
     ) -> types.QueryResponse:
         """
@@ -906,7 +984,10 @@ class LocalCollection:
 
         if len(prefetches) > 0:
             # It is a hybrid/re-scoring query
-            sources = [self._prefetch(prefetch, query_filter) for prefetch in prefetches]
+            sources = [
+                self._prefetch(prefetch, query_filter, with_prefetch_scores)
+                for prefetch in prefetches
+            ]
 
             # Merge sources
             scored_points = self._merge_sources(
@@ -921,8 +1002,12 @@ class LocalCollection:
                 score_threshold=score_threshold,
                 idf_corpus=self._idf_corpus_of(search_params),
             )
+            if with_prefetch_scores:
+                self._attach_prefetch_scores(scored_points, sources, prefetches)
         else:
-            # It is a base query
+            # Same as the server: a random sample without prefetches ignores offset, since its output is not stable
+            offset = 0 if isinstance(query, models.SampleQuery) else offset
+
             scored_points = self._query_collection(
                 query=query,
                 using=using,
@@ -937,8 +1022,33 @@ class LocalCollection:
 
         return types.QueryResponse(points=scored_points)
 
+    @staticmethod
+    def _attach_prefetch_scores(
+        points: list[types.ScoredPoint],
+        sources: list[list[types.ScoredPoint]],
+        prefetches: list[types.Prefetch],
+    ) -> None:
+        # A missing hit is None, while an unscored hit has a result with score=None.
+        results: dict[ExtendedPointId, list[models.PrefetchResult | None]] = {
+            point.id: [None] * len(sources) for point in points
+        }
+        for i, (source, prefetch) in enumerate(zip(sources, prefetches)):
+            unscored = prefetch.query is None or isinstance(
+                prefetch.query, (models.OrderByQuery, models.SampleQuery)
+            )
+            for hit in source:
+                if hit.id in results:
+                    results[hit.id][i] = models.PrefetchResult(
+                        score=None if unscored else hit.score, prefetch=hit.prefetch
+                    )
+        for point in points:
+            point.prefetch = results[point.id]
+
     def _prefetch(
-        self, prefetch: types.Prefetch, propagated_filter: types.Filter | None = None
+        self,
+        prefetch: types.Prefetch,
+        propagated_filter: types.Filter | None = None,
+        with_prefetch_scores: bool | None = None,
     ) -> list[types.ScoredPoint]:
         # The server propagates the filter of each level down into the leaves of the prefetch
         # tree, so prefetch limits are applied to already filtered candidates.
@@ -952,12 +1062,12 @@ class LocalCollection:
 
         if len(inner_prefetches) > 0:
             sources = [
-                self._prefetch(inner_prefetch, prefetch_filter)
+                self._prefetch(inner_prefetch, prefetch_filter, with_prefetch_scores)
                 for inner_prefetch in inner_prefetches
             ]
 
             # Merge sources
-            return self._merge_sources(
+            points = self._merge_sources(
                 sources=sources,
                 query=prefetch.query,
                 limit=prefetch.limit if prefetch.limit is not None else 10,
@@ -969,6 +1079,9 @@ class LocalCollection:
                 score_threshold=prefetch.score_threshold,
                 idf_corpus=self._idf_corpus_of(prefetch.params),
             )
+            if with_prefetch_scores:
+                self._attach_prefetch_scores(points, sources, inner_prefetches)
+            return points
         else:
             # Base case: fetch from collection
             return self._query_collection(
@@ -996,7 +1109,7 @@ class LocalCollection:
         with_vectors: types.WithVector = False,
         idf_corpus: types.Filter | None = None,
     ) -> list[types.ScoredPoint]:
-        if isinstance(query, (models.FusionQuery, models.RrfQuery)):
+        if isinstance(query, (models.FusionQuery, models.RrfQuery, models.DbsfQuery)):
             # Fuse results
             if isinstance(query, models.RrfQuery):
                 fused = reciprocal_rank_fusion(
@@ -1004,6 +1117,10 @@ class LocalCollection:
                     limit=limit + offset,
                     ranking_constant_k=query.rrf.k,
                     weights=query.rrf.weights,
+                )
+            elif isinstance(query, models.DbsfQuery):
+                fused = distribution_based_score_fusion(
+                    responses=sources, limit=limit + offset, weights=query.dbsf.weights
                 )
             else:
                 if query.fusion == models.Fusion.RRF:
@@ -1191,14 +1308,14 @@ class LocalCollection:
         elif isinstance(query, models.SampleQuery):
             if query.sample == models.Sample.RANDOM:
                 return self._sample_randomly(
-                    limit=limit,
+                    limit=limit + offset,
                     query_filter=query_filter,
                     with_payload=with_payload,
                     with_vectors=with_vectors,
-                )
+                )[offset:]
             else:
                 raise ValueError(f"Unknown Sample variant: {query.sample}")
-        elif isinstance(query, models.FusionQuery):
+        elif isinstance(query, (models.FusionQuery, models.DbsfQuery)):
             raise ValueError("Cannot perform fusion without prefetches")
         elif isinstance(query, models.FormulaQuery):
             raise ValueError("Cannot perform formula without prefetches")
@@ -1249,10 +1366,10 @@ class LocalCollection:
     ) -> tuple[str, float, float]:
         """Text, k1 and b of a valid text query"""
         if field is None:
-            raise ValueError("A text query needs `using` to name the payload field to search")
+            raise QueryError("A text query needs `using` to name the payload field to search")
         params = self.text_indexes.get(field)
         if params is None:
-            raise ValueError(f"A text query needs a text index with `scoring` on `{field}`")
+            raise QueryError(f"A text query needs a text index with `scoring` on `{field}`")
         if not has_default_tokenization(params):
             raise NotImplementedError(
                 "Text queries in the local Qdrant only support text indexes with the default"
@@ -1271,9 +1388,9 @@ class LocalCollection:
         k1 = bm25.k if bm25.k is not None else DEFAULT_K1
         b = bm25.b if bm25.b is not None else DEFAULT_B
         if k1 < 0:
-            raise ValueError(f"BM25 k value {k1} is invalid. Must be 0.0 or larger.")
+            raise QueryError(f"BM25 k value {k1} is invalid. Must be 0.0 or larger.")
         if not 0 <= b <= 1:
-            raise ValueError(f"BM25 b value {b} is invalid. Must be from 0.0 to 1.0.")
+            raise QueryError(f"BM25 b value {b} is invalid. Must be from 0.0 to 1.0.")
         return query.text.query, k1, b
 
     def _query_text(
@@ -1583,8 +1700,9 @@ class LocalCollection:
         self._validate_with_payload(with_payload)
 
         result = []
-        ids = [normalize_point_id(id_) for id_ in ids]
-        for point_id in ids:
+        # the server returns each point once, in the order of its first occurrence in `ids`
+        unique_ids = dict.fromkeys(normalize_point_id(id_) for id_ in ids)
+        for point_id in unique_ids:
             if point_id not in self.ids:
                 continue
 
@@ -1699,9 +1817,13 @@ class LocalCollection:
         mean_positive_vector = np.mean(positive_vectors_np, axis=0)
 
         if negative_vectors_np is not None:
-            vector = (
-                mean_positive_vector + mean_positive_vector - np.mean(negative_vectors_np, axis=0)
-            )
+            mean_negative_vector = np.mean(negative_vectors_np, axis=0)
+            if len(mean_positive_vector) != len(mean_negative_vector):
+                raise ValueError(
+                    "Wrong input: Vector dimension error: "
+                    f"expected dim: {len(mean_positive_vector)}, got {len(mean_negative_vector)}"
+                )
+            vector = mean_positive_vector + mean_positive_vector - mean_negative_vector
         else:
             vector = mean_positive_vector
         return vector
@@ -2022,7 +2144,10 @@ class LocalCollection:
     ) -> list[float] | SparseVector | list[list[float]]:
         idx = self._existing_idx(point_id)
         if idx is None:
-            raise ValueError(f"Point {point_id} is not found in the collection")
+            raise QueryError(
+                f"Point {point_id} is not found in the collection",
+                point_id=normalize_point_id(point_id),
+            )
 
         if vector_name in self.vectors:
             vector = self.vectors[vector_name][idx].tolist()
@@ -2036,7 +2161,10 @@ class LocalCollection:
         # Absent vectors are kept as placeholders to keep the storage dense, they are
         # filtered out of search results by the mask and must not be used as query vectors
         if self.deleted_per_vector[vector_name][idx]:
-            raise ValueError(f"Vector with name {vector_name} for point {point_id} not found")
+            raise QueryError(
+                f"Vector with name {vector_name} for point {point_id} not found",
+                code=models.QueryBatchErrorCode.NOT_FOUND,
+            )
 
         return vector
 
@@ -2244,6 +2372,11 @@ class LocalCollection:
     ) -> tuple[list[types.Record], types.PointId | None]:
         self._validate_with_payload(with_payload)
 
+        if order_by is not None and offset is not None:
+            raise ValueError(
+                "Offset is not supported in conjunction with `order_by` scroll parameter"
+            )
+
         if len(self.ids) == 0:
             validate_filter(
                 scroll_filter
@@ -2261,11 +2394,6 @@ class LocalCollection:
             )
 
         # order by value
-        if offset is not None:
-            raise ValueError(
-                "Offset is not supported in conjunction with `order_by` scroll parameter"
-            )
-
         return self._scroll_by_value(
             order_by=order_by,
             scroll_filter=scroll_filter,
@@ -2331,9 +2459,15 @@ class LocalCollection:
         if isinstance(order_by, str):
             order_by = models.OrderBy(key=order_by)
 
+        # Validate the path even when no point passes the filter.
+        parse_json_path(order_by.key)
+        mask = self._payload_and_non_deleted_mask(scroll_filter)
         value_and_ids: list[tuple[OrderValue, ExtendedPointId, int]] = []
 
         for external_id, internal_id in self.ids.items():
+            if not mask[internal_id]:
+                continue
+
             # get order-by values for id
             payload_values = value_by_key(self.payload[internal_id], order_by.key)
             if payload_values is None:
@@ -2351,8 +2485,6 @@ class LocalCollection:
 
         # sort by value only
         value_and_ids.sort(key=lambda x: x[0], reverse=should_reverse)
-
-        mask = self._payload_and_non_deleted_mask(scroll_filter)
 
         result: list[types.Record] = []
 
@@ -2372,9 +2504,6 @@ class LocalCollection:
 
             if len(result) >= limit:
                 break
-
-            if not mask[internal_id]:
-                continue
 
             if (value, external_id) in seen_tuples:
                 continue
@@ -2595,7 +2724,8 @@ class LocalCollection:
         with_vectors: types.WithVector,
     ) -> list[models.ScoredPoint]:
         validate_expression(query.formula)
-        defaults = parse_defaults(query.defaults or {})
+        # REST and gRPC send defaults as JSON, so a `GeoPoint` or a `datetime` default works there
+        defaults = parse_defaults(to_jsonable_python(query.defaults or {}))
 
         # collect prefetches in vec of dicts for faster lookup
         prefetches_scores = [
@@ -2663,14 +2793,21 @@ class LocalCollection:
         if target_id is not None:
             mentioned_ids.append(target_id)
 
+        is_sparse = vector_name in self.sparse_vectors
         feedback_items: list[DistFeedbackItem] = []
+        sparse_feedback_items: list[SparseFeedbackItem] = []
         for item in relevance_feedback.feedback:
             example_vector, example_id = self._preprocess_vector_input(
                 item.example, self, vector_name
             )
             if example_id is not None:
                 mentioned_ids.append(example_id)
-            feedback_items.append(DistFeedbackItem(vector=example_vector, score=item.score))
+            if is_sparse:
+                sparse_feedback_items.append(
+                    SparseFeedbackItem(vector=example_vector, score=item.score)
+                )
+            else:
+                feedback_items.append(DistFeedbackItem(vector=example_vector, score=item.score))
 
         query_filter = ignore_mentioned_ids_filter(query_filter, mentioned_ids)
 
@@ -2678,11 +2815,25 @@ class LocalCollection:
         if isinstance(strategy, models.NaiveFeedbackStrategy):
             params = strategy.naive
             coefficients = NaiveFeedbackCoefficients(a=params.a, b=params.b, c=params.c)
-            naive_query = NaiveFeedbackQuery(
-                target=target_vector,
-                feedback=feedback_items,
-                coefficients=coefficients,
-            )
+            naive_query: NaiveFeedbackQuery | SparseNaiveFeedbackQuery | MultiNaiveFeedbackQuery
+            if is_sparse:
+                naive_query = SparseNaiveFeedbackQuery(
+                    target=target_vector,
+                    feedback=sparse_feedback_items,
+                    coefficients=coefficients,
+                )
+            elif vector_name in self.multivectors:
+                naive_query = MultiNaiveFeedbackQuery(
+                    target=target_vector,
+                    feedback=feedback_items,
+                    coefficients=coefficients,
+                )
+            else:
+                naive_query = NaiveFeedbackQuery(
+                    target=target_vector,
+                    feedback=feedback_items,
+                    coefficients=coefficients,
+                )
             return self.search(
                 query_vector=(vector_name, naive_query),
                 query_filter=query_filter,
@@ -2712,11 +2863,7 @@ class LocalCollection:
         for vector_name, _named_vectors in self.vectors.items():
             vector = vectors.get(vector_name)
             if vector is not None:
-                params = self.get_vector_params(vector_name)
-                if params.distance == models.Distance.COSINE:
-                    norm = np.linalg.norm(vector)
-                    vector = np.array(vector) / norm if norm > EPSILON else vector
-                self.vectors[vector_name][idx] = vector
+                self.vectors[vector_name][idx] = self._to_stored_vector(vector, vector_name)
                 self.deleted_per_vector[vector_name][idx] = 0
             else:
                 self.deleted_per_vector[vector_name][idx] = 1
@@ -2742,11 +2889,7 @@ class LocalCollection:
         for vector_name, _named_vector in self.multivectors.items():
             vector = vectors.get(vector_name)
             if vector is not None:
-                params = self.get_vector_params(vector_name)
-                if params.distance == models.Distance.COSINE:
-                    vector_norm = np.linalg.norm(vector, axis=-1)[:, np.newaxis]
-                    vector /= np.where(vector_norm != 0.0, vector_norm, EPSILON)
-                self.multivectors[vector_name][idx] = np.array(vector)
+                self.multivectors[vector_name][idx] = self._to_stored_vector(vector, vector_name)
                 self.deleted_per_vector[vector_name][idx] = 0
             else:
                 self.deleted_per_vector[vector_name][idx] = 1
@@ -2786,12 +2929,7 @@ class LocalCollection:
                     self.deleted_per_vector[vector_name], 1
                 )
             else:
-                vector_np = np.array(vector, dtype=np.float32)
-                params = self.get_vector_params(vector_name)
-                if params.distance == models.Distance.COSINE:
-                    norm = np.linalg.norm(vector_np)
-                    vector_np = vector_np / norm if norm > EPSILON else vector_np
-                named_vectors[idx] = vector_np
+                named_vectors[idx] = self._to_stored_vector(vector, vector_name)
                 self.deleted_per_vector[vector_name] = np.append(
                     self.deleted_per_vector[vector_name], 0
                 )
@@ -2842,12 +2980,7 @@ class LocalCollection:
                     self.deleted_per_vector[vector_name], 1
                 )
             else:
-                vector_np = np.array(vector, dtype=np.float32)
-                params = self.get_vector_params(vector_name)
-                if params.distance == models.Distance.COSINE:
-                    vector_norm = np.linalg.norm(vector_np, axis=-1)[:, np.newaxis]
-                    vector_np /= np.where(vector_norm != 0.0, vector_norm, EPSILON)
-                named_vectors[idx] = vector_np
+                named_vectors[idx] = self._to_stored_vector(vector, vector_name)
                 self.deleted_per_vector[vector_name] = np.append(
                     self.deleted_per_vector[vector_name], 0
                 )
@@ -2935,7 +3068,7 @@ class LocalCollection:
 
         # Store the point before applying it, see `_persist_by_id`.
         if self.storage is not None:
-            self.storage.persist(point)
+            self.storage.persist(self._to_stored_point(point))
         apply_point(point)
 
     @staticmethod
@@ -3012,17 +3145,37 @@ class LocalCollection:
                 continue
 
             self._validate_dense_or_multivector(vector, vector_name)
-            vector_np = np.array(vector, dtype=np.float32)
-            if self.get_vector_params(vector_name).distance == models.Distance.COSINE:
-                if vector_name in self.vectors:
-                    norm = np.linalg.norm(vector_np)
-                    vector_np = vector_np / norm if norm > EPSILON else vector_np
-                else:
-                    vector_norm = np.linalg.norm(vector_np, axis=-1)[:, np.newaxis]
-                    vector_np /= np.where(vector_norm != 0.0, vector_norm, EPSILON)
-            validated.append((vector_name, vector_np))
+            validated.append((vector_name, self._to_stored_vector(vector, vector_name)))
 
         return validated
+
+    def _to_stored_vector(self, vector: Any, vector_name: str) -> types.NumpyArray:
+        """A dense vector or multivector the way the collection holds it: float32, normalized
+        for cosine distance."""
+        vector_np = np.array(vector, dtype=np.float32)
+        if self.get_vector_params(vector_name).distance == models.Distance.COSINE:
+            if vector_name in self.vectors:
+                norm = np.linalg.norm(vector_np)
+                vector_np = vector_np / norm if norm > EPSILON else vector_np
+            else:
+                vector_norm = np.linalg.norm(vector_np, axis=-1)[:, np.newaxis]
+                vector_np /= np.where(vector_norm != 0.0, vector_norm, EPSILON)
+        return vector_np
+
+    def _to_stored_point(self, point: models.PointStruct) -> models.PointStruct:
+        """`point` with its vectors as the collection holds them, like `_persist_by_id` stores."""
+        if isinstance(point.vector, dict):
+            vector: models.VectorStruct = {
+                vector_name: (
+                    vector
+                    if isinstance(vector, SparseVector)
+                    else self._to_stored_vector(vector, vector_name).tolist()
+                )
+                for vector_name, vector in point.vector.items()
+            }
+        else:
+            vector = self._to_stored_vector(point.vector, DEFAULT_VECTOR_NAME).tolist()
+        return construct(models.PointStruct, id=point.id, vector=vector, payload=point.payload)
 
     def _apply_named_vectors(self, idx: int, validated: list[tuple[str, Any]]) -> None:
         """Apply already validated named vectors. Call `_validate_named_vectors` first."""

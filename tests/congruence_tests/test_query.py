@@ -63,6 +63,12 @@ class TestSimpleSearcher:
         self.sparse_vector_query_image = generate_random_sparse_vector(
             sparse_image_vector_size, density=0.2
         )
+        self.sparse_vector_feedback_text = generate_random_sparse_vector(
+            sparse_text_vector_size, density=0.2
+        )
+        self.sparse_vector_feedback_image = generate_random_sparse_vector(
+            sparse_image_vector_size, density=0.2
+        )
 
         # multivector query vectors
         self.multivector_query_text = generate_random_multivector(text_vector_size, 3)
@@ -356,6 +362,24 @@ class TestSimpleSearcher:
             limit=self.limit,
         )
 
+    def dense_query_group_sibling_prefetch_by_id(self, client: QdrantBase) -> GroupsResult:
+        # point 1's own vector makes it the top hit of the plain prefetch, unless the id mentioned
+        # by its sibling excludes it there too
+        vector = client.retrieve(COLLECTION_NAME, [1], with_vectors=["text"])[0].vector["text"]
+        return client.query_points_groups(
+            collection_name=COLLECTION_NAME,
+            prefetch=[
+                models.Prefetch(query=1, using="text", limit=20),
+                models.Prefetch(query=vector, using="text", limit=20),
+            ],
+            query=vector,
+            using="text",
+            with_payload=models.PayloadSelectorInclude(include=[self.group_by]),
+            group_by=self.group_by,
+            group_size=self.group_size,
+            limit=self.limit,
+        )
+
     def dense_query_group_prefetch_by_id_lookup_from(
         self, client: QdrantBase, lookup_from: models.LookupLocation
     ) -> GroupsResult:
@@ -437,6 +461,19 @@ class TestSimpleSearcher:
             limit=10,
         )
 
+    def dense_query_weighted_rrf(self, client: QdrantBase) -> models.QueryResponse:
+        # with 3:1 weights, text rank 3 ties with code rank 1; limit=2 keeps all scores distinct
+        return client.query_points(
+            collection_name=COLLECTION_NAME,
+            prefetch=[
+                models.Prefetch(query=self.dense_vector_query_text, using="text", limit=2),
+                models.Prefetch(query=self.dense_vector_query_code, using="code", limit=2),
+            ],
+            query=models.RrfQuery(rrf=models.Rrf(weights=[3.0, 1.0])),
+            with_payload=True,
+            limit=4,
+        )
+
     def dense_query_rrf_plain_prefetch(self, client: QdrantBase) -> models.QueryResponse:
         # dense_query_rrf has a list of prefetches, here we have just a prefetch
         return client.query_points(
@@ -461,6 +498,40 @@ class TestSimpleSearcher:
                 models.Prefetch(query=self.dense_vector_query_code, using="code"),
             ],
             query=models.FusionQuery(fusion=models.Fusion.DBSF),
+            with_payload=True,
+            limit=10,
+        )
+
+    def dense_query_dbsf_query(self, client: QdrantBase) -> models.QueryResponse:
+        return client.query_points(
+            collection_name=COLLECTION_NAME,
+            prefetch=[
+                models.Prefetch(query=self.dense_vector_query_text, using="text"),
+                models.Prefetch(query=self.dense_vector_query_code, using="code"),
+            ],
+            query=models.DbsfQuery(dbsf=models.Dbsf()),
+            with_payload=True,
+            limit=10,
+        )
+
+    def dense_query_weighted_dbsf(self, client: QdrantBase) -> models.QueryResponse:
+        # small prefetch limits leave points found by only one prefetch,
+        # the nested prefetch adds a nested prefetch score
+        return client.query_points(
+            collection_name=COLLECTION_NAME,
+            prefetch=[
+                models.Prefetch(
+                    query=self.dense_vector_query_code,
+                    using="code",
+                    limit=5,
+                    prefetch=models.Prefetch(
+                        query=self.dense_vector_query_text, using="text", limit=20
+                    ),
+                ),
+                models.Prefetch(query=self.dense_vector_query_image, using="image", limit=5),
+            ],
+            query=models.DbsfQuery(dbsf=models.Dbsf(weights=[2.0, 0.5])),
+            with_prefetch_scores=True,
             with_payload=True,
             limit=10,
         )
@@ -864,6 +935,21 @@ class TestSimpleSearcher:
             limit=10,
         )
 
+    def dense_query_sibling_prefetch_by_id(self, client: QdrantBase) -> models.QueryResponse:
+        # an id mentioned in one prefetch is excluded from its siblings too, here from a
+        # prefetch without a query, which scrolls in id order and would return point 1
+        return client.query_points(
+            collection_name=COLLECTION_NAME,
+            prefetch=[
+                models.Prefetch(query=1, using="text", limit=10),
+                models.Prefetch(limit=10),
+            ],
+            query=self.dense_vector_query_text,
+            using="text",
+            with_payload=True,
+            limit=20,  # all prefetched points, so point 1 would show up if it got through
+        )
+
     def dense_query_prefetch_by_id_lookup_from(
         self, client: QdrantBase, lookup_from: models.LookupLocation
     ) -> models.QueryResponse:
@@ -1017,6 +1103,29 @@ class TestSimpleSearcher:
         )
 
     @classmethod
+    def relevance_feedback_query_lookup_from(
+        cls, client: QdrantBase, lookup_from: models.LookupLocation
+    ) -> models.QueryResponse:
+        return client.query_points(
+            collection_name=COLLECTION_NAME,
+            query=models.RelevanceFeedbackQuery(
+                relevance_feedback=models.RelevanceFeedbackInput(
+                    target=1,
+                    feedback=[
+                        models.FeedbackItem(example=2, score=0.9),
+                        models.FeedbackItem(example=3, score=0.1),
+                    ],
+                    strategy=models.NaiveFeedbackStrategy(
+                        naive=models.NaiveFeedbackStrategyParams(a=0.5, b=1.0, c=0.7)
+                    ),
+                )
+            ),
+            using="text",
+            limit=10,
+            lookup_from=lookup_from,
+        )
+
+    @classmethod
     def no_query_no_prefetch(cls, client: QdrantBase) -> models.QueryResponse:
         return client.query_points(collection_name=COLLECTION_NAME, limit=10)
 
@@ -1046,6 +1155,20 @@ class TestSimpleSearcher:
         result.points.sort(key=lambda point: point.id)
 
         return result
+
+    @classmethod
+    def random_query_prefetch_offset(cls, client: QdrantBase) -> int:
+        # with prefetches the offset applies: 15 of the 20 candidates are skipped, 5 are left.
+        # The sample differs between clients, so only the number of points is comparable
+        return len(
+            client.query_points(
+                collection_name=COLLECTION_NAME,
+                prefetch=models.Prefetch(query=1, using="text", limit=20),
+                query=models.SampleQuery(sample=models.Sample.RANDOM),
+                limit=10,
+                offset=15,
+            ).points
+        )
 
     @staticmethod
     def score_boosting(
@@ -1252,6 +1375,98 @@ class TestSimpleSearcher:
             limit=10,
         )
 
+    def sparse_relevance_feedback_query_text(self, client: QdrantBase) -> models.QueryResponse:
+        return client.query_points(
+            collection_name=COLLECTION_NAME,
+            query=models.RelevanceFeedbackQuery(
+                relevance_feedback=models.RelevanceFeedbackInput(
+                    target=self.sparse_vector_query_text,
+                    feedback=[
+                        models.FeedbackItem(example=1, score=0.9),
+                        models.FeedbackItem(example=self.sparse_vector_feedback_text, score=0.8),
+                        models.FeedbackItem(example=3, score=0.7),
+                        models.FeedbackItem(example=4, score=0.6),
+                    ],
+                    strategy=models.NaiveFeedbackStrategy(
+                        naive=models.NaiveFeedbackStrategyParams(a=0.5, b=1.5, c=0.7)
+                    ),
+                )
+            ),
+            using="sparse-text",
+            with_payload=True,
+            limit=10,
+        )
+
+    def sparse_relevance_feedback_query_image(self, client: QdrantBase) -> models.QueryResponse:
+        return client.query_points(
+            collection_name=COLLECTION_NAME,
+            query=models.RelevanceFeedbackQuery(
+                relevance_feedback=models.RelevanceFeedbackInput(
+                    target=self.sparse_vector_query_image,
+                    feedback=[
+                        models.FeedbackItem(example=1, score=0.9),
+                        models.FeedbackItem(example=self.sparse_vector_feedback_image, score=0.8),
+                        models.FeedbackItem(example=3, score=0.7),
+                        models.FeedbackItem(example=4, score=0.6),
+                    ],
+                    strategy=models.NaiveFeedbackStrategy(
+                        naive=models.NaiveFeedbackStrategyParams(a=0.5, b=1.5, c=0.7)
+                    ),
+                )
+            ),
+            using="sparse-image",
+            with_payload=True,
+            limit=10,
+        )
+
+    def multivec_relevance_feedback_query_text(self, client: QdrantBase) -> models.QueryResponse:
+        # `multi-text` is a cosine MAX_SIM multivector, so the target and the feedback
+        # examples are scored against the points with MaxSim instead of a dense similarity
+        return client.query_points(
+            collection_name=COLLECTION_NAME,
+            query=models.RelevanceFeedbackQuery(
+                relevance_feedback=models.RelevanceFeedbackInput(
+                    target=self.multivector_query_text,
+                    feedback=[
+                        models.FeedbackItem(example=1, score=0.9),
+                        models.FeedbackItem(example=2, score=0.8),
+                        models.FeedbackItem(example=3, score=0.7),
+                        models.FeedbackItem(example=4, score=0.6),
+                    ],
+                    strategy=models.NaiveFeedbackStrategy(
+                        naive=models.NaiveFeedbackStrategyParams(a=0.5, b=1.0, c=0.7)
+                    ),
+                )
+            ),
+            using="multi-text",
+            with_payload=True,
+            limit=10,
+        )
+
+    def multivec_relevance_feedback_query_code(self, client: QdrantBase) -> models.QueryResponse:
+        # `multi-code` is a euclid MAX_SIM multivector: the results have to come back
+        # best-first, as for the dense euclid feedback query
+        return client.query_points(
+            collection_name=COLLECTION_NAME,
+            query=models.RelevanceFeedbackQuery(
+                relevance_feedback=models.RelevanceFeedbackInput(
+                    target=self.multivector_query_code,
+                    feedback=[
+                        models.FeedbackItem(example=1, score=0.9),
+                        models.FeedbackItem(example=2, score=0.8),
+                        models.FeedbackItem(example=3, score=0.7),
+                        models.FeedbackItem(example=4, score=0.6),
+                    ],
+                    strategy=models.NaiveFeedbackStrategy(
+                        naive=models.NaiveFeedbackStrategyParams(a=0.5, b=1.0, c=0.7)
+                    ),
+                )
+            ),
+            using="multi-code",
+            with_payload=True,
+            limit=10,
+        )
+
 
 def group_by_keys():
     keys = [
@@ -1319,13 +1534,11 @@ def test_dense_query_lookup_from_another_collection():
     init_client(local_client, secondary_collection_points, SECONDARY_COLLECTION_NAME)
     init_client(http_client, secondary_collection_points, SECONDARY_COLLECTION_NAME)
 
-    compare_clients_results(
-        local_client,
-        http_client,
-        grpc_client,
-        searcher.dense_query_lookup_from,
-        lookup_from=models.LookupLocation(collection=SECONDARY_COLLECTION_NAME, vector="text"),
-    )
+    lookup_from = models.LookupLocation(collection=SECONDARY_COLLECTION_NAME, vector="text")
+    for query in (searcher.dense_query_lookup_from, searcher.relevance_feedback_query_lookup_from):
+        compare_clients_results(
+            local_client, http_client, grpc_client, query, lookup_from=lookup_from
+        )
 
 
 def test_dense_query_lookup_from_negative():
@@ -1416,6 +1629,7 @@ def test_dense_query_prefetch_by_id():
     for query in (
         searcher.dense_query_prefetch_by_id,
         searcher.dense_query_nested_prefetch_by_id,
+        searcher.dense_query_sibling_prefetch_by_id,
     ):
         compare_clients_results(local_client, http_client, grpc_client, query)
 
@@ -1739,9 +1953,8 @@ def test_dense_query_score_threshold_boundary():
             [0.0, 0.0],
             [0.5, 1.0, 2.0],
         ),
-        # recommend and discovery score higher-is-better whatever the metric is, but
-        # the threshold keeps following the metric's own direction, so on euclid the
-        # best-scoring point already stops the scan
+        # recommend and discovery score higher-is-better whatever the metric is, and
+        # the threshold follows the direction of the scores, not the metric's one
         (
             models.Distance.DOT,
             [[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0]],
@@ -1850,10 +2063,37 @@ def test_dense_query_fusion():
         local_client, http_client, grpc_client, searcher.dense_query_parametrized_rrf
     )
     compare_clients_results(
+        local_client, http_client, grpc_client, searcher.dense_query_weighted_rrf
+    )
+    # rrf scores depend only on ranks, compare_clients_results doesn't check which ids got them
+    local_points = searcher.dense_query_weighted_rrf(local_client).points
+    for client in (http_client, grpc_client):
+        remote_points = searcher.dense_query_weighted_rrf(client).points
+        assert [p.id for p in remote_points] == [p.id for p in local_points]
+    compare_clients_results(
         local_client, http_client, grpc_client, searcher.dense_query_rrf_score_threshold
     )
     compare_clients_results(
         local_client, http_client, grpc_client, searcher.dense_query_formula_score_threshold
+    )
+
+
+def test_dense_query_dbsf_with_prefetch_scores():
+    major, minor, patch, dev = read_version()
+    if not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 20, 5):
+        pytest.skip("Dbsf queries and prefetch scores are not in qdrant 1.20.4")
+
+    fixture_points = generate_fixtures()
+
+    searcher = TestSimpleSearcher()
+
+    local_client, http_client, grpc_client = init_clients(fixture_points)
+
+    compare_clients_results(
+        local_client, http_client, grpc_client, searcher.dense_query_dbsf_query
+    )
+    compare_clients_results(
+        local_client, http_client, grpc_client, searcher.dense_query_weighted_dbsf
     )
 
 
@@ -2233,6 +2473,28 @@ def test_query_invalid_rrf_k():
         )
 
 
+def test_query_invalid_dbsf_weights():
+    major, minor, patch, dev = read_version()
+    if not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 20, 5):
+        pytest.skip("Dbsf queries are not in qdrant 1.20.4")
+
+    fixture_points = generate_fixtures(5)
+
+    local_client, http_client, grpc_client = init_clients(fixture_points)
+
+    prefetch = [
+        models.Prefetch(query=np.random.random(text_vector_size).tolist(), using="text"),
+        models.Prefetch(query=np.random.random(code_vector_size).tolist(), using="code"),
+    ]
+    # one non-negative weight per prefetch; the grpc client rejects empty weights itself,
+    # since grpc can't tell them from no weights
+    for weights in ([], [1.0], [-1.0, 1.0]):
+        query = models.DbsfQuery(dbsf=models.Dbsf(weights=weights))
+        for client in (local_client, http_client, grpc_client):
+            with pytest.raises((ValueError, UnexpectedResponse, RpcError)):
+                client.query_points(COLLECTION_NAME, query=query, prefetch=prefetch)
+
+
 def test_query_invalid_mmr_candidates_limit():
     fixture_points = generate_fixtures(5)
 
@@ -2441,6 +2703,45 @@ def test_query_with_nan():
     #     print(grpc_client.query_points(COLLECTION_NAME, query=query))
 
 
+def test_query_wrong_vector_size():
+    fixture_points = generate_fixtures(10)
+
+    local_client, http_client, grpc_client = init_clients(fixture_points)
+
+    too_long = [0.5] * (code_vector_size + 1)
+    queries = [
+        # euclid broadcast a one-element query over all dimensions and returned results
+        ([0.5], 1),
+        (too_long, code_vector_size + 1),
+        # the average of the examples becomes a nearest query
+        (
+            models.RecommendQuery(recommend=models.RecommendInput(positive=[too_long])),
+            code_vector_size + 1,
+        ),
+        # examples are scored one by one, a one-element one was broadcast as well
+        (
+            models.RecommendQuery(
+                recommend=models.RecommendInput(
+                    positive=[1], negative=[[0.5]], strategy=models.RecommendStrategy.BEST_SCORE
+                )
+            ),
+            1,
+        ),
+    ]
+
+    for query, size in queries:
+        message = f"Vector dimension error: expected dim: {code_vector_size}, got {size}"
+
+        with pytest.raises(ValueError, match=message):
+            local_client.query_points(COLLECTION_NAME, query=query, using="code")
+
+        with pytest.raises(UnexpectedResponse, match=message):
+            http_client.query_points(COLLECTION_NAME, query=query, using="code")
+
+        with pytest.raises(RpcError, match=message):
+            grpc_client.query_points(COLLECTION_NAME, query=query, using="code")
+
+
 def test_flat_query_dense_interface():
     fixture_points = generate_fixtures()
 
@@ -2623,6 +2924,12 @@ def test_query_group():
             local_client,
             http_client,
             grpc_client,
+            searcher.dense_query_group_sibling_prefetch_by_id,
+        )
+        compare_clients_results(
+            local_client,
+            http_client,
+            grpc_client,
             searcher.dense_query_group_prefetch_by_id_lookup_from,
             lookup_from=models.LookupLocation(collection=SECONDARY_COLLECTION_NAME, vector="text"),
         )
@@ -2691,6 +2998,9 @@ def test_random_sampling():
 
     compare_clients_results(local_client, http_client, grpc_client, searcher.random_query)
     compare_clients_results(local_client, http_client, grpc_client, searcher.random_query_offset)
+    compare_clients_results(
+        local_client, http_client, grpc_client, searcher.random_query_prefetch_offset
+    )
 
 
 def test_formula_query():
@@ -2737,6 +3047,38 @@ def test_formula_query():
             except Exception as e:
                 print(f"\nFailed with formula {formula} on point {fixture_points[point_id]}")
                 raise e
+
+
+def test_formula_query_geo_distance_to_several_geo_points():
+    fixture_points = generate_fixtures(3)
+    # the server scores the distance to the nearest of the geo points, whatever their order
+    locations = [
+        [{"lon": 2.0, "lat": 0.0}, {"lon": 1.0, "lat": 0.0}, {"lon": 3.0, "lat": 0.0}],
+        [{"lon": 1.0, "lat": 0.0}, {"lon": 3.0, "lat": 0.0}, {"lon": 2.0, "lat": 0.0}],
+        [{"lon": 3.0, "lat": 0.0}],
+    ]
+    for point, point_locations in zip(fixture_points, locations):
+        point.payload = {"locations": point_locations}
+
+    local_client, http_client, grpc_client = init_clients(fixture_points)
+
+    def query_geo_distance(client: QdrantBase, origin_lon: float) -> models.QueryResponse:
+        formula = models.GeoDistance(
+            geo_distance=models.GeoDistanceParams(
+                origin=models.GeoPoint(lon=origin_lon, lat=0.0), to="locations"
+            )
+        )
+        return client.query_points(
+            COLLECTION_NAME,
+            prefetch=models.Prefetch(query=[0.1] * text_vector_size, using="text"),
+            query=models.FormulaQuery(formula=formula),
+            limit=len(fixture_points),
+        )
+
+    for origin_lon in (0.0, 10.0):
+        compare_clients_results(
+            local_client, http_client, grpc_client, query_geo_distance, origin_lon=origin_lon
+        )
 
 
 def test_formula_query_rejected_before_scoring():
@@ -3179,4 +3521,43 @@ def test_relevance_feedback_queries():
     )
     compare_clients_results(
         local_client, http_client, grpc_client, searcher.relevance_feedback_query_euclid
+    )
+
+
+def test_sparse_relevance_feedback_queries():
+    fixture_points = generate_sparse_fixtures()
+
+    searcher = TestSimpleSearcher()
+
+    # the server applies IDF to the target and to every feedback example
+    local_client, http_client, grpc_client = init_clients(
+        fixture_points,
+        sparse_vectors_config={
+            "sparse-text": models.SparseVectorParams(),
+            "sparse-image": models.SparseVectorParams(modifier=models.Modifier.IDF),
+        },
+    )
+
+    compare_clients_results(
+        local_client, http_client, grpc_client, searcher.sparse_relevance_feedback_query_text
+    )
+    compare_clients_results(
+        local_client, http_client, grpc_client, searcher.sparse_relevance_feedback_query_image
+    )
+
+
+def test_multivec_relevance_feedback_queries():
+    fixture_points = generate_multivector_fixtures()
+
+    searcher = TestSimpleSearcher()
+
+    local_client, http_client, grpc_client = init_clients(
+        fixture_points, vectors_config=multi_vector_config
+    )
+
+    compare_clients_results(
+        local_client, http_client, grpc_client, searcher.multivec_relevance_feedback_query_text
+    )
+    compare_clients_results(
+        local_client, http_client, grpc_client, searcher.multivec_relevance_feedback_query_code
     )

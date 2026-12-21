@@ -27,6 +27,7 @@ from qdrant_client.conversions import common_types as types
 from qdrant_client.http import models as rest_models
 from qdrant_client.local.local_collection import (
     LocalCollection,
+    QueryError,
     DEFAULT_VECTOR_NAME,
     ignore_mentioned_ids_filter,
     to_jsonable_python,
@@ -47,7 +48,8 @@ def _parse_search_params(search_params: types.SearchParams | None) -> types.Sear
 def _has_ignored_search_params(search_params: types.SearchParams | None) -> bool:
     """`idf` is the only `SearchParams` field local mode acts on: it scopes the IDF corpus, which
     affects scores rather than the index traversal. Everything else describes index behaviour that
-    an exact brute-force search has no use for.
+    an exact brute-force search has no use for (including `max_sparse_dims`, which only makes
+    sparse search approximate).
     """
     if search_params is None:
         return False
@@ -57,6 +59,7 @@ def _has_ignored_search_params(search_params: types.SearchParams | None) -> bool
         or search_params.acorn
         or search_params.exact
         or search_params.indexed_only
+        or search_params.max_sparse_dims
     )
 
 
@@ -149,7 +152,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 for collection_name, indexes in meta.get("text_indexes", {}).items():
                     self.collections[collection_name].text_indexes = {
                         field_name: rest_models.TextIndexParams(**params)
-                        for (field_name, params) in indexes.items()
+                        for field_name, params in indexes.items()
                     }
         lock_file_path = os.path.join(self.location, ".lock")
         if not os.path.exists(lock_file_path):
@@ -178,15 +181,15 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             {
                 "collections": {
                     collection_name: to_dict(collection.config)
-                    for (collection_name, collection) in self.collections.items()
+                    for collection_name, collection in self.collections.items()
                 },
                 "aliases": self.aliases if aliases is None else aliases,
                 "text_indexes": {
                     collection_name: {
                         field_name: to_dict(params, exclude_none=True)
-                        for (field_name, params) in collection.text_indexes.items()
+                        for field_name, params in collection.text_indexes.items()
                     }
-                    for (collection_name, collection) in self.collections.items()
+                    for collection_name, collection in self.collections.items()
                     if collection.text_indexes
                 },
             }
@@ -215,14 +218,16 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         score_threshold: float | None,
     ) -> None:
         if prefetch and query is None:
-            raise ValueError("A query is needed to merge the prefetches.")
+            raise QueryError("A query is needed to merge the prefetches.")
         if score_threshold is not None:
             if query is None:
-                raise ValueError("A query is needed to use the score_threshold.")
+                raise QueryError("A query is needed to use the score_threshold.")
             if isinstance(query, rest_models.OrderByQuery):
-                raise ValueError("Can't use score_threshold with an order_by query.")
-        if isinstance(query, (rest_models.FusionQuery, rest_models.RrfQuery)) and using:
-            raise ValueError("Fusion queries cannot be combined with the 'using' field.")
+                raise QueryError("Can't use score_threshold with an order_by query.")
+        if using and isinstance(
+            query, (rest_models.FusionQuery, rest_models.RrfQuery, rest_models.DbsfQuery)
+        ):
+            raise QueryError("Fusion queries cannot be combined with the 'using' field.")
         if isinstance(query, rest_models.RrfQuery):
             if query.rrf.k is not None and query.rrf.k < 1:
                 raise ValueError(f"rrf k value {query.rrf.k} is invalid. Must be 1 or larger.")
@@ -361,18 +366,33 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 )
                 for pair in pairs
             ]
+        elif isinstance(query, rest_models.RelevanceFeedbackQuery):
+            query.relevance_feedback.target = input_into_vector(query.relevance_feedback.target)
+            for item in query.relevance_feedback.feedback:
+                item.example = input_into_vector(item.example)
         elif isinstance(query, rest_models.OrderByQuery):
             pass
         elif isinstance(query, rest_models.FusionQuery):
             pass
         elif isinstance(query, rest_models.RrfQuery):
             pass
+        elif isinstance(query, rest_models.DbsfQuery):
+            pass
+        elif isinstance(query, rest_models.FormulaQuery):
+            pass
+        elif isinstance(query, rest_models.SampleQuery):
+            pass
+        elif isinstance(query, rest_models.TextQuery):
+            pass
         elif query is not None and (not isinstance(query, get_args(rest_models.Query))):
             query = rest_models.NearestQuery(nearest=input_into_vector(query))
         return (query, mentioned_ids)
 
     def _resolve_prefetches_input(
-        self, prefetch: Sequence[types.Prefetch] | types.Prefetch | None, collection_name: str
+        self,
+        prefetch: Sequence[types.Prefetch] | types.Prefetch | None,
+        collection_name: str,
+        mentioned_ids: set[types.PointId],
     ) -> list[types.Prefetch]:
         if prefetch is None:
             return []
@@ -384,23 +404,30 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         elif isinstance(prefetch, Sequence):
             prefetches = list(prefetch)
         return [
-            self._resolve_prefetch_input(prefetch, collection_name)
+            self._resolve_prefetch_input(prefetch, collection_name, mentioned_ids)
             for prefetch in prefetches
             if prefetch is not None
         ]
 
     def _resolve_prefetch_input(
-        self, prefetch: types.Prefetch, collection_name: str
+        self, prefetch: types.Prefetch, collection_name: str, mentioned_ids: set[types.PointId]
     ) -> types.Prefetch:
+        """
+        Resolves a copy of a prefetch tree and adds the point ids mentioned anywhere in it to
+        `mentioned_ids`. The server excludes these ids from every prefetch, so they belong in the
+        root filter.
+        """
         if prefetch.query is None:
             return prefetch
         prefetch = deepcopy(prefetch)
-        (query, mentioned_ids) = self._resolve_query_input(
+        query, query_mentioned_ids = self._resolve_query_input(
             collection_name, prefetch.query, prefetch.using, prefetch.lookup_from
         )
         prefetch.query = query
-        prefetch.filter = ignore_mentioned_ids_filter(prefetch.filter, list(mentioned_ids))
-        prefetch.prefetch = self._resolve_prefetches_input(prefetch.prefetch, collection_name)
+        mentioned_ids.update(query_mentioned_ids)
+        prefetch.prefetch = self._resolve_prefetches_input(
+            prefetch.prefetch, collection_name, mentioned_ids
+        )
         return prefetch
 
     async def query_points(
@@ -417,6 +444,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         with_vectors: types.WithVector = False,
         score_threshold: float | None = None,
         lookup_from: types.LookupLocation | None = None,
+        with_prefetch_scores: bool | None = None,
         **kwargs: Any,
     ) -> types.QueryResponse:
         if limit < 1:
@@ -433,12 +461,13 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 idx="local_query_points_search_params_ignored",
                 stacklevel=5,
             )
+        mentioned_ids: set[types.PointId] = set()
         if query is not None:
-            (query, mentioned_ids) = self._resolve_query_input(
+            query, mentioned_ids = self._resolve_query_input(
                 collection_name, query, using, lookup_from
             )
-            query_filter = ignore_mentioned_ids_filter(query_filter, list(mentioned_ids))
-        prefetch = self._resolve_prefetches_input(prefetch, collection_name)
+        prefetch = self._resolve_prefetches_input(prefetch, collection_name, mentioned_ids)
+        query_filter = ignore_mentioned_ids_filter(query_filter, list(mentioned_ids))
         return collection.query_points(
             query=query,
             prefetch=prefetch,
@@ -449,29 +478,42 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             offset=offset or 0,
             with_payload=with_payload,
             with_vectors=with_vectors,
+            with_prefetch_scores=with_prefetch_scores,
             search_params=search_params,
         )
 
     async def query_batch_points(
-        self, collection_name: str, requests: Sequence[types.QueryRequest], **kwargs: Any
+        self,
+        collection_name: str,
+        requests: Sequence[types.QueryRequest],
+        on_error: types.BatchErrorMode | None = None,
+        **kwargs: Any,
     ) -> list[types.QueryResponse]:
-        return [
-            await self.query_points(
-                collection_name=collection_name,
-                query=request.query,
-                prefetch=request.prefetch,
-                query_filter=request.filter,
-                search_params=request.params,
-                limit=request.limit if request.limit is not None else 10,
-                offset=request.offset,
-                with_payload=request.with_payload,
-                with_vectors=request.with_vector,
-                score_threshold=request.score_threshold,
-                using=request.using,
-                lookup_from=request.lookup_from,
-            )
-            for request in requests
-        ]
+        mode = rest_models.BatchErrorMode(on_error) if on_error is not None else None
+        results = []
+        for request in requests:
+            try:
+                result = await self.query_points(
+                    collection_name=collection_name,
+                    query=request.query,
+                    prefetch=request.prefetch,
+                    query_filter=request.filter,
+                    search_params=request.params,
+                    limit=request.limit if request.limit is not None else 10,
+                    offset=request.offset,
+                    with_payload=request.with_payload,
+                    with_vectors=request.with_vector,
+                    score_threshold=request.score_threshold,
+                    using=request.using,
+                    lookup_from=request.lookup_from,
+                    with_prefetch_scores=request.with_prefetch_scores,
+                )
+            except QueryError as error:
+                if mode != rest_models.BatchErrorMode.QUERY:
+                    raise
+                result = types.QueryResponse(points=[], error=error.as_batch_error())
+            results.append(result)
+        return results
 
     async def query_points_groups(
         self,
@@ -514,12 +556,13 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 idx="local_query_points_search_params_ignored",
                 stacklevel=5,
             )
+        mentioned_ids: set[types.PointId] = set()
         if query is not None:
-            (query, mentioned_ids) = self._resolve_query_input(
+            query, mentioned_ids = self._resolve_query_input(
                 collection_name, query, using, lookup_from
             )
-            query_filter = ignore_mentioned_ids_filter(query_filter, list(mentioned_ids))
-        prefetch = self._resolve_prefetches_input(prefetch, collection_name)
+        prefetch = self._resolve_prefetches_input(prefetch, collection_name, mentioned_ids)
+        query_filter = ignore_mentioned_ids_filter(query_filter, list(mentioned_ids))
         with_lookup_collection = None
         if with_lookup is not None:
             if isinstance(with_lookup, str):
@@ -737,7 +780,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         return types.CollectionsAliasesResponse(
             aliases=[
                 rest_models.AliasDescription(alias_name=alias_name, collection_name=name)
-                for (alias_name, name) in self.aliases.items()
+                for alias_name, name in self.aliases.items()
                 if name == collection_name
             ]
         )
@@ -748,7 +791,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         return types.CollectionsAliasesResponse(
             aliases=[
                 rest_models.AliasDescription(alias_name=alias_name, collection_name=name)
-                for (alias_name, name) in self.aliases.items()
+                for alias_name, name in self.aliases.items()
             ]
         )
 
@@ -758,7 +801,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         return types.CollectionsResponse(
             collections=[
                 rest_models.CollectionDescription(name=name)
-                for (name, _) in self.collections.items()
+                for name, _ in self.collections.items()
             ]
         )
 
@@ -799,10 +842,9 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 _collection.update_sparse_vectors_config(vector_name, vector_params)
             updated = True
         if metadata is not None:
-            if _collection.config.metadata is not None:
-                merge_payload(_collection.config.metadata, metadata)
-            else:
-                _collection.config.metadata = metadata
+            if _collection.config.metadata is None:
+                _collection.config.metadata = {}
+            merge_payload(_collection.config.metadata, metadata)
             updated = True
         self._save()
         return updated
@@ -836,6 +878,31 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         if not 1 <= size <= 65536:
             raise ValueError(f"Vector size {size} is invalid. Must be from 1 to 65536.")
 
+    @classmethod
+    def _validate_new_collection_config(
+        cls,
+        vectors_config: types.VectorParams | Mapping[str, types.VectorParams] | None,
+        sparse_vectors_config: Mapping[str, types.SparseVectorParams] | None,
+    ) -> None:
+        """Check a vector configuration the way `create_collection` will, so that a rejected
+        `recreate_collection` leaves the existing collection untouched."""
+        if isinstance(vectors_config, Mapping):
+            for vector_name, vector_params in vectors_config.items():
+                cls._validate_new_vector_name(vector_name, "dense")
+                cls._validate_new_vector_size(vector_params.size)
+        elif vectors_config is not None:
+            cls._validate_new_vector_size(vectors_config.size)
+        for vector_name in sparse_vectors_config or {}:
+            cls._validate_new_vector_name(vector_name, "sparse")
+        if sparse_vectors_config is not None and "" in sparse_vectors_config:
+            raise ValueError("Sparse vector name cannot be empty")
+        if isinstance(vectors_config, Mapping):
+            for vector_name in vectors_config:
+                if vector_name in (sparse_vectors_config or {}):
+                    raise ValueError(
+                        f"Dense and sparse vector names must be unique - duplicate found with '{vector_name}'"
+                    )
+
     def _collection_path(self, collection_name: str) -> str | None:
         if self.persistent:
             base_path = os.path.realpath(os.path.join(self.location, "collection"))
@@ -862,7 +929,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         del _collection
         self.aliases = {
             alias_name: name
-            for (alias_name, name) in self.aliases.items()
+            for alias_name, name in self.aliases.items()
             if name != collection_name
         }
         collection_path = self._collection_path(collection_name)
@@ -879,21 +946,14 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
+        """Create a local collection after validating its name and vector configuration."""
         if self.closed:
             raise RuntimeError("QdrantLocal instance is closed. Please create a new instance.")
         self._validate_new_collection_name(collection_name)
-        if isinstance(vectors_config, Mapping):
-            for vector_name, vector_params in vectors_config.items():
-                self._validate_new_vector_name(vector_name, "dense")
-                self._validate_new_vector_size(vector_params.size)
-        elif vectors_config is not None:
-            self._validate_new_vector_size(vectors_config.size)
-        for vector_name in sparse_vectors_config or {}:
-            self._validate_new_vector_name(vector_name, "sparse")
-        if sparse_vectors_config is not None and "" in sparse_vectors_config:
-            raise ValueError("Sparse vector name cannot be empty")
+        self._validate_new_collection_config(vectors_config, sparse_vectors_config)
         if collection_name in self.collections:
             raise ValueError(f"Collection {collection_name} already exists")
         if collection_name in self.aliases:
@@ -923,9 +983,11 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         self._validate_new_collection_name(collection_name)
+        self._validate_new_collection_config(vectors_config, sparse_vectors_config)
         await self.delete_collection(collection_name)
         return await self.create_collection(
             collection_name,
@@ -934,6 +996,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
         )
 
     def upload_points(
@@ -975,6 +1038,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         update_mode: types.UpdateMode | None = None,
         **kwargs: Any,
     ) -> None:
+
         def uuid_generator() -> Generator[str, None, None]:
             while True:
                 yield str(uuid4())
@@ -996,7 +1060,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 vector=(vector.tolist() if isinstance(vector, np.ndarray) else vector) or {},
                 payload=payload or {},
             )
-            for (point_id, vector, payload) in zip(
+            for point_id, vector, payload in zip(
                 uuid_generator() if ids is None else ids,
                 iter(vectors),
                 itertools.cycle([{}]) if payload is None else payload,
@@ -1056,6 +1120,8 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             collection.create_dense_vector_name(vector_name, vector_name_config.dense)
         elif isinstance(vector_name_config, rest_models.SparseVectorNameConfig):
             self._validate_new_vector_name(vector_name, "sparse")
+            if not vector_name:
+                raise ValueError("Sparse vector name cannot be empty")
             collection.create_sparse_vector_name(vector_name, vector_name_config.sparse)
         else:
             raise ValueError(f"Unsupported vector name config type: {type(vector_name_config)}")
@@ -1175,6 +1241,12 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         raise NotImplementedError(
             "Cluster status is not supported in the local Qdrant. Please use server Qdrant if you need a cluster"
         )
+
+    async def get_shared_indexing(self) -> types.SharedIndexingStatus:
+        raise NotImplementedError("Shared indexing requires a Qdrant server.")
+
+    async def update_shared_indexing(self, enabled: bool, wait: bool | None = None) -> bool:
+        raise NotImplementedError("Shared indexing requires a Qdrant server.")
 
     async def recover_current_peer(self) -> bool:
         raise NotImplementedError(

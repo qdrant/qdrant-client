@@ -109,10 +109,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
     ):
         self._init_options = {
             key: value
-            for (key, value) in locals().items()
+            for key, value in locals().items()
             if key not in ("self", "__class__", "kwargs")
         }
-        self._init_options.update({k: v for (k, v) in kwargs.items()})
+        self._init_options.update({k: v for k, v in kwargs.items()})
         if sum([param is not None for param in (location, url, host, path)]) > 1:
             raise ValueError(
                 "Only one of <location>, <url>, <host> or <path> should be specified."
@@ -215,6 +215,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         requests: Sequence[types.QueryRequest],
         consistency: types.ReadConsistency | None = None,
         timeout: int | None = None,
+        on_error: types.BatchErrorMode | None = None,
         **kwargs: Any,
     ) -> list[types.QueryResponse]:
         """Perform any search, recommend, discovery, context search operations in batch, and mitigate network overhead
@@ -231,6 +232,8 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
                 - 'all' - query all replicas, and return values present in all replicas
             timeout:
                 Overrides global timeout for this search. Unit is seconds.
+            on_error: Use "fail_query" to return query-specific errors in each response's error field.
+                By default ("fail_batch"), one error fails the whole batch.
 
         Returns:
             List of query responses
@@ -248,6 +251,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             requests=requests,
             consistency=consistency,
             timeout=timeout,
+            on_error=on_error,
             **kwargs,
         )
 
@@ -277,6 +281,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         consistency: types.ReadConsistency | None = None,
         shard_key_selector: types.ShardKeySelector | None = None,
         timeout: int | None = None,
+        with_prefetch_scores: bool | None = None,
         **kwargs: Any,
     ) -> types.QueryResponse:
         """Universal endpoint to run any available operation, such as search, recommendation, discovery, context search.
@@ -315,6 +320,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
                 - If `False` - Do not attach vector.
                 - If List of string - include only specified fields
                 - Default: `False`
+            with_prefetch_scores:
+                Include the original scores in each hit's `prefetch` field, in request order.
+                Missing hits are None. Unscored hits have a None score.
             score_threshold:
                 Define a minimal score threshold for the result.
                 If defined, less similar results will not be returned.
@@ -416,6 +424,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             consistency=consistency,
             shard_key_selector=shard_key_selector,
             timeout=timeout,
+            with_prefetch_scores=with_prefetch_scores,
             **kwargs,
         )
 
@@ -1561,6 +1570,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         sparse_vectors_config: Mapping[str, types.SparseVectorParams] | None = None,
         strict_mode_config: types.StrictModeConfig | None = None,
         metadata: types.Payload | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         """Update parameters of the collection
@@ -1578,6 +1588,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             sparse_vectors_config: Override for sparse vector-specific configuration
             strict_mode_config: Override for strict mode configuration
             metadata: Arbitrary JSON-like metadata for the collection, will be merged with already stored metadata
+            rescoring_strategy:
+                How a search that rescores quantized results splits the rescoring across segments:
+                "by_segment", "by_shard" or "auto" (the server's recommended strategy).
+                Takes effect on the next search, nothing is rebuilt.
         Returns:
             Operation result
         """
@@ -1599,6 +1613,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             sparse_vectors_config=sparse_vectors_config,
             strict_mode_config=strict_mode_config,
             metadata=metadata,
+            rescoring_strategy=rescoring_strategy,
             **kwargs,
         )
 
@@ -1640,6 +1655,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         """Create empty collection with given parameters
@@ -1693,6 +1709,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             id_tracker:
                 Configuration of the point id tracker, e.g. the memory placement of the mapping
                 of point ids in indexed segments.
+            rescoring_strategy:
+                How a search that rescores quantized results splits the rescoring across segments:
+                "by_segment", "by_shard" or "auto" (default, the server's recommended strategy).
 
         Returns:
             Operation result
@@ -1716,6 +1735,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
             **kwargs,
         )
 
@@ -1738,6 +1758,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         """Delete and create empty collection with given parameters
@@ -1791,6 +1812,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             id_tracker:
                 Configuration of the point id tracker, e.g. the memory placement of the mapping
                 of point ids in indexed segments.
+            rescoring_strategy:
+                How a search that rescores quantized results splits the rescoring across segments:
+                "by_segment", "by_shard" or "auto" (default, the server's recommended strategy).
 
         Returns:
             Operation result
@@ -1819,6 +1843,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
             **kwargs,
         )
 
@@ -1843,7 +1868,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         Args:
             collection_name:  Name of the collection to upload to
             points: Iterator over points to upload
-            batch_size: How many vectors upload per-request, Default: 64
+            batch_size: How many vectors upload per-request. Must be at least 1. Default: 64
             parallel: Number of parallel processes of upload, 0 means all available cores
             method: Start method for parallel processes, Default: forkserver, spawn on macOS
             max_retries: maximum number of retries in case of a failure
@@ -1867,6 +1892,8 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
                 yield from iterable
 
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
+        if batch_size <= 0:
+            raise ValueError(f"batch_size must be greater than 0, got {batch_size}")
         if not self.cloud_inference:
             iter_points = iter(points)
             requires_inference = False
@@ -1919,7 +1946,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             vectors: np.ndarray or an iterable over vectors to upload. Might be mmaped
             payload: Iterable of vectors payload, Optional, Default: None
             ids: Iterable of custom vectors ids, Optional, Default: None
-            batch_size: How many vectors upload per-request, Default: 64
+            batch_size: How many vectors upload per-request. Must be at least 1. Default: 64
             parallel: Number of parallel processes of upload, 0 means all available cores
             method: Start method for parallel processes, Default: forkserver, spawn on macOS
             max_retries: maximum number of retries in case of a failure
@@ -1941,6 +1968,8 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
                 yield from iterable
 
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
+        if batch_size <= 0:
+            raise ValueError(f"batch_size must be greater than 0, got {batch_size}")
         num_vectors = vectors_length(vectors)
         if num_vectors is not None:
             ids = require_length(ids, num_vectors, "ids")
@@ -2173,9 +2202,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
                 - If `true`, result will be returned only when a snapshot is created
                 - If `false`, result will be returned immediately after the confirmation of receiving.
+                  Over gRPC, older servers that don't support it wait anyway.
 
         Returns:
-            Snapshot description
+            Snapshot description, or None if the server did not wait for the snapshot
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.create_snapshot(
@@ -2196,7 +2226,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
                 - If `false`, result will be returned immediately after the confirmation of receiving.
 
         Returns:
-            True if snapshot was deleted
+            True if snapshot was deleted, or None if the server did not wait for the deletion
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.delete_snapshot(
@@ -2222,9 +2252,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
                 - If `true`, result will be returned only when the snapshot is created
                 - If `false`, result will be returned immediately after the confirmation of receiving.
+                  Over gRPC, older servers that don't support it wait anyway.
 
         Returns:
-            Snapshot description
+            Snapshot description, or None if the server did not wait for the snapshot
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.create_full_snapshot(wait=wait, **kwargs)
@@ -2242,7 +2273,7 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
                 - If `false`, result will be returned immediately after the confirmation of receiving.
 
         Returns:
-            True if snapshot was deleted
+            True if snapshot was deleted, or None if the server did not wait for the deletion
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.delete_full_snapshot(
@@ -2514,6 +2545,19 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         Returns: types.ClusterStatus
         """
         return await self._client.cluster_status()
+
+    async def get_shared_indexing(self) -> types.SharedIndexingStatus:
+        """Return whether shared indexing is configured on this peer and enabled."""
+        return await self._client.get_shared_indexing()
+
+    async def update_shared_indexing(self, enabled: bool, wait: bool | None = None) -> bool:
+        """Enable or disable shared indexing for new index builds across the cluster.
+
+        Args:
+            enabled: Whether to send new builds to the configured indexing service.
+            wait: Wait for consensus confirmation on this peer before returning.
+        """
+        return await self._client.update_shared_indexing(enabled=enabled, wait=wait)
 
     async def recover_current_peer(self) -> bool:
         """Attempts to restore or synchronize the node's current state with that of its peers.

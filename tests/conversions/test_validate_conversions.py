@@ -84,9 +84,9 @@ def test_conversion_completeness():
                 # Is an enum
                 assert grpc_fixture == fixture, f"{model_class_name} conversion is broken"
             elif MessageToDict(grpc_fixture) != MessageToDict(fixture):
-                assert MessageToDict(grpc_fixture) == MessageToDict(
-                    fixture
-                ), f"{model_class_name} conversion is broken"
+                assert MessageToDict(grpc_fixture) == MessageToDict(fixture), (
+                    f"{model_class_name} conversion is broken"
+                )
 
 
 def test_nested_filter():
@@ -303,9 +303,9 @@ def test_datetime_to_timestamp_conversions(dt: datetime | date):
     if isinstance(dt, date) and not isinstance(dt, datetime):
         dt = datetime.combine(dt, datetime.min.time())
 
-    assert (
-        dt.utctimetuple() == grpc_to_rest.utctimetuple()
-    ), f"Failed for {dt}, should be equal to {grpc_to_rest}"
+    assert dt.utctimetuple() == grpc_to_rest.utctimetuple(), (
+        f"Failed for {dt}, should be equal to {grpc_to_rest}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -440,6 +440,20 @@ def test_convert_points_empty_payload():
     payload = {"a": json_to_value(1)}
     scored_point = GrpcToRest.convert_scored_point(grpc.ScoredPoint(id=point_id, payload=payload))
     assert scored_point.payload == {"a": 1}
+
+
+def test_convert_document_bm25_config_options():
+    from qdrant_client import models
+    from qdrant_client.conversions.conversion import RestToGrpc
+
+    config = models.Bm25Config(avg_len=10.0, tokenizer=models.TokenizerType.WORD)
+    config_document = models.Document(text="a b c", model="qdrant/bm25", options=config)
+    dict_document = models.Document(
+        text="a b c", model="qdrant/bm25", options={"avg_len": 10.0, "tokenizer": "word"}
+    )
+    assert RestToGrpc.convert_document(config_document) == RestToGrpc.convert_document(
+        dict_document
+    )
 
 
 def test_convert_context_input_flat_pair():
@@ -800,10 +814,11 @@ def test_convert_points_update_operation_falsy_shard_key():
             grpc_operation = RestToGrpc.convert_update_operation(operation)
             inner = getattr(grpc_operation, grpc_operation.WhichOneof("operation"))
 
-            assert inner.HasField(
-                "shard_key_selector"
-            ), f"{type(operation).__name__} dropped shard_key={shard_key!r}"
+            assert inner.HasField("shard_key_selector"), (
+                f"{type(operation).__name__} dropped shard_key={shard_key!r}"
+            )
             assert GrpcToRest.convert_shard_key_selector(inner.shard_key_selector) == shard_key
+            assert GrpcToRest.convert_points_update_operation(grpc_operation) == operation
 
 
 def test_convert_points_update_operation_empty_points():

@@ -380,6 +380,8 @@ collection_params_4 = grpc.CollectionParams(
 )
 
 hnsw_config = grpc.HnswConfigDiff(
+    indexing_algorithm=grpc.IndexingAlgorithmHnsw,
+    indexing_effort=grpc.IndexingEffortXHigh,
     m=16,
     ef_construct=100,
     full_scan_threshold=10000,
@@ -389,6 +391,8 @@ hnsw_config = grpc.HnswConfigDiff(
 )
 
 hnsw_config_2 = grpc.HnswConfigDiff(
+    indexing_algorithm=grpc.IndexingAlgorithmAuto,
+    indexing_effort=grpc.IndexingEffortLow,
     m=16,
     ef_construct=100,
     full_scan_threshold=10000,
@@ -433,6 +437,7 @@ strict_mode_config = grpc.StrictModeConfig(
     max_timeout=10,
     unindexed_filtering_retrieve=False,
     unindexed_filtering_update=False,
+    require_tenant_filter=True,
     search_max_hnsw_ef=256,
     search_allow_exact=False,
     search_max_oversampling=10,
@@ -485,6 +490,7 @@ collection_config_w_metadata = grpc.CollectionConfig(
     wal_config=wal_config,
     strict_mode_config=strict_mode_config,
     metadata=metadata,
+    rescoring_strategy=grpc.RescoringBySegment,
 )
 
 payload_value = {
@@ -567,7 +573,21 @@ named_vectors_output = grpc.VectorsOutput(
 )
 
 scored_point = grpc.ScoredPoint(
-    id=point_id, payload=payload, score=0.99, vectors=single_vector_output, version=12
+    id=point_id,
+    payload=payload,
+    score=0.99,
+    vectors=single_vector_output,
+    version=12,
+    prefetch=[
+        grpc.PrefetchResult(),
+        grpc.PrefetchResult(
+            score=0.0,
+            prefetch=[
+                grpc.PrefetchResult(unscored=grpc.PrefetchResultUnscored()),
+                grpc.PrefetchResult(score=0.75),
+            ],
+        ),
+    ],
 )
 scored_point_order_value_int = grpc.ScoredPoint(
     id=point_id,
@@ -654,6 +674,7 @@ search_params_3 = grpc.SearchParams(
 
 search_params_4 = grpc.SearchParams(idf=grpc.IdfParams())
 search_params_5 = grpc.SearchParams(idf=grpc.IdfParams(corpus=filter_nested))
+search_params_6 = grpc.SearchParams(max_sparse_dims=16)
 
 rename_alias = grpc.RenameAlias(old_alias_name="col2", new_alias_name="col3")
 
@@ -1238,6 +1259,7 @@ update_collection = grpc.UpdateCollection(
     optimizers_config=optimizer_config,
     hnsw_config=hnsw_config,
     quantization_config=quantization_config_diff_disabled,
+    rescoring_strategy=grpc.RescoringByShard,
 )
 
 collections_params_diff = grpc.CollectionParamsDiff(
@@ -1394,6 +1416,7 @@ lookup_location_4 = grpc.LookupLocation(
 )
 
 query_points = grpc.QueryPoints(
+    with_prefetch_scores=grpc.WithPrefetchScoresSelector(enable=False),
     collection_name="collection-123",
     prefetch=[grpc.PrefetchQuery(using="cba")],
     query=grpc.Query(nearest=grpc.VectorInput(dense=grpc.DenseVector(data=[0.1, 0.2, 0.3]))),
@@ -1581,6 +1604,66 @@ delete_vectors_operation_2 = grpc.PointsUpdateOperation(
     delete_vectors=grpc.PointsUpdateOperation.DeleteVectors(
         points_selector=points_selector_filter,
         vectors=grpc.VectorsSelector(names=["image", "text"]),
+    ),
+)
+
+upsert_operation_with_shard_key = grpc.PointsUpdateOperation(
+    upsert=grpc.PointsUpdateOperation.PointStructList(
+        points=[point_struct],
+        shard_key_selector=shard_key_selector_3,
+    ),
+)
+
+delete_operation_with_shard_key = grpc.PointsUpdateOperation(
+    delete_points=grpc.PointsUpdateOperation.DeletePoints(
+        points=points_selector_list,
+        shard_key_selector=shard_key_selector,
+    ),
+)
+
+set_payload_operation_with_shard_key = grpc.PointsUpdateOperation(
+    set_payload=grpc.PointsUpdateOperation.SetPayload(
+        payload=payload_to_grpc({"my_payload": payload_value}),
+        points_selector=points_selector_filter,
+        shard_key_selector=shard_key_selector_2,
+    ),
+)
+
+overwrite_payload_operation_with_shard_key = grpc.PointsUpdateOperation(
+    overwrite_payload=grpc.PointsUpdateOperation.OverwritePayload(
+        payload=payload_to_grpc({"my_payload": payload_value}),
+        points_selector=points_selector_list,
+        shard_key_selector=shard_key_selector_3,
+    ),
+)
+
+delete_payload_operation_with_shard_key = grpc.PointsUpdateOperation(
+    delete_payload=grpc.PointsUpdateOperation.DeletePayload(
+        keys=["my_payload", "my_payload2"],
+        points_selector=points_selector_list,
+        shard_key_selector=shard_key_selector,
+    ),
+)
+
+clear_payload_operation_with_shard_key = grpc.PointsUpdateOperation(
+    clear_payload=grpc.PointsUpdateOperation.ClearPayload(
+        points=points_selector_filter,
+        shard_key_selector=shard_key_selector_2,
+    ),
+)
+
+update_vectors_operation_with_shard_key = grpc.PointsUpdateOperation(
+    update_vectors=grpc.PointsUpdateOperation.UpdateVectors(
+        points=[point_vector_1, point_vector_2],
+        shard_key_selector=shard_key_selector_3,
+    ),
+)
+
+delete_vectors_operation_with_shard_key = grpc.PointsUpdateOperation(
+    delete_vectors=grpc.PointsUpdateOperation.DeleteVectors(
+        points_selector=points_selector_filter,
+        vectors=grpc.VectorsSelector(names=["image", "text"]),
+        shard_key_selector=shard_key_selector,
     ),
 )
 
@@ -1971,6 +2054,7 @@ fixtures = {
         search_params_3,
         search_params_4,
         search_params_5,
+        search_params_6,
     ],
     "HasIdCondition": [has_id],
     "RenameAlias": [rename_alias],
@@ -2224,6 +2308,14 @@ fixtures = {
         update_vectors_operation,
         delete_vectors_operation,
         delete_vectors_operation_2,
+        upsert_operation_with_shard_key,
+        delete_operation_with_shard_key,
+        set_payload_operation_with_shard_key,
+        overwrite_payload_operation_with_shard_key,
+        delete_payload_operation_with_shard_key,
+        clear_payload_operation_with_shard_key,
+        update_vectors_operation_with_shard_key,
+        delete_vectors_operation_with_shard_key,
     ],
     "SparseVectorParams": [
         sparse_vector_params,
@@ -2251,6 +2343,8 @@ fixtures = {
         query_formula,
         query_nearest_with_mmr,
         query_nearest_with_mmr_default,
+        grpc.Query(dbsf=grpc.Dbsf(weights=[0.5, 2.0])),
+        grpc.Query(dbsf=grpc.Dbsf()),
         query_rrf,
         query_rrf_default,
         query_rrf_explicit_none,
@@ -2326,6 +2420,14 @@ fixtures = {
     "RemoteShardInfo": [remote_shard_info, remote_shard_info_no_shard_key],
     "LocalShardInfo": [local_shard_info, local_shard_info_no_shard_key],
     "CollectionClusterInfo": [collection_cluster_info],
+    "RescoringStrategy": [grpc.RescoringAuto, grpc.RescoringBySegment, grpc.RescoringByShard],
+    "IndexingAlgorithm": [grpc.IndexingAlgorithmAuto, grpc.IndexingAlgorithmHnsw],
+    "IndexingEffort": [
+        grpc.IndexingEffortLow,
+        grpc.IndexingEffortMedium,
+        grpc.IndexingEffortHigh,
+        grpc.IndexingEffortXHigh,
+    ],
 }
 
 

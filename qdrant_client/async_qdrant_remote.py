@@ -11,6 +11,7 @@
 
 import importlib.metadata
 import inspect
+import ipaddress
 import math
 import platform
 import re
@@ -28,7 +29,11 @@ from qdrant_client._pydantic_compat import construct, model_copy
 from qdrant_client.auth import BearerAuth
 from qdrant_client.async_client_base import AsyncQdrantBase
 from qdrant_client.common.validation import validate_batch_lengths
-from qdrant_client.common.version_check import is_compatible, get_server_version
+from qdrant_client.common.version_check import (
+    CHECK_CLIENT_OPTIONS,
+    is_compatible,
+    get_server_version,
+)
 from qdrant_client.connection import get_async_channel as get_channel
 from qdrant_client.conversions import common_types as types
 from qdrant_client.conversions.common_types import get_args_subscribed
@@ -90,21 +95,26 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             if not re.match(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?//", url):
                 url = f"//{url}"
             parsed_url: Url = parse_url(url)
-            (self._host, self._port) = (parsed_url.host, parsed_url.port)
+            self._host, self._port = (parsed_url.host, parsed_url.port)
             if parsed_url.scheme:
                 self._https = parsed_url.scheme == "https"
                 self._scheme = parsed_url.scheme
             self._port = self._port if self._port else port
-            if self._prefix and parsed_url.path:
+            url_path = parsed_url.path
+            if self._prefix and url_path and (url_path != "/"):
                 raise ValueError(
-                    f"Prefix can be set either in `url` or in `prefix`. url is {url}, prefix is {parsed_url.path}"
+                    f"Prefix can be set either in `url` or in `prefix`. url is {url}, prefix is {prefix}"
                 )
-            elif parsed_url.path:
-                self._prefix = parsed_url.path
+            self._prefix = self._prefix or url_path or ""
             if self._scheme not in ("http", "https"):
                 raise ValueError(f"Unknown scheme: {self._scheme}")
         else:
             self._host = host or "localhost"
+            try:
+                if ipaddress.ip_address(self._host).version == 6:
+                    self._host = f"[{self._host}]"
+            except ValueError:
+                pass
             self._port = port
         _timeout = math.ceil(timeout) if timeout is not None else None
         self._api_key = api_key
@@ -121,7 +131,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             )
         http2 = kwargs.pop("http2", False)
         self._grpc_headers = []
-        self._rest_headers = {k: v for (k, v) in kwargs.pop("metadata", {}).items()}
+        self._rest_headers = {k: v for k, v in kwargs.pop("metadata", {}).items()}
         if headers:
             for key, value in headers.items():
                 self._rest_headers[key] = value
@@ -133,26 +143,34 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                     category=UserWarning,
                     stacklevel=4,
                 )
-            if (
-                any([header_name == "api-key" for (header_name, _) in self._grpc_headers])
-                or "api-key" in self._rest_headers
-            ):
+            if any((header_name.lower() == "api-key" for header_name in self._rest_headers)):
                 show_warning_once(
                     message="`api-key` has been passed in `headers`, but it will be overridden with `api_key` parameter value",
                     category=UserWarning,
                     stacklevel=4,
                 )
+            self._rest_headers = {
+                key: value for key, value in self._rest_headers.items() if key.lower() != "api-key"
+            }
+            self._grpc_headers = [
+                (key, value) for key, value in self._grpc_headers if key.lower() != "api-key"
+            ]
             self._rest_headers["api-key"] = api_key
             self._grpc_headers.append(("api-key", api_key))
         client_version = importlib.metadata.version("qdrant-client")
         python_version = platform.python_version()
         user_agent = f"python-client/{client_version} python/{python_version}"
-        if "User-Agent" in self._rest_headers:
+        if any((header_name.lower() == "user-agent" for header_name in self._rest_headers)):
             show_warning_once(
                 message=f"`User-Agent` has been passed in `headers`, but it will be overridden with the builtin value: `{user_agent}`.",
                 category=UserWarning,
                 stacklevel=4,
             )
+            self._rest_headers = {
+                key: value
+                for key, value in self._rest_headers.items()
+                if key.lower() != "user-agent"
+            }
         if grpc_options is not None and "grpc.primary_user_agent" in grpc_options:
             show_warning_once(
                 message=f"`grpc.primary_user_agent will be overridden with the builtin value: {user_agent}`.",
@@ -211,17 +229,24 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                     self._rest_headers,
                     self._rest_args.get("auth"),
                     self._timeout,
+                    {k: v for k, v in self._rest_args.items() if k in CHECK_CLIENT_OPTIONS},
                 ),
                 daemon=True,
             ).start()
 
     @staticmethod
     def _check_compatibility(
-        rest_uri: str, rest_headers: dict[str, Any], auth: Any, timeout: int
+        rest_uri: str,
+        rest_headers: dict[str, Any],
+        auth: Any,
+        timeout: int,
+        client_options: dict[str, Any],
     ) -> None:
         try:
             client_version = importlib.metadata.version("qdrant-client")
-            server_version = get_server_version(rest_uri, rest_headers, auth, timeout)
+            server_version = get_server_version(
+                rest_uri, rest_headers, auth, timeout, **client_options
+            )
             if not server_version:
                 show_warning(
                     message="Failed to obtain server version. Unable to check client-server compatibility. Set check_compatibility=False to skip version check.",
@@ -271,7 +296,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
     @staticmethod
     def _parse_url(url: str) -> tuple[str | None, str, int | None, str | None]:
         parse_result: Url = parse_url(url)
-        (scheme, host, port, prefix) = (
+        scheme, host, port, prefix = (
             parse_result.scheme,
             parse_result.host,
             parse_result.port,
@@ -439,6 +464,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         consistency: types.ReadConsistency | None = None,
         shard_key_selector: types.ShardKeySelector | None = None,
         timeout: int | None = None,
+        with_prefetch_scores: bool | None = None,
         **kwargs: Any,
     ) -> types.QueryResponse:
         with_payload = self._normalize_selector(with_payload)
@@ -476,6 +502,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                     limit=limit,
                     offset=offset,
                     with_vectors=with_vectors,
+                    with_prefetch_scores=grpc.WithPrefetchScoresSelector(
+                        enable=with_prefetch_scores
+                    )
+                    if with_prefetch_scores is not None
+                    else None,
                     with_payload=with_payload,
                     params=search_params,
                     score_threshold=score_threshold,
@@ -509,6 +540,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 limit=limit,
                 offset=offset,
                 with_vector=with_vectors,
+                with_prefetch_scores=with_prefetch_scores,
                 with_payload=with_payload,
                 lookup_from=lookup_from,
             )
@@ -528,8 +560,10 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         requests: Sequence[types.QueryRequest],
         consistency: types.ReadConsistency | None = None,
         timeout: int | None = None,
+        on_error: types.BatchErrorMode | None = None,
         **kwargs: Any,
     ) -> list[types.QueryResponse]:
+        mode = models.BatchErrorMode(on_error) if on_error is not None else None
         if self._prefer_grpc:
             requests = [
                 RestToGrpc.convert_query_request(r, collection_name)
@@ -543,6 +577,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 grpc.QueryBatchPoints(
                     collection_name=collection_name,
                     query_points=requests,
+                    on_error=(
+                        grpc.FailQuery if mode == models.BatchErrorMode.QUERY else grpc.FailBatch
+                    )
+                    if mode is not None
+                    else None,
                     read_consistency=consistency,
                     timeout=timeout,
                 ),
@@ -550,7 +589,10 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             )
             return [
                 models.QueryResponse(
-                    points=[GrpcToRest.convert_scored_point(hit) for hit in r.result]
+                    points=[GrpcToRest.convert_scored_point(hit) for hit in r.result],
+                    error=GrpcToRest.convert_query_batch_error(r.error)
+                    if r.HasField("error")
+                    else None,
                 )
                 for r in grpc_res.result
             ]
@@ -560,7 +602,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                     collection_name=collection_name,
                     consistency=consistency,
                     timeout=timeout,
-                    query_request_batch=models.QueryRequestBatch(searches=requests),
+                    query_request_batch=models.QueryRequestBatch(searches=requests, on_error=mode),
                 )
             ).result
             assert http_res is not None, "Query batch returned None"
@@ -992,7 +1034,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                         id=RestToGrpc.convert_extended_point_id(points.ids[idx]),
                         vectors=vectors_batch[idx],
                         payload=RestToGrpc.convert_payload(points.payloads[idx])
-                        if points.payloads is not None
+                        if points.payloads is not None and points.payloads[idx] is not None
                         else None,
                     )
                     for idx in range(len(points.ids))
@@ -1024,7 +1066,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                         timeout=timeout,
                         update_mode=update_mode,
                     ),
-                    timeout=self._timeout,
+                    timeout=timeout if timeout is not None else self._timeout,
                 )
             ).result
             assert grpc_result is not None, "Upsert returned None result"
@@ -1094,7 +1136,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                         update_filter=update_filter,
                         timeout=timeout,
                     ),
-                    timeout=self._timeout,
+                    timeout=timeout if timeout is not None else self._timeout,
                 )
             ).result
             assert grpc_result is not None, "Upsert returned None result"
@@ -1126,7 +1168,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         **kwargs: Any,
     ) -> types.UpdateResult:
         if self._prefer_grpc:
-            (points_selector, opt_shard_key_selector) = self._try_argument_to_grpc_selector(points)
+            points_selector, opt_shard_key_selector = self._try_argument_to_grpc_selector(points)
             shard_key_selector = (
                 shard_key_selector if shard_key_selector is not None else opt_shard_key_selector
             )
@@ -1145,13 +1187,13 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                         shard_key_selector=shard_key_selector,
                         timeout=timeout,
                     ),
-                    timeout=self._timeout,
+                    timeout=timeout if timeout is not None else self._timeout,
                 )
             ).result
             assert grpc_result is not None, "Delete vectors returned None result"
             return GrpcToRest.convert_update_result(grpc_result)
         else:
-            (_points, _filter, _shard_key) = self._try_argument_to_rest_points_and_filter(points)
+            _points, _filter, _shard_key = self._try_argument_to_rest_points_and_filter(points)
             return (
                 await self.openapi_client.points_api.delete_vectors(
                     collection_name=collection_name,
@@ -1358,7 +1400,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         **kwargs: Any,
     ) -> types.UpdateResult:
         if self._prefer_grpc:
-            (points_selector, opt_shard_key_selector) = self._try_argument_to_grpc_selector(
+            points_selector, opt_shard_key_selector = self._try_argument_to_grpc_selector(
                 points_selector
             )
             shard_key_selector = (
@@ -1379,7 +1421,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                             shard_key_selector=shard_key_selector,
                             timeout=timeout,
                         ),
-                        timeout=self._timeout,
+                        timeout=timeout if timeout is not None else self._timeout,
                     )
                 ).result
             )
@@ -1412,7 +1454,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         **kwargs: Any,
     ) -> types.UpdateResult:
         if self._prefer_grpc:
-            (points_selector, opt_shard_key_selector) = self._try_argument_to_grpc_selector(points)
+            points_selector, opt_shard_key_selector = self._try_argument_to_grpc_selector(points)
             shard_key_selector = (
                 shard_key_selector if shard_key_selector is not None else opt_shard_key_selector
             )
@@ -1433,12 +1475,12 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                             key=key,
                             timeout=timeout,
                         ),
-                        timeout=self._timeout,
+                        timeout=timeout if timeout is not None else self._timeout,
                     )
                 ).result
             )
         else:
-            (_points, _filter, _shard_key) = self._try_argument_to_rest_points_and_filter(points)
+            _points, _filter, _shard_key = self._try_argument_to_rest_points_and_filter(points)
             result: types.UpdateResult | None = (
                 await self.openapi_client.points_api.set_payload(
                     collection_name=collection_name,
@@ -1471,7 +1513,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         **kwargs: Any,
     ) -> types.UpdateResult:
         if self._prefer_grpc:
-            (points_selector, opt_shard_key_selector) = self._try_argument_to_grpc_selector(points)
+            points_selector, opt_shard_key_selector = self._try_argument_to_grpc_selector(points)
             shard_key_selector = (
                 shard_key_selector if shard_key_selector is not None else opt_shard_key_selector
             )
@@ -1491,12 +1533,12 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                             shard_key_selector=shard_key_selector,
                             timeout=timeout,
                         ),
-                        timeout=self._timeout,
+                        timeout=timeout if timeout is not None else self._timeout,
                     )
                 ).result
             )
         else:
-            (_points, _filter, _shard_key) = self._try_argument_to_rest_points_and_filter(points)
+            _points, _filter, _shard_key = self._try_argument_to_rest_points_and_filter(points)
             result: types.UpdateResult | None = (
                 await self.openapi_client.points_api.overwrite_payload(
                     collection_name=collection_name,
@@ -1528,7 +1570,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         **kwargs: Any,
     ) -> types.UpdateResult:
         if self._prefer_grpc:
-            (points_selector, opt_shard_key_selector) = self._try_argument_to_grpc_selector(points)
+            points_selector, opt_shard_key_selector = self._try_argument_to_grpc_selector(points)
             shard_key_selector = (
                 shard_key_selector if shard_key_selector is not None else opt_shard_key_selector
             )
@@ -1548,12 +1590,12 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                             shard_key_selector=shard_key_selector,
                             timeout=timeout,
                         ),
-                        timeout=self._timeout,
+                        timeout=timeout if timeout is not None else self._timeout,
                     )
                 ).result
             )
         else:
-            (_points, _filter, _shard_key) = self._try_argument_to_rest_points_and_filter(points)
+            _points, _filter, _shard_key = self._try_argument_to_rest_points_and_filter(points)
             result: types.UpdateResult | None = (
                 await self.openapi_client.points_api.delete_payload(
                     collection_name=collection_name,
@@ -1584,7 +1626,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         **kwargs: Any,
     ) -> types.UpdateResult:
         if self._prefer_grpc:
-            (points_selector, opt_shard_key_selector) = self._try_argument_to_grpc_selector(
+            points_selector, opt_shard_key_selector = self._try_argument_to_grpc_selector(
                 points_selector
             )
             shard_key_selector = (
@@ -1605,7 +1647,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                             shard_key_selector=shard_key_selector,
                             timeout=timeout,
                         ),
-                        timeout=self._timeout,
+                        timeout=timeout if timeout is not None else self._timeout,
                     )
                 ).result
             )
@@ -1651,7 +1693,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                             ordering=ordering,
                             timeout=timeout,
                         ),
-                        timeout=self._timeout,
+                        timeout=timeout if timeout is not None else self._timeout,
                     )
                 ).result
             ]
@@ -1804,6 +1846,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         sparse_vectors_config: Mapping[str, types.SparseVectorParams] | None = None,
         strict_mode_config: types.StrictModeConfig | None = None,
         metadata: types.Payload | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         if self._prefer_grpc:
@@ -1840,6 +1883,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                         strict_mode_config=strict_mode_config,
                         timeout=timeout,
                         metadata=metadata,
+                        rescoring_strategy=RestToGrpc.convert_rescoring_strategy(
+                            rescoring_strategy
+                        )
+                        if rescoring_strategy is not None
+                        else None,
                     ),
                     timeout=timeout if timeout is not None else self._timeout,
                 )
@@ -1866,6 +1914,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                     sparse_vectors=sparse_vectors_config,
                     strict_mode_config=strict_mode_config,
                     metadata=metadata,
+                    rescoring_strategy=rescoring_strategy,
                 ),
                 timeout=timeout,
             )
@@ -1908,6 +1957,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         if self._prefer_grpc:
@@ -1953,9 +2003,14 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 metadata=metadata,
                 payload=payload,
                 id_tracker=id_tracker,
+                rescoring_strategy=RestToGrpc.convert_rescoring_strategy(rescoring_strategy)
+                if rescoring_strategy is not None
+                else None,
             )
             return (
-                await self.grpc_collections.Create(create_collection, timeout=self._timeout)
+                await self.grpc_collections.Create(
+                    create_collection, timeout=timeout if timeout is not None else self._timeout
+                )
             ).result
         if isinstance(hnsw_config, grpc.HnswConfigDiff):
             hnsw_config = GrpcToRest.convert_hnsw_config_diff(hnsw_config)
@@ -1981,6 +2036,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
         )
         result: bool | None = (
             await self.http.collections_api.create_collection(
@@ -2011,6 +2067,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         await self.delete_collection(collection_name, timeout=timeout)
@@ -2032,6 +2089,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
         )
 
     @property
@@ -2059,7 +2117,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             self._auth_token_provider
         ):
             raise ValueError(
-                "upload_points and upload_collection require a synchronous auth_token_provider"
+                "upload_points and upload_collection send batches synchronously and require a synchronous auth_token_provider. To upload with an async provider, use AsyncQdrantClient.upsert."
             )
         if method is not None:
             if method in get_all_start_methods():
@@ -2237,7 +2295,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 timeout=timeout,
             )
             return GrpcToRest.convert_update_result(
-                (await self.grpc_points.CreateFieldIndex(request, timeout=self._timeout)).result
+                (
+                    await self.grpc_points.CreateFieldIndex(
+                        request, timeout=timeout if timeout is not None else self._timeout
+                    )
+                ).result
             )
         if isinstance(field_schema, int):
             field_schema = GrpcToRest.convert_payload_schema_type(field_schema)
@@ -2277,7 +2339,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 timeout=timeout,
             )
             return GrpcToRest.convert_update_result(
-                (await self.grpc_points.DeleteFieldIndex(request, timeout=self._timeout)).result
+                (
+                    await self.grpc_points.DeleteFieldIndex(
+                        request, timeout=timeout if timeout is not None else self._timeout
+                    )
+                ).result
             )
         result: types.UpdateResult | None = (
             await self.openapi_client.indexes_api.delete_field_index(
@@ -2343,7 +2409,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 ordering=grpc_ordering,
             )
             return GrpcToRest.convert_update_result(
-                (await self.grpc_points.CreateVectorName(request, timeout=self._timeout)).result
+                (
+                    await self.grpc_points.CreateVectorName(
+                        request, timeout=timeout if timeout is not None else self._timeout
+                    )
+                ).result
             )
         result: types.UpdateResult | None = (
             await self.http.collections_api.create_vector_name(
@@ -2381,7 +2451,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 ordering=grpc_ordering,
             )
             return GrpcToRest.convert_update_result(
-                (await self.grpc_points.DeleteVectorName(request, timeout=self._timeout)).result
+                (
+                    await self.grpc_points.DeleteVectorName(
+                        request, timeout=timeout if timeout is not None else self._timeout
+                    )
+                ).result
             )
         result: types.UpdateResult | None = (
             await self.openapi_client.collections_api.delete_vector_name(
@@ -2416,13 +2490,13 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         self, collection_name: str, wait: bool = True, **kwargs: Any
     ) -> types.SnapshotDescription | None:
         if self._prefer_grpc:
-            snapshot = (
-                await self.grpc_snapshots.Create(
-                    grpc.CreateSnapshotRequest(collection_name=collection_name),
-                    timeout=self._timeout,
-                )
-            ).snapshot_description
-            return GrpcToRest.convert_snapshot_description(snapshot)
+            response = await self.grpc_snapshots.Create(
+                grpc.CreateSnapshotRequest(collection_name=collection_name, wait=wait),
+                timeout=self._timeout,
+            )
+            if not response.HasField("snapshot_description"):
+                return None
+            return GrpcToRest.convert_snapshot_description(response.snapshot_description)
         return (
             await self.openapi_client.snapshots_api.create_snapshot(
                 collection_name=collection_name, wait=wait
@@ -2435,11 +2509,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         if self._prefer_grpc:
             await self.grpc_snapshots.Delete(
                 grpc.DeleteSnapshotRequest(
-                    collection_name=collection_name, snapshot_name=snapshot_name
+                    collection_name=collection_name, snapshot_name=snapshot_name, wait=wait
                 ),
                 timeout=self._timeout,
             )
-            return True
+            return True if wait else None
         return (
             await self.openapi_client.snapshots_api.delete_snapshot(
                 collection_name=collection_name, snapshot_name=snapshot_name, wait=wait
@@ -2460,14 +2534,14 @@ class AsyncQdrantRemote(AsyncQdrantBase):
 
     async def create_full_snapshot(
         self, wait: bool = True, **kwargs: Any
-    ) -> types.SnapshotDescription:
+    ) -> types.SnapshotDescription | None:
         if self._prefer_grpc:
-            snapshot_description = (
-                await self.grpc_snapshots.CreateFull(
-                    grpc.CreateFullSnapshotRequest(), timeout=self._timeout
-                )
-            ).snapshot_description
-            return GrpcToRest.convert_snapshot_description(snapshot_description)
+            response = await self.grpc_snapshots.CreateFull(
+                grpc.CreateFullSnapshotRequest(wait=wait), timeout=self._timeout
+            )
+            if not response.HasField("snapshot_description"):
+                return None
+            return GrpcToRest.convert_snapshot_description(response.snapshot_description)
         return (await self.openapi_client.snapshots_api.create_full_snapshot(wait=wait)).result
 
     async def delete_full_snapshot(
@@ -2475,9 +2549,10 @@ class AsyncQdrantRemote(AsyncQdrantBase):
     ) -> bool | None:
         if self._prefer_grpc:
             await self.grpc_snapshots.DeleteFull(
-                grpc.DeleteFullSnapshotRequest(snapshot_name=snapshot_name), timeout=self._timeout
+                grpc.DeleteFullSnapshotRequest(snapshot_name=snapshot_name, wait=wait),
+                timeout=self._timeout,
             )
-            return True
+            return True if wait else None
         return (
             await self.openapi_client.snapshots_api.delete_full_snapshot(
                 snapshot_name=snapshot_name, wait=wait
@@ -2703,6 +2778,20 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         status_result = (await self.rest.distributed_api.cluster_status()).result
         assert status_result is not None, "Cluster status returned None"
         return status_result
+
+    async def get_shared_indexing(self) -> types.SharedIndexingStatus:
+        result = (await self.rest.distributed_api.get_shared_indexing()).result
+        assert result is not None, "Get shared indexing returned None"
+        return result
+
+    async def update_shared_indexing(self, enabled: bool, wait: bool | None = None) -> bool:
+        result = (
+            await self.rest.distributed_api.update_shared_indexing(
+                set_shared_indexing=models.SetSharedIndexing(enabled=enabled), wait=wait
+            )
+        ).result
+        assert result is not None, "Update shared indexing returned None"
+        return result
 
     async def recover_current_peer(self) -> bool:
         recover_result = (await self.rest.distributed_api.recover_current_peer()).result

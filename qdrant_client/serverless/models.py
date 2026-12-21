@@ -6,14 +6,40 @@ the API may change without notice.
 These mirror the tenant-facing serverless config: unlike the regular client's
 collection models, they deliberately expose no storage internals (quantization,
 WAL, segments, on_disk placement, ...) - the serverless manager decides those.
+
+All regular models (`PointStruct`, `Filter`, ...) are re-exported here, so
+`qdrant_client.serverless.models` is the single import for serverless code.
+Serverless collection models below replace the regular ones with the same name
+(`CollectionConfig`, `CollectionInfo`, `DenseVectorConfig`, `SparseVectorConfig`).
+`tests/test_serverless.py` checks that no regular model used by serverless
+operations is shadowed.
 """
+
+from qdrant_client.models import *  # noqa: F403  # re-export; definitions below take precedence
 
 from enum import Enum
 from typing import Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
-from qdrant_client.http.models import Distance, TokenizerType
+# explicit imports for names used here and in `conversions`: mypy cannot see through the star import
+from qdrant_client.http.models import (
+    CollectionStatus,
+    DisabledStemmerParams,
+    Distance,
+    Language,
+    NoStemmer,
+    Snowball,
+    SnowballLanguage,
+    SnowballParams,
+    StemmingAlgorithm,
+    StopwordsInterface,
+    StopwordsSet,
+    TextScoringInterface,
+    TextScoringParams,
+    TextScoringType,
+    TokenizerType,
+)
 
 
 class PrecisionTier(str, Enum):
@@ -53,6 +79,9 @@ class KeywordIndex(BaseModel):
 
     type: Literal["keyword"] = "keyword"
     prefix: Optional[KeywordPrefixParams] = None
+    nested: Optional[str] = None
+    """Index every object of this array as a separate entry, e.g. `offers` for the
+    field `offers[].price`. The field must be inside the array's elements. Default: disabled."""
 
 
 class IntegerIndex(BaseModel):
@@ -61,47 +90,36 @@ class IntegerIndex(BaseModel):
     type: Literal["integer"] = "integer"
     lookup: Optional[bool] = None
     range: Optional[bool] = None
+    nested: Optional[str] = None
+    """Index every object of this array as a separate entry, e.g. `offers` for the
+    field `offers[].price`. The field must be inside the array's elements. Default: disabled."""
 
 
 class FloatIndex(BaseModel):
     """Range filters on floating point (and integer) numbers."""
 
     type: Literal["float"] = "float"
+    nested: Optional[str] = None
+    """Index every object of this array as a separate entry, e.g. `offers` for the
+    field `offers[].price`. The field must be inside the array's elements. Default: disabled."""
 
 
 class UuidIndex(BaseModel):
     """Exact match on UUID strings; like keyword but stored compactly."""
 
     type: Literal["uuid"] = "uuid"
+    nested: Optional[str] = None
+    """Index every object of this array as a separate entry, e.g. `offers` for the
+    field `offers[].id`. The field must be inside the array's elements. Default: disabled."""
 
 
 class DatetimeIndex(BaseModel):
     """Range filters on RFC 3339 datetimes."""
 
     type: Literal["datetime"] = "datetime"
-
-
-class StopwordsSet(BaseModel):
-    """Tokens ignored by a full-text index."""
-
-    languages: list[str] = Field(default_factory=list)
-    custom: list[str] = Field(default_factory=list)
-
-
-class SnowballParams(BaseModel):
-    """Snowball stemming for a full-text index."""
-
-    language: str
-
-
-class StemmingAlgorithm(BaseModel):
-    """Stemming algorithm for a full-text index. Unset: no stemming.
-
-    Exactly one of `snowball` or `disabled` should be set.
-    """
-
-    snowball: Optional[SnowballParams] = None
-    disabled: Optional[bool] = None
+    nested: Optional[str] = None
+    """Index every object of this array as a separate entry, e.g. `offers` for the
+    field `offers[].updated_at`. The field must be inside the array's elements. Default: disabled."""
 
 
 class TextIndex(BaseModel):
@@ -114,20 +132,34 @@ class TextIndex(BaseModel):
     min_token_len: Optional[int] = None
     max_token_len: Optional[int] = None
     ascii_folding: Optional[bool] = None
-    stopwords: Optional[StopwordsSet] = None
+    stopwords: Optional[StopwordsInterface] = None
     stemmer: Optional[StemmingAlgorithm] = None
+    scoring: Optional[TextScoringInterface] = None
+    """Enable ranking points by BM25 over this field: `True` for the defaults or
+    `TextScoringParams(type=TextScoringType.BM25)`. `False` or unset: disabled.
+    Changing it rebuilds the index."""
+    nested: Optional[str] = None
+    """Index every object of this array as a separate entry, e.g. `offers` for the
+    field `offers[].title`. Every query on the field treats each element as its own
+    document: BM25 scores elements separately. Default: disabled."""
 
 
 class GeoIndex(BaseModel):
     """Geo radius / bounding box / polygon filters on `{lon, lat}` values."""
 
     type: Literal["geo"] = "geo"
+    nested: Optional[str] = None
+    """Index every object of this array as a separate entry, e.g. `offers` for the
+    field `offers[].location`. The field must be inside the array's elements. Default: disabled."""
 
 
 class BoolIndex(BaseModel):
     """Exact match on booleans."""
 
     type: Literal["bool"] = "bool"
+    nested: Optional[str] = None
+    """Index every object of this array as a separate entry, e.g. `offers` for the
+    field `offers[].in_stock`. The field must be inside the array's elements. Default: disabled."""
 
 
 PayloadIndex = Union[
@@ -170,16 +202,39 @@ class DeleteCollectionResult(BaseModel):
     time: float
 
 
+class UpdatesStatus(str, Enum):
+    """Whether acknowledged writes have been applied."""
+
+    APPLIED = "applied"
+    """Every acknowledged write is applied and visible to search."""
+    PENDING = "pending"
+    """Some acknowledged writes are still queued and not yet visible to search."""
+
+
+class UpdatesInfo(BaseModel):
+    """Progress of acknowledged writes to a collection."""
+
+    status: UpdatesStatus
+
+
 class CollectionInfo(BaseModel):
     """A collection's configuration and stats, as returned by `get_collection`.
 
     `point_count` is eventually consistent and absent until stats have been
-    written for the collection.
+    written for the collection. `status` is `green` or `yellow` (optimization
+    pending or running), or `None` if it could not be determined.
+    `size_bytes` is the estimated stored size the collection size limit applies
+    to. `indexed_vectors_count` is approximate. `updates` is absent when the
+    progress of acknowledged writes could not be determined.
     """
 
     exists: bool
     config: Optional[CollectionConfig] = None
     point_count: Optional[int] = None
+    status: Optional[CollectionStatus] = None
+    size_bytes: Optional[int] = None
+    indexed_vectors_count: Optional[int] = None
+    updates: Optional[UpdatesInfo] = None
     time: float
 
 
@@ -188,6 +243,7 @@ class CollectionSummary(BaseModel):
 
     collection_name: str
     point_count: Optional[int] = None
+    size_bytes: Optional[int] = None
 
 
 class CollectionsList(BaseModel):
