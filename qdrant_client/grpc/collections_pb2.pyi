@@ -328,7 +328,10 @@ class _RescoringStrategy:
 class _RescoringStrategyEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._EnumTypeWrapper[_RescoringStrategy.ValueType], builtins.type):  # noqa: F821
     DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
     RescoringAuto: _RescoringStrategy.ValueType  # 0
-    """Not chosen by the user: the strategy recommended by this Qdrant version, RescoringByShard.
+    """Not chosen by the user: the strategy recommended by this Qdrant version.
+    RescoringByShard, except that a segment whose original vectors are kept in RAM
+    (not `memory: cold`) rescores by itself its probabilistic share of
+    `oversampling * limit`, when the search is sampled over several segments.
     Default for new collections; not reported in collection info.
     """
     RescoringBySegment: _RescoringStrategy.ValueType  # 1
@@ -336,8 +339,8 @@ class _RescoringStrategyEnumTypeWrapper(google.protobuf.internal.enum_type_wrapp
     Collections created before this setting existed use it.
     """
     RescoringByShard: _RescoringStrategy.ValueType  # 2
-    """`oversampling` applies to the shard: each segment rescores its share of
-    `oversampling * limit`.
+    """`oversampling` applies to the shard: the shard keeps the best
+    `oversampling * limit` candidates of all segments by quantized score and rescores only those.
     """
 
 class RescoringStrategy(_RescoringStrategy, metaclass=_RescoringStrategyEnumTypeWrapper):
@@ -346,7 +349,10 @@ class RescoringStrategy(_RescoringStrategy, metaclass=_RescoringStrategyEnumType
     """
 
 RescoringAuto: RescoringStrategy.ValueType  # 0
-"""Not chosen by the user: the strategy recommended by this Qdrant version, RescoringByShard.
+"""Not chosen by the user: the strategy recommended by this Qdrant version.
+RescoringByShard, except that a segment whose original vectors are kept in RAM
+(not `memory: cold`) rescores by itself its probabilistic share of
+`oversampling * limit`, when the search is sampled over several segments.
 Default for new collections; not reported in collection info.
 """
 RescoringBySegment: RescoringStrategy.ValueType  # 1
@@ -354,8 +360,8 @@ RescoringBySegment: RescoringStrategy.ValueType  # 1
 Collections created before this setting existed use it.
 """
 RescoringByShard: RescoringStrategy.ValueType  # 2
-"""`oversampling` applies to the shard: each segment rescores its share of
-`oversampling * limit`.
+"""`oversampling` applies to the shard: the shard keeps the best
+`oversampling * limit` candidates of all segments by quantized score and rescores only those.
 """
 global___RescoringStrategy = RescoringStrategy
 
