@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 
 import qdrant_client.http.exceptions
-from qdrant_client._pydantic_compat import construct
 from qdrant_client.client_base import QdrantBase
 from qdrant_client.http import models
 from tests.congruence_tests.settings import TIMEOUT
@@ -1209,9 +1208,7 @@ def test_upsert_batch_with_none_payload(prefer_grpc):
     vectors = {name: [vector, vector] for name, vector in point.vector.items()}
 
     def batch(ids):
-        # the generated Batch rejects a None payload until the models are regenerated with
-        # qdrant/pydantic_openapi_v3#78, which makes its items Optional as in the spec
-        return construct(models.Batch, ids=ids, vectors=vectors, payloads=[{"a": 1}, None])
+        return models.Batch(ids=ids, vectors=vectors, payloads=[{"a": 1}, None])
 
     for client in (local_client, remote_client):
         client.upsert(COLLECTION_NAME, batch([1, 2]), wait=True)

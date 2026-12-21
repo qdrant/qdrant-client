@@ -3811,7 +3811,15 @@ DEFS = {
             },
             "payloads": {
                 "anyOf": [
-                    {"items": {"additionalProperties": True, "type": "object"}, "type": "array"},
+                    {
+                        "items": {
+                            "anyOf": [
+                                {"additionalProperties": True, "type": "object"},
+                                {"type": "null"},
+                            ]
+                        },
+                        "type": "array",
+                    },
                     {"type": "null"},
                 ],
                 "default": None,

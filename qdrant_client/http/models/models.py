@@ -94,7 +94,7 @@ class AuditTelemetry(BaseModel):
 class Batch(BaseModel, extra="forbid"):
     ids: List["ExtendedPointId"] = Field(..., description="")
     vectors: Annotated["BatchVectorStruct", NumpyVectorsToLists] = Field(..., description="")
-    payloads: Optional[List["Payload"]] = Field(default=None, description="")
+    payloads: Optional[List[Optional["Payload"]]] = Field(default=None, description="")
 
 
 class BatchErrorMode(str, Enum):
