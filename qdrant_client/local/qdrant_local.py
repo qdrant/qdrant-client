@@ -407,6 +407,20 @@ class QdrantLocal(QdrantBase):
             query.relevance_feedback.target = input_into_vector(query.relevance_feedback.target)
             for item in query.relevance_feedback.feedback:
                 item.example = input_into_vector(item.example)
+        elif isinstance(query, rest_models.OrderByQuery):
+            pass
+        elif isinstance(query, rest_models.FusionQuery):
+            pass
+        elif isinstance(query, rest_models.RrfQuery):
+            pass
+        elif isinstance(query, rest_models.DbsfQuery):
+            pass
+        elif isinstance(query, rest_models.FormulaQuery):
+            pass
+        elif isinstance(query, rest_models.SampleQuery):
+            pass
+        elif isinstance(query, rest_models.TextQuery):
+            pass
         elif query is not None and not isinstance(query, get_args(rest_models.Query)):
             # a bare vector input, e.g. a point id, is a shorthand for a nearest query
             query = rest_models.NearestQuery(nearest=input_into_vector(query))
