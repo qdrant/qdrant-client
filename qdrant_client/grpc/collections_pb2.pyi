@@ -3334,7 +3334,6 @@ class LocalShardInfo(google.protobuf.message.Message):
     POINTS_COUNT_FIELD_NUMBER: builtins.int
     STATE_FIELD_NUMBER: builtins.int
     SHARD_KEY_FIELD_NUMBER: builtins.int
-    HISTORY_FIELD_NUMBER: builtins.int
     shard_id: builtins.int
     """Local shard id"""
     points_count: builtins.int
@@ -3344,11 +3343,6 @@ class LocalShardInfo(google.protobuf.message.Message):
     @property
     def shard_key(self) -> global___ShardKey:
         """User-defined shard key"""
-    @property
-    def history(self) -> global___ShardHistory:
-        """History of the replica's data, as generations of updates. Replicas that share a generation
-        have the same data up to where it ends on either of them.
-        """
     def __init__(
         self,
         *,
@@ -3356,55 +3350,12 @@ class LocalShardInfo(google.protobuf.message.Message):
         points_count: builtins.int = ...,
         state: global___ReplicaState.ValueType = ...,
         shard_key: global___ShardKey | None = ...,
-        history: global___ShardHistory | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing_extensions.Literal["_history", b"_history", "_shard_key", b"_shard_key", "history", b"history", "shard_key", b"shard_key"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["_history", b"_history", "_shard_key", b"_shard_key", "history", b"history", "points_count", b"points_count", "shard_id", b"shard_id", "shard_key", b"shard_key", "state", b"state"]) -> None: ...
-    @typing.overload
-    def WhichOneof(self, oneof_group: typing_extensions.Literal["_history", b"_history"]) -> typing_extensions.Literal["history"] | None: ...
-    @typing.overload
+    def HasField(self, field_name: typing_extensions.Literal["_shard_key", b"_shard_key", "shard_key", b"shard_key"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing_extensions.Literal["_shard_key", b"_shard_key", "points_count", b"points_count", "shard_id", b"shard_id", "shard_key", b"shard_key", "state", b"state"]) -> None: ...
     def WhichOneof(self, oneof_group: typing_extensions.Literal["_shard_key", b"_shard_key"]) -> typing_extensions.Literal["shard_key"] | None: ...
 
 global___LocalShardInfo = LocalShardInfo
-
-class ShardGeneration(google.protobuf.message.Message):
-    DESCRIPTOR: google.protobuf.descriptor.Descriptor
-
-    ID_FIELD_NUMBER: builtins.int
-    START_FIELD_NUMBER: builtins.int
-    id: builtins.str
-    """Random id of the generation (UUID)"""
-    start: builtins.int
-    """Version the generation starts at. It covers the versions above it."""
-    def __init__(
-        self,
-        *,
-        id: builtins.str = ...,
-        start: builtins.int = ...,
-    ) -> None: ...
-    def ClearField(self, field_name: typing_extensions.Literal["id", b"id", "start", b"start"]) -> None: ...
-
-global___ShardGeneration = ShardGeneration
-
-class ShardHistory(google.protobuf.message.Message):
-    DESCRIPTOR: google.protobuf.descriptor.Descriptor
-
-    VERSION_FIELD_NUMBER: builtins.int
-    GENERATIONS_FIELD_NUMBER: builtins.int
-    version: builtins.int
-    """Highest segment version of the shard"""
-    @property
-    def generations(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___ShardGeneration]:
-        """Generations of the shard, oldest first, without an empty last generation"""
-    def __init__(
-        self,
-        *,
-        version: builtins.int = ...,
-        generations: collections.abc.Iterable[global___ShardGeneration] | None = ...,
-    ) -> None: ...
-    def ClearField(self, field_name: typing_extensions.Literal["generations", b"generations", "version", b"version"]) -> None: ...
-
-global___ShardHistory = ShardHistory
 
 class RemoteShardInfo(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor

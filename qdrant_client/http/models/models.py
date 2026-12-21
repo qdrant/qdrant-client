@@ -1191,11 +1191,6 @@ class GaussDecayExpression(BaseModel, extra="forbid"):
     gauss_decay: "DecayParamsExpression" = Field(..., description="")
 
 
-class Generation(BaseModel):
-    id: UUID = Field(..., description="Random id of the generation")
-    start: int = Field(..., description="Version the generation starts at. It covers the versions above it.")
-
-
 class GeoBoundingBox(BaseModel, extra="forbid"):
     """
     Geo filter request  Matches coordinates inside the rectangle, described by coordinates of lop-left and bottom-right edges
@@ -1915,10 +1910,6 @@ class LocalShardInfo(BaseModel):
     shard_key: Optional["ShardKey"] = Field(default=None, description="User-defined sharding key")
     points_count: int = Field(..., description="Number of points in the shard")
     state: "ReplicaState" = Field(..., description="")
-    history: Optional["ShardHistory"] = Field(
-        default=None,
-        description="History of the replica&#x27;s data, as generations of updates. Replicas that share a generation have the same data up to where it ends on either of them, so they can be synced with partial snapshots.",
-    )
 
 
 class LocalShardTelemetry(BaseModel):
@@ -3480,13 +3471,18 @@ class ShardCleanStatusTelemetryOneOf2(BaseModel):
     failed: "ShardCleanStatusFailedTelemetry" = Field(..., description="")
 
 
+class ShardGeneration(BaseModel):
+    id: UUID = Field(..., description="Random id of the generation")
+    start: int = Field(..., description="Version the generation starts at. It covers the versions above it.")
+
+
 class ShardHistory(BaseModel):
     """
     Generations of a shard, with the version they were judged against. Both are needed to tell how much history two replicas share.
     """
 
     version: int = Field(..., description="Highest segment version of the shard")
-    generations: List["Generation"] = Field(
+    generations: List["ShardGeneration"] = Field(
         ...,
         description="Generations of the shard, oldest first, without an empty last generation. Each covers the versions above its start, up to the start of the next one, or up to `version` for the last.",
     )

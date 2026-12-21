@@ -3088,21 +3088,7 @@ class GrpcToRest:
             else None,
             points_count=model.points_count,
             state=cls.convert_replica_state(model.state),
-            history=cls.convert_shard_history(model.history)
-            if model.HasField("history")
-            else None,
         )
-
-    @classmethod
-    def convert_shard_history(cls, model: grpc.ShardHistory) -> rest.ShardHistory:
-        return rest.ShardHistory(
-            version=model.version,
-            generations=[cls.convert_shard_generation(g) for g in model.generations],
-        )
-
-    @classmethod
-    def convert_shard_generation(cls, model: grpc.ShardGeneration) -> rest.Generation:
-        return rest.Generation(id=model.id, start=model.start)
 
     @classmethod
     def convert_remote_shard_info(cls, model: grpc.RemoteShardInfo) -> rest.RemoteShardInfo:
@@ -5905,21 +5891,7 @@ class RestToGrpc:
             else None,
             points_count=model.points_count,
             state=cls.convert_replica_state(model.state),
-            history=cls.convert_shard_history(model.history)
-            if model.history is not None
-            else None,
         )
-
-    @classmethod
-    def convert_shard_history(cls, model: rest.ShardHistory) -> grpc.ShardHistory:
-        return grpc.ShardHistory(
-            version=model.version,
-            generations=[cls.convert_shard_generation(g) for g in model.generations],
-        )
-
-    @classmethod
-    def convert_shard_generation(cls, model: rest.Generation) -> grpc.ShardGeneration:
-        return grpc.ShardGeneration(id=str(model.id), start=model.start)
 
     @classmethod
     def convert_remote_shard_info(cls, model: rest.RemoteShardInfo) -> grpc.RemoteShardInfo:
