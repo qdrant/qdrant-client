@@ -6,7 +6,8 @@ from pydantic import ValidationError
 
 from qdrant_client._pydantic_compat import PYDANTIC_V2, to_dict
 from qdrant_client.common.response_parsing import _validator, parse_as_type, parse_response
-from qdrant_client.http import models
+from qdrant_client.http.api.points_api import SyncPointsApi
+from qdrant_client.http.api.search_api import SyncSearchApi
 
 UUID = "c0a8e1d2-3b4c-4d5e-8f60-718293a4b5c6"
 DENSE = [0.25, -1.5, 3.0e-7, 1.0]
@@ -32,7 +33,7 @@ POINTS = [
     scored(2, vector=MULTI_SHORT, shard_key="a", order_value=3),
     scored(3, payload={}, vector={"dense": DENSE, "multi": MULTI, "sparse": SPARSE}),
     scored(4, vector=None),
-    scored(5),
+    scored(5, prefetch=[None, {"score": 0.0, "prefetch": [{"score": None}]}]),
 ]
 RECORDS = [
     {"id": 1, "payload": PAYLOAD, "vector": DENSE},
@@ -40,20 +41,31 @@ RECORDS = [
 ]
 
 
+def response_type(method: Any) -> Any:
+    # the generated InlineResponse* names are renumbered whenever the OpenAPI spec gains an endpoint
+    return method.__annotations__["return"]
+
+
+QUERY_TYPE = response_type(SyncSearchApi.query_points)
+
+
 def response(result: Any) -> bytes:
     return json.dumps({"result": result, "status": "ok", "time": 0.001}).encode()
 
 
-QUERY = (models.InlineResponse20022, response({"points": POINTS}))  # query_points
-SCROLL = (models.InlineResponse20019, response({"points": RECORDS, "next_page_offset": UUID}))
+QUERY = (QUERY_TYPE, response({"points": POINTS}))  # query_points
+SCROLL = (
+    response_type(SyncPointsApi.scroll_points),
+    response({"points": RECORDS, "next_page_offset": UUID}),
+)
 GROUPS = (  # query_points_groups: hits and lookup share models, which exercises definition refs
-    models.InlineResponse20024,
+    response_type(SyncSearchApi.query_points_groups),
     response(
         {"groups": [{"id": "g", "hits": POINTS, "lookup": RECORDS[0]}, {"id": 7, "hits": []}]}
     ),
 )
-RETRIEVE = (models.InlineResponse20017, response(RECORDS))
-COUNT = (models.InlineResponse20020, response({"count": 5}))
+RETRIEVE = (response_type(SyncPointsApi.get_points), response(RECORDS))
+COUNT = (response_type(SyncPointsApi.count_points), response({"count": 5}))
 
 
 @pytest.mark.parametrize(
@@ -88,7 +100,7 @@ def test_vectors_and_payloads_are_not_copied() -> None:
 
 
 def test_invalid_body_raises_the_regular_error() -> None:
-    type_ = models.InlineResponse20022
+    type_ = QUERY_TYPE
     body = response({"points": [scored(1.5, vector=DENSE)]})
 
     with pytest.raises(ValidationError) as fast:
