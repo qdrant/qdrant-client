@@ -2651,6 +2651,12 @@ def test_cluster_methods(prefer_grpc):
     cluster_status = client.cluster_status()
     assert cluster_status.status == "enabled"
 
+    if major is None or dev or (major, minor, patch) >= (1, 20, 5):
+        # the test server has no shared indexing service configured
+        assert client.get_shared_indexing() == models.SharedIndexingStatus(
+            configured=False, enabled=False
+        )
+
 
 @pytest.mark.parametrize("prefer_grpc", [False, True])
 def test_create_payload_index_enable_hnsw(prefer_grpc: bool):
