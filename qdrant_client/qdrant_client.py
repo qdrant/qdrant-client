@@ -2289,9 +2289,10 @@ class QdrantClient(QdrantFastembedMixin):
 
                 - If `true`, result will be returned only when a snapshot is created
                 - If `false`, result will be returned immediately after the confirmation of receiving.
+                  Over gRPC, older servers that don't support it wait anyway.
 
         Returns:
-            Snapshot description
+            Snapshot description, or None if the server did not wait for the snapshot
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
 
@@ -2311,7 +2312,7 @@ class QdrantClient(QdrantFastembedMixin):
                 - If `false`, result will be returned immediately after the confirmation of receiving.
 
         Returns:
-            True if snapshot was deleted
+            True if snapshot was deleted, or None if the server did not wait for the deletion
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
 
@@ -2342,9 +2343,10 @@ class QdrantClient(QdrantFastembedMixin):
 
                 - If `true`, result will be returned only when the snapshot is created
                 - If `false`, result will be returned immediately after the confirmation of receiving.
+                  Over gRPC, older servers that don't support it wait anyway.
 
         Returns:
-            Snapshot description
+            Snapshot description, or None if the server did not wait for the snapshot
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
 
@@ -2363,7 +2365,7 @@ class QdrantClient(QdrantFastembedMixin):
                 - If `false`, result will be returned immediately after the confirmation of receiving.
 
         Returns:
-            True if snapshot was deleted
+            True if snapshot was deleted, or None if the server did not wait for the deletion
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
 

@@ -153,6 +153,9 @@ def test_client_init():
     assert isinstance(client._client, QdrantRemote)
     assert client._client.rest_uri == "http://localhost:6333/custom"
 
+    client = QdrantClient(url="http://localhost:6333/", prefix="custom", check_compatibility=False)
+    assert client._client.rest_uri == "http://localhost:6333/custom"
+
     for prefix in ("api/v1", "/api/v1"):
         client = QdrantClient(
             url="http://localhost:6333", prefix=prefix, check_compatibility=False

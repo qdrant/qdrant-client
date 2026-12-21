@@ -99,12 +99,12 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 self._https = parsed_url.scheme == "https"
                 self._scheme = parsed_url.scheme
             self._port = self._port if self._port else port
-            if self._prefix and parsed_url.path:
+            url_path = parsed_url.path
+            if self._prefix and url_path and (url_path != "/"):
                 raise ValueError(
-                    f"Prefix can be set either in `url` or in `prefix`. url is {url}, prefix is {parsed_url.path}"
+                    f"Prefix can be set either in `url` or in `prefix`. url is {url}, prefix is {prefix}"
                 )
-            elif parsed_url.path:
-                self._prefix = parsed_url.path
+            self._prefix = self._prefix or url_path or ""
             if self._scheme not in ("http", "https"):
                 raise ValueError(f"Unknown scheme: {self._scheme}")
         else:
@@ -159,12 +159,17 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         client_version = importlib.metadata.version("qdrant-client")
         python_version = platform.python_version()
         user_agent = f"python-client/{client_version} python/{python_version}"
-        if "User-Agent" in self._rest_headers:
+        if any((header_name.lower() == "user-agent" for header_name in self._rest_headers)):
             show_warning_once(
                 message=f"`User-Agent` has been passed in `headers`, but it will be overridden with the builtin value: `{user_agent}`.",
                 category=UserWarning,
                 stacklevel=4,
             )
+            self._rest_headers = {
+                key: value
+                for key, value in self._rest_headers.items()
+                if key.lower() != "user-agent"
+            }
         if grpc_options is not None and "grpc.primary_user_agent" in grpc_options:
             show_warning_once(
                 message=f"`grpc.primary_user_agent will be overridden with the builtin value: {user_agent}`.",
@@ -2483,13 +2488,13 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         self, collection_name: str, wait: bool = True, **kwargs: Any
     ) -> types.SnapshotDescription | None:
         if self._prefer_grpc:
-            snapshot = (
-                await self.grpc_snapshots.Create(
-                    grpc.CreateSnapshotRequest(collection_name=collection_name),
-                    timeout=self._timeout,
-                )
-            ).snapshot_description
-            return GrpcToRest.convert_snapshot_description(snapshot)
+            response = await self.grpc_snapshots.Create(
+                grpc.CreateSnapshotRequest(collection_name=collection_name, wait=wait),
+                timeout=self._timeout,
+            )
+            if not response.HasField("snapshot_description"):
+                return None
+            return GrpcToRest.convert_snapshot_description(response.snapshot_description)
         return (
             await self.openapi_client.snapshots_api.create_snapshot(
                 collection_name=collection_name, wait=wait
@@ -2502,11 +2507,11 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         if self._prefer_grpc:
             await self.grpc_snapshots.Delete(
                 grpc.DeleteSnapshotRequest(
-                    collection_name=collection_name, snapshot_name=snapshot_name
+                    collection_name=collection_name, snapshot_name=snapshot_name, wait=wait
                 ),
                 timeout=self._timeout,
             )
-            return True
+            return True if wait else None
         return (
             await self.openapi_client.snapshots_api.delete_snapshot(
                 collection_name=collection_name, snapshot_name=snapshot_name, wait=wait
@@ -2527,14 +2532,14 @@ class AsyncQdrantRemote(AsyncQdrantBase):
 
     async def create_full_snapshot(
         self, wait: bool = True, **kwargs: Any
-    ) -> types.SnapshotDescription:
+    ) -> types.SnapshotDescription | None:
         if self._prefer_grpc:
-            snapshot_description = (
-                await self.grpc_snapshots.CreateFull(
-                    grpc.CreateFullSnapshotRequest(), timeout=self._timeout
-                )
-            ).snapshot_description
-            return GrpcToRest.convert_snapshot_description(snapshot_description)
+            response = await self.grpc_snapshots.CreateFull(
+                grpc.CreateFullSnapshotRequest(wait=wait), timeout=self._timeout
+            )
+            if not response.HasField("snapshot_description"):
+                return None
+            return GrpcToRest.convert_snapshot_description(response.snapshot_description)
         return (await self.openapi_client.snapshots_api.create_full_snapshot(wait=wait)).result
 
     async def delete_full_snapshot(
@@ -2542,9 +2547,10 @@ class AsyncQdrantRemote(AsyncQdrantBase):
     ) -> bool | None:
         if self._prefer_grpc:
             await self.grpc_snapshots.DeleteFull(
-                grpc.DeleteFullSnapshotRequest(snapshot_name=snapshot_name), timeout=self._timeout
+                grpc.DeleteFullSnapshotRequest(snapshot_name=snapshot_name, wait=wait),
+                timeout=self._timeout,
             )
-            return True
+            return True if wait else None
         return (
             await self.openapi_client.snapshots_api.delete_full_snapshot(
                 snapshot_name=snapshot_name, wait=wait
