@@ -2543,22 +2543,10 @@ DEFS = {
         "title": "ProductQuantizationConfig",
         "type": "object",
     },
-    "RescoringStrategyOneOf": {
-        "description": "Not chosen by the user: the strategy recommended by this Qdrant version, `by_shard`.  Default for new collections. Not shown in collection info.",
-        "enum": ["auto"],
-        "title": "RescoringStrategyOneOf",
-        "type": "string",
-    },
-    "RescoringStrategyOneOf1": {
-        "description": "Each segment returns up to `limit` points, raised to `hnsw_ef`, and rescores `oversampling` times that many candidates. A shard with many segments reads many more original vectors than `oversampling * limit`.  Collections created before this setting existed use it.",
-        "enum": ["by_segment"],
-        "title": "RescoringStrategyOneOf1",
-        "type": "string",
-    },
-    "RescoringStrategyOneOf2": {
-        "description": "`oversampling` applies to the shard: each segment returns its probabilistic share of `limit` and rescores its probabilistic share of `oversampling * limit` candidates. A segment whose share turns out too small is searched again without sampling.",
-        "enum": ["by_shard"],
-        "title": "RescoringStrategyOneOf2",
+    "RescoringStrategy": {
+        "description": "How a search that rescores quantized results with the original vectors splits the rescoring work across the segments of a shard.  Transitional setting: it lets existing collections keep their search results while new collections use `by_shard`. It is expected to be deprecated in a future release.  * `auto` - Not chosen by the user: the strategy recommended by this Qdrant version, `by_shard`. Default for new collections. Not shown in collection info.  * `by_segment` - Each segment returns up to `limit` points, raised to `hnsw_ef`, and rescores `oversampling` times that many candidates. A shard with many segments reads many more original vectors than `oversampling * limit`. Collections created before this setting existed use it.  * `by_shard` - `oversampling` applies to the shard: each segment returns its probabilistic share of `limit` and rescores its probabilistic share of `oversampling * limit` candidates. A segment whose share turns out too small is searched again without sampling.",
+        "enum": ["auto", "by_segment", "by_shard"],
+        "title": "RescoringStrategy",
         "type": "string",
     },
     "ScalarQuantization": {

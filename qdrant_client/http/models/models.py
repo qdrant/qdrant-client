@@ -3093,36 +3093,16 @@ class RequestsTelemetry(BaseModel):
     grpc: "GrpcTelemetry" = Field(..., description="")
 
 
-class RescoringStrategyOneOf(str, Enum):
+class RescoringStrategy(str, Enum):
     """
-    Not chosen by the user: the strategy recommended by this Qdrant version, `by_shard`.  Default for new collections. Not shown in collection info.
+    How a search that rescores quantized results with the original vectors splits the rescoring work across the segments of a shard.  Transitional setting: it lets existing collections keep their search results while new collections use `by_shard`. It is expected to be deprecated in a future release.  * `auto` - Not chosen by the user: the strategy recommended by this Qdrant version, `by_shard`. Default for new collections. Not shown in collection info.  * `by_segment` - Each segment returns up to `limit` points, raised to `hnsw_ef`, and rescores `oversampling` times that many candidates. A shard with many segments reads many more original vectors than `oversampling * limit`. Collections created before this setting existed use it.  * `by_shard` - `oversampling` applies to the shard: each segment returns its probabilistic share of `limit` and rescores its probabilistic share of `oversampling * limit` candidates. A segment whose share turns out too small is searched again without sampling.
     """
 
     def __str__(self) -> str:
         return str(self.value)
 
     AUTO = "auto"
-
-
-class RescoringStrategyOneOf1(str, Enum):
-    """
-    Each segment returns up to `limit` points, raised to `hnsw_ef`, and rescores `oversampling` times that many candidates. A shard with many segments reads many more original vectors than `oversampling * limit`.  Collections created before this setting existed use it.
-    """
-
-    def __str__(self) -> str:
-        return str(self.value)
-
     BY_SEGMENT = "by_segment"
-
-
-class RescoringStrategyOneOf2(str, Enum):
-    """
-    `oversampling` applies to the shard: each segment returns its probabilistic share of `limit` and rescores its probabilistic share of `oversampling * limit` candidates. A segment whose share turns out too small is searched again without sampling.
-    """
-
-    def __str__(self) -> str:
-        return str(self.value)
-
     BY_SHARD = "by_shard"
 
 
@@ -4722,11 +4702,6 @@ RangeInterface = Union[
 ReadConsistency = Union[
     StrictInt,
     ReadConsistencyType,
-]
-RescoringStrategy = Union[
-    RescoringStrategyOneOf,
-    RescoringStrategyOneOf1,
-    RescoringStrategyOneOf2,
 ]
 ShardCleanStatusTelemetry = Union[
     ShardCleanStatusTelemetryOneOf,

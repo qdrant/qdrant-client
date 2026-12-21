@@ -352,11 +352,11 @@ class GrpcToRest:
         cls, model: grpc.RescoringStrategy.ValueType
     ) -> rest.RescoringStrategy:
         if model == grpc.RescoringAuto:
-            return rest.RescoringStrategyOneOf.AUTO
+            return rest.RescoringStrategy.AUTO
         if model == grpc.RescoringBySegment:
-            return rest.RescoringStrategyOneOf1.BY_SEGMENT
+            return rest.RescoringStrategy.BY_SEGMENT
         if model == grpc.RescoringByShard:
-            return rest.RescoringStrategyOneOf2.BY_SHARD
+            return rest.RescoringStrategy.BY_SHARD
         raise ValueError(f"invalid RescoringStrategy model: {model}")  # pragma: no cover
 
     @classmethod
@@ -3647,11 +3647,11 @@ class RestToGrpc:
     def convert_rescoring_strategy(
         cls, model: rest.RescoringStrategy
     ) -> grpc.RescoringStrategy.ValueType:
-        if model == rest.RescoringStrategyOneOf.AUTO:
+        if model == rest.RescoringStrategy.AUTO:
             return grpc.RescoringAuto
-        if model == rest.RescoringStrategyOneOf1.BY_SEGMENT:
+        if model == rest.RescoringStrategy.BY_SEGMENT:
             return grpc.RescoringBySegment
-        if model == rest.RescoringStrategyOneOf2.BY_SHARD:
+        if model == rest.RescoringStrategy.BY_SHARD:
             return grpc.RescoringByShard
         raise ValueError(f"invalid RescoringStrategy model: {model}")
 
