@@ -2936,3 +2936,13 @@ def test_get_optimizations(prefer_grpc):
     assert optimizations.queued is not None
     assert optimizations.completed is not None
     assert optimizations.idle_segments is None
+
+
+def test_url_with_trailing_slash_accepts_prefix() -> None:
+    client = QdrantClient(url="http://localhost:6333/", prefix="v1", check_compatibility=False)
+    assert client._client._prefix == "/v1"
+
+
+def test_url_path_and_prefix_still_conflict() -> None:
+    with pytest.raises(ValueError, match="Prefix can be set either"):
+        QdrantClient(url="http://localhost:6333/v1", prefix="v2", check_compatibility=False)

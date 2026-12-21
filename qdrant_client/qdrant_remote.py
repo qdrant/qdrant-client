@@ -109,13 +109,16 @@ class QdrantRemote(QdrantBase):
 
             self._port = self._port if self._port else port
 
-            if self._prefix and parsed_url.path:
+            # A url that ends in "/" has no prefix of its own, so an explicit
+            # prefix may still be used with it.
+            url_path = parsed_url.path if parsed_url.path not in (None, "", "/") else None
+            if self._prefix and url_path:
                 raise ValueError(
                     "Prefix can be set either in `url` or in `prefix`. "
-                    f"url is {url}, prefix is {parsed_url.path}"
+                    f"url is {url}, prefix is {self._prefix}"
                 )
-            elif parsed_url.path:
-                self._prefix = parsed_url.path
+            elif url_path:
+                self._prefix = url_path
 
             if self._scheme not in ("http", "https"):
                 raise ValueError(f"Unknown scheme: {self._scheme}")
