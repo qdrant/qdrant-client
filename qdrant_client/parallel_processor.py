@@ -2,7 +2,6 @@ import logging
 import os
 import time
 from collections import defaultdict
-from contextlib import nullcontext
 from enum import Enum
 from multiprocessing import Queue, get_context
 from multiprocessing.context import BaseContext
@@ -12,6 +11,7 @@ from queue import Empty, Full
 from typing import Any, Iterable, Type
 
 from qdrant_client.context_headers import get_context_headers, headers
+
 # Single item should be processed in less than:
 processing_timeout = 10 * 60  # seconds
 
@@ -55,9 +55,8 @@ def _worker(
 
     logging.info(f"Reader worker: {worker_id} PID: {os.getpid()}")
     try:
-        # ContextVar does not cross spawn/forkserver process boundaries, so restore
-        # active context headers inside the worker before starting and processing.
-        with headers(context_headers) if context_headers else nullcontext():
+        # context variables don't reach spawn/forkserver workers: restore the caller's headers
+        with headers(context_headers or {}):
             worker = worker_class.start(**kwargs)
 
             # Keep going until you get an item that's None.
@@ -145,7 +144,7 @@ class ParallelWorkerPool:
         assert isinstance(ctx_value, BaseValue)
         self.num_active_workers = ctx_value
 
-        context_headers = dict(get_context_headers()) or None
+        context_headers = get_context_headers()
 
         for worker_id in range(0, self.num_workers):
             assert hasattr(self.ctx, "Process")
