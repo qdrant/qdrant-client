@@ -10,7 +10,6 @@ from decimal import Decimal
 
 import numpy as np
 import pytest
-from pydantic import ValidationError
 
 from qdrant_client import AsyncQdrantClient, QdrantClient
 import qdrant_client.http.models as rest
@@ -618,7 +617,8 @@ def test_collection_metadata_is_stored_as_json(tmp_path):
     client.close()
 
 
-def test_recreate_with_invalid_metadata_preserves_persisted_points(tmp_path):
+@pytest.mark.parametrize("invalid_shape", [["x"], [], [["key", "value"]]])
+def test_recreate_with_invalid_metadata_preserves_persisted_points(tmp_path, invalid_shape):
     vectors = rest.VectorParams(size=2, distance=rest.Distance.DOT)
     point = rest.PointStruct(id=1, vector=[1.0, 0.0])
     with closing(QdrantClient(path=str(tmp_path))) as client:
@@ -629,8 +629,8 @@ def test_recreate_with_invalid_metadata_preserves_persisted_points(tmp_path):
             pytest.raises((TypeError, ValueError), match="serializ"),
         ):
             client.recreate_collection("c", vectors_config=vectors, metadata={"bad": object()})
-        with pytest.warns(DeprecationWarning), pytest.raises(ValidationError, match="metadata"):
-            client.recreate_collection("c", vectors_config=vectors, metadata=["x"])  # type: ignore[arg-type]
+        with pytest.warns(DeprecationWarning), pytest.raises(ValueError, match="metadata"):
+            client.recreate_collection("c", vectors_config=vectors, metadata=invalid_shape)
 
     with closing(QdrantClient(path=str(tmp_path))) as client:
         assert client.get_collection("c").config.metadata == {"original": True}
@@ -643,7 +643,10 @@ def test_recreate_with_invalid_metadata_preserves_persisted_points(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_async_recreate_with_invalid_metadata_preserves_persisted_points(tmp_path):
+@pytest.mark.parametrize("invalid_shape", [["x"], [], [["key", "value"]]])
+async def test_async_recreate_with_invalid_metadata_preserves_persisted_points(
+    tmp_path, invalid_shape
+):
     vectors = rest.VectorParams(size=2, distance=rest.Distance.DOT)
     point = rest.PointStruct(id=1, vector=[1.0, 0.0])
     client = AsyncQdrantClient(path=str(tmp_path))
@@ -657,11 +660,11 @@ async def test_async_recreate_with_invalid_metadata_preserves_persisted_points(t
             await client.recreate_collection(
                 "c", vectors_config=vectors, metadata={"bad": object()}
             )
-        with pytest.warns(DeprecationWarning), pytest.raises(ValidationError, match="metadata"):
+        with pytest.warns(DeprecationWarning), pytest.raises(ValueError, match="metadata"):
             await client.recreate_collection(
                 "c",
                 vectors_config=vectors,
-                metadata=["x"],  # type: ignore[arg-type]
+                metadata=invalid_shape,
             )
     finally:
         await client.close()
