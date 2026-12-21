@@ -55,18 +55,17 @@ def _worker(
 
     logging.info(f"Reader worker: {worker_id} PID: {os.getpid()}")
     try:
+        # Keep going until you get an item that's None.
+        def input_queue_iterable() -> Iterable[Any]:
+            while True:
+                item = input_queue.get()
+                if item == QueueSignals.stop:
+                    break
+                yield item
+
         # context variables don't reach spawn/forkserver workers: restore the caller's headers
         with headers(context_headers or {}):
             worker = worker_class.start(**kwargs)
-
-            # Keep going until you get an item that's None.
-            def input_queue_iterable() -> Iterable[Any]:
-                while True:
-                    item = input_queue.get()
-                    if item == QueueSignals.stop:
-                        break
-                    yield item
-
             for processed_item in worker.process(input_queue_iterable()):
                 output_queue.put(processed_item)
     except Exception as e:  # pylint: disable=broad-except
