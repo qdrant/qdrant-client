@@ -355,3 +355,23 @@ def test_idf_statistics_after_deletion(qdrant: QdrantClient, operation: str):
             [models.PointStruct(id=i, vector={"text": vector}) for i in (1, 2)],
         )
     assert_scores(3)
+
+
+def test_random_sample_query_applies_offset(qdrant: QdrantClient):
+    qdrant.create_collection(
+        collection_name="test_collection",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT),
+    )
+    qdrant.upsert(
+        collection_name="test_collection",
+        points=[models.PointStruct(id=i, vector=[1.0, 0.0]) for i in range(5)],
+    )
+
+    result = qdrant.query_points(
+        collection_name="test_collection",
+        query=models.SampleQuery(sample=models.Sample.RANDOM),
+        limit=2,
+        offset=4,
+    )
+
+    assert len(result.points) == 1
