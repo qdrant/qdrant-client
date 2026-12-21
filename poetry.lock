@@ -474,23 +474,23 @@ files = [
 
 [[package]]
 name = "fastembed"
-version = "0.9.1"
+version = "0.10.0"
 description = "Fast, light, accurate library built for retrieval embedding generation"
 optional = true
-python-versions = ">=3.10.0"
+python-versions = ">=3.11.0"
 groups = ["main"]
 markers = "extra == \"fastembed\""
 files = [
-    {file = "fastembed-0.9.1-py3-none-any.whl", hash = "sha256:95042ac7f685bda6697861066d49f8b119fbde8b75ed5162bbb7e84e2dad0e1d"},
-    {file = "fastembed-0.9.1.tar.gz", hash = "sha256:8b4b2881ea85a4d36e8f284466671437b3fed869c33cdc71d6f6c48ddff115c7"},
+    {file = "fastembed-0.10.0-py3-none-any.whl", hash = "sha256:441aac5bd639e9d2a3297890cdbbed883f38c2ec78e72491ebc89ec74f24af04"},
+    {file = "fastembed-0.10.0.tar.gz", hash = "sha256:1822bb6e61bbce2acd26176450b537fef984a03260a5260c870c001aa2712987"},
 ]
 
 [package.dependencies]
-huggingface-hub = ">=0.20,<2.0"
-loguru = ">=0.7.2,<0.8"
+huggingface-hub = ">=0.20,<3.0"
+loguru = ">=0.7.2,<0.9"
 mmh3 = ">=4.1.0,<6.0.0"
 numpy = [
-    {version = ">=1.21", markers = "python_full_version == \"3.11.*\""},
+    {version = ">=1.23.2", markers = "python_full_version == \"3.11.*\""},
     {version = ">=1.26", markers = "python_full_version == \"3.12.*\""},
     {version = ">=2.1.0", markers = "python_full_version == \"3.13.*\""},
     {version = ">=2.3.0", markers = "python_full_version >= \"3.14.0\""},
@@ -502,33 +502,33 @@ onnxruntime = [
 ]
 pillow = [
     {version = ">=11.0.0,<14.0", markers = "python_full_version == \"3.13.*\""},
-    {version = ">=10.3.0,<14.0", markers = "python_full_version >= \"3.10.0\" and python_full_version < \"3.13.0\""},
+    {version = ">=10.3.0,<14.0", markers = "python_full_version >= \"3.11.0\" and python_full_version < \"3.13.0\""},
     {version = ">=12.0.0,<14.0", markers = "python_full_version >= \"3.14.0\""},
 ]
 py-rust-stemmers = ">=0.1.0,<0.2"
 requests = ">=2.31,<3"
-tokenizers = ">=0.15,<1.0"
+tokenizers = ">=0.20,<1.0"
 tqdm = ">=4.66,<5"
 
 [[package]]
 name = "fastembed-gpu"
-version = "0.9.1"
+version = "0.10.0"
 description = "Fast, light, accurate library built for retrieval embedding generation"
 optional = true
-python-versions = ">=3.10.0"
+python-versions = ">=3.11.0"
 groups = ["main"]
 markers = "extra == \"fastembed-gpu\""
 files = [
-    {file = "fastembed_gpu-0.9.1-py3-none-any.whl", hash = "sha256:120fd1f0b6fee2898f13683654a2882119ec8a1533b9c0ee17bab64e57886305"},
-    {file = "fastembed_gpu-0.9.1.tar.gz", hash = "sha256:196e5ab31a8e3fca15045425977a72c656cc6bf229c628f387a39343ee197ec3"},
+    {file = "fastembed_gpu-0.10.0-py3-none-any.whl", hash = "sha256:17ff661fdecc47b9a4993306b40c5abc86d6c24996120923d8bca5644bd96b13"},
+    {file = "fastembed_gpu-0.10.0.tar.gz", hash = "sha256:5102114828d1d23a4be9063ba4fc0829ea765862dc74f3e1a876620de88969a0"},
 ]
 
 [package.dependencies]
-huggingface-hub = ">=0.20,<2.0"
-loguru = ">=0.7.2,<0.8"
+huggingface-hub = ">=0.20,<3.0"
+loguru = ">=0.7.2,<0.9"
 mmh3 = ">=4.1.0,<6.0.0"
 numpy = [
-    {version = ">=1.21", markers = "python_full_version == \"3.11.*\""},
+    {version = ">=1.23.2", markers = "python_full_version == \"3.11.*\""},
     {version = ">=1.26", markers = "python_full_version == \"3.12.*\""},
     {version = ">=2.1.0", markers = "python_full_version == \"3.13.*\""},
     {version = ">=2.3.0", markers = "python_full_version >= \"3.14.0\""},
@@ -540,12 +540,12 @@ onnxruntime-gpu = [
 ]
 pillow = [
     {version = ">=11.0.0,<14.0", markers = "python_full_version == \"3.13.*\""},
-    {version = ">=10.3.0,<14.0", markers = "python_full_version >= \"3.10.0\" and python_full_version < \"3.13.0\""},
+    {version = ">=10.3.0,<14.0", markers = "python_full_version >= \"3.11.0\" and python_full_version < \"3.13.0\""},
     {version = ">=12.0.0,<14.0", markers = "python_full_version >= \"3.14.0\""},
 ]
 py-rust-stemmers = ">=0.1.0,<0.2"
 requests = ">=2.31,<3"
-tokenizers = ">=0.15,<1.0"
+tokenizers = ">=0.20,<1.0"
 tqdm = ">=4.66,<5"
 
 [[package]]
@@ -2503,4 +2503,4 @@ fastembed-gpu = ["fastembed-gpu"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11"
-content-hash = "12410520192f5bec98d604b69faf03d9f664872c1701e625ff8c3701c2b8c596"
+content-hash = "2db23d4b0a67f53c778a27f9937312797821c3f7c03d153311eb9fb5eaf1fa77"
