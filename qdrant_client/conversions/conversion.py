@@ -5223,13 +5223,15 @@ class RestToGrpc:
             vectors_batch: list[grpc.Vectors] = cls.convert_batch_vector_struct(
                 model.batch.vectors, len(model.batch.ids)
             )
+            payloads = model.batch.payloads
             return [
                 grpc.PointStruct(
                     id=RestToGrpc.convert_extended_point_id(model.batch.ids[idx]),
                     vectors=vectors_batch[idx],
+                    # a None payload, like REST's null, stores the point with an empty payload
                     payload=(
-                        RestToGrpc.convert_payload(model.batch.payloads[idx])
-                        if model.batch.payloads is not None
+                        RestToGrpc.convert_payload(payloads[idx])
+                        if payloads is not None and payloads[idx] is not None
                         else None
                     ),
                 )

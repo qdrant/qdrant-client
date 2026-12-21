@@ -1032,7 +1032,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                         id=RestToGrpc.convert_extended_point_id(points.ids[idx]),
                         vectors=vectors_batch[idx],
                         payload=RestToGrpc.convert_payload(points.payloads[idx])
-                        if points.payloads is not None
+                        if points.payloads is not None and points.payloads[idx] is not None
                         else None,
                     )
                     for idx in range(len(points.ids))

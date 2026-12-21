@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import qdrant_client.http.exceptions
+from qdrant_client._pydantic_compat import construct
 from qdrant_client.client_base import QdrantBase
 from qdrant_client.http import models
 from tests.congruence_tests.settings import TIMEOUT
@@ -1191,6 +1192,37 @@ def test_rejected_mismatched_batch_leaves_the_collection_untouched(prefer_grpc):
             remote_client.upsert(COLLECTION_NAME, batch, wait=True)
 
         compare_collections(local_client, remote_client, UPLOAD_NUM_VECTORS)
+
+
+@pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_upsert_batch_with_none_payload(prefer_grpc):
+    """A None payload in a batch, `null` on the server, stores the point with an empty payload.
+
+    Over gRPC the client splits the batch into points itself, and used to fail on it.
+    """
+    local_client = init_local()
+    remote_client = init_remote(prefer_grpc=prefer_grpc)
+    initialize_fixture_collection(local_client)
+    initialize_fixture_collection(remote_client)
+
+    point = generate_fixtures(1)[0]
+    vectors = {name: [vector, vector] for name, vector in point.vector.items()}
+
+    def batch(ids):
+        # the generated Batch rejects a None payload until the models are regenerated with
+        # qdrant/pydantic_openapi_v3#78, which makes its items Optional as in the spec
+        return construct(models.Batch, ids=ids, vectors=vectors, payloads=[{"a": 1}, None])
+
+    for client in (local_client, remote_client):
+        client.upsert(COLLECTION_NAME, batch([1, 2]), wait=True)
+        client.batch_update_points(
+            COLLECTION_NAME,
+            [models.UpsertOperation(upsert=models.PointsBatch(batch=batch([3, 4])))],
+        )
+        payloads = [p.payload for p in client.retrieve(COLLECTION_NAME, [1, 2, 3, 4])]
+        assert payloads == [{"a": 1}, {}, {"a": 1}, {}]
+
+    compare_collections(local_client, remote_client, 4)
 
 
 def test_batch_update_rejects_empty_operation(local_client, remote_client):

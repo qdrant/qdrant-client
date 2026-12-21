@@ -1167,9 +1167,10 @@ class QdrantRemote(QdrantBase):
                     grpc.PointStruct(
                         id=RestToGrpc.convert_extended_point_id(points.ids[idx]),
                         vectors=vectors_batch[idx],
+                        # a None payload, like REST's null, stores the point with an empty payload
                         payload=(
                             RestToGrpc.convert_payload(points.payloads[idx])
-                            if points.payloads is not None
+                            if points.payloads is not None and points.payloads[idx] is not None
                             else None
                         ),
                     )
