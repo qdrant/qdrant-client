@@ -72,3 +72,24 @@ def test_facet_normalizes_uuids_before_deduplicating():
             ),
         ]
     ) == [(str, "550e8400-e29b-41d4-a716-446655440000", 1)]
+
+
+def test_facet_keeps_values_that_only_look_like_uuids():
+    """Hyphens outside the 8-4-4-4-12 layout are not a uuid, so the values stay as written.
+
+    Python's uuid parser ignores where the hyphens sit, which would fold both SKUs below
+    into one third string that no point contains.
+    """
+    assert facet_of(
+        [
+            models.PointStruct(
+                id=1, vector={}, payload={"a": "11112222-33334444-55556666-77778888"}
+            ),
+            models.PointStruct(
+                id=2, vector={}, payload={"a": "1111-2222-3333-4444-5555-6666-7777-8888"}
+            ),
+        ]
+    ) == [
+        (str, "1111-2222-3333-4444-5555-6666-7777-8888", 1),
+        (str, "11112222-33334444-55556666-77778888", 1),
+    ]

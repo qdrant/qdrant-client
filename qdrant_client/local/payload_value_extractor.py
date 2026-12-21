@@ -1,3 +1,4 @@
+import re
 import uuid
 from functools import lru_cache
 from typing import Any
@@ -133,13 +134,36 @@ def _exclude(value: Any, tree: dict) -> Any:
     return value
 
 
+# The layouts a uuid payload index stores: plain 32 hex digits or the hyphenated
+# 8-4-4-4-12 form, each optionally wrapped the way python's parser allows.
+_UUID_LAYOUT = re.compile(
+    r"[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+)
+
+
 def parse_uuid(value: Any) -> uuid.UUID | None:
     """
     Parse UUID from value.
+
+    Only the layouts a uuid index accepts are recognized: plain 32 hex digits or the
+    hyphenated 8-4-4-4-12 form, with the optional `urn:uuid:` prefix or braces python's
+    parser allows. Python's parser also accepts hyphens in any position, which rewrites an
+    unrelated value such as a hyphenated SKU into a uuid that matches no point.
+
     Args:
         value: arbitrary value
     """
+    if not isinstance(value, str):
+        return None
+
+    layout = value.removeprefix("urn:uuid:")
+    if layout.startswith("{") and layout.endswith("}"):
+        layout = layout[1:-1]
+
+    if not _UUID_LAYOUT.fullmatch(layout):
+        return None
+
     try:
-        return uuid.UUID(str(value))
+        return uuid.UUID(value)
     except ValueError:
         return None
