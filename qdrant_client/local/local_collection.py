@@ -1492,6 +1492,7 @@ class LocalCollection:
         with_lookup_collection: "LocalCollection | None" = None,
         search_params: types.SearchParams | None = None,
     ) -> models.GroupsResult:
+        parse_json_path(group_by)
         self._validate_with_payload(with_payload)
         if isinstance(with_lookup, models.WithLookup) and with_lookup.with_payload is not None:
             self._validate_with_payload(with_lookup.with_payload)
@@ -1581,6 +1582,7 @@ class LocalCollection:
         with_lookup: types.WithLookupInterface | None = None,
         with_lookup_collection: "LocalCollection | None" = None,
     ) -> models.GroupsResult:
+        parse_json_path(group_by)
         points = self.search(
             query_vector=query_vector,
             query_filter=query_filter,
@@ -1639,6 +1641,7 @@ class LocalCollection:
         facet_filter: types.Filter | None = None,
         limit: int = 10,
     ) -> types.FacetResponse:
+        parse_json_path(key)
         # (bool, int, str). A value's position in this tuple is used as a type tag, so
         # that `False`/`0` and `True`/`1` (equal and same-hash in python) don't collapse
         # into a single bucket, and so that values of different types stay totally
@@ -2377,6 +2380,9 @@ class LocalCollection:
                 "Offset is not supported in conjunction with `order_by` scroll parameter"
             )
 
+        if order_by is not None:
+            parse_json_path(order_by if isinstance(order_by, str) else order_by.key)
+
         if len(self.ids) == 0:
             validate_filter(
                 scroll_filter
@@ -2459,8 +2465,6 @@ class LocalCollection:
         if isinstance(order_by, str):
             order_by = models.OrderBy(key=order_by)
 
-        # Validate the path even when no point passes the filter.
-        parse_json_path(order_by.key)
         mask = self._payload_and_non_deleted_mask(scroll_filter)
         value_and_ids: list[tuple[OrderValue, ExtendedPointId, int]] = []
 
