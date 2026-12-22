@@ -1,10 +1,10 @@
 import inspect
 from typing import Any, Awaitable, Callable
 
-import httpx
+import httpx2
 
 
-class BearerAuth(httpx.Auth):
+class BearerAuth(httpx2.Auth):
     def __init__(
         self,
         auth_token_provider: Callable[[], str] | Callable[[], Awaitable[str]],
@@ -27,7 +27,7 @@ class BearerAuth(httpx.Auth):
             )
         return token
 
-    def sync_auth_flow(self, request: httpx.Request) -> httpx.Request:
+    def sync_auth_flow(self, request: httpx2.Request) -> httpx2.Request:
         token = self._sync_get_token()
         request.headers["Authorization"] = f"Bearer {token}"
         yield request
@@ -38,7 +38,7 @@ class BearerAuth(httpx.Auth):
             token = await token
         return token
 
-    async def async_auth_flow(self, request: httpx.Request) -> httpx.Request:
+    async def async_auth_flow(self, request: httpx2.Request) -> httpx2.Request:
         token = await self._async_get_token()
         request.headers["Authorization"] = f"Bearer {token}"
         yield request

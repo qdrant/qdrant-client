@@ -18,7 +18,7 @@ from typing import (
     get_args,
 )
 
-import httpx
+import httpx2
 from grpc import Compression
 from urllib3.util import Url, parse_url
 from urllib.parse import urljoin
@@ -28,6 +28,7 @@ from qdrant_client import grpc as grpc
 from qdrant_client._pydantic_compat import construct, model_copy
 from qdrant_client.auth import BearerAuth
 from qdrant_client.client_base import QdrantBase
+from qdrant_client.common.httpx_compat import adapt_httpx_args
 from qdrant_client.common.validation import validate_batch_lengths
 from qdrant_client.common.version_check import (
     CHECK_CLIENT_OPTIONS,
@@ -146,10 +147,10 @@ class QdrantRemote(QdrantBase):
             if self._host in ["localhost", "127.0.0.1"]:
                 # Disable keep-alive for local connections
                 # Cause in some cases, it may cause extra delays
-                limits = httpx.Limits(max_connections=None, max_keepalive_connections=0)
+                limits = httpx2.Limits(max_connections=None, max_keepalive_connections=0)
             elif self._pool_size is not None:
                 # Set http connection pooling to `self._pool_size`, if no limits are specified.
-                limits = httpx.Limits(max_connections=self._pool_size)
+                limits = httpx2.Limits(max_connections=self._pool_size)
         elif self._pool_size is not None:
             raise ValueError(
                 "`pool_size` and `limits` are mutually exclusive. "
@@ -233,7 +234,9 @@ class QdrantRemote(QdrantBase):
         base_url = f"{self._scheme}://{address}"
         self.rest_uri = urljoin(base_url, self._prefix)
 
-        self._rest_args = {"headers": self._rest_headers, "http2": http2, **kwargs}
+        self._rest_args = adapt_httpx_args(
+            {"headers": self._rest_headers, "http2": http2, **kwargs}
+        )
 
         if limits is not None:
             self._rest_args["limits"] = limits
@@ -2316,7 +2319,7 @@ class QdrantRemote(QdrantBase):
                 )
         elif sys.platform == "darwin":
             # On macOS, a worker forked from a process that has ever run a thread aborts when it
-            # initializes an Objective-C class, as httpx's system proxy lookup does. Since
+            # initializes an Objective-C class, as httpx2's system proxy lookup does. Since
             # Python 3.15 the forkserver imports the main script, so one thread started by its
             # imports (`import grpc` starts one) crashes every worker. spawn is also CPython's
             # default start method on macOS.

@@ -3,9 +3,10 @@ import logging
 from typing import Any
 from collections import namedtuple
 
-import httpx
+import httpx2
 
 from qdrant_client.auth import BearerAuth
+from qdrant_client.common.tls import with_ssl_context
 
 Version = namedtuple("Version", ["major", "minor", "rest"])
 
@@ -33,7 +34,7 @@ def get_server_version(
     timeout: int,
     **client_options: Any,
 ) -> str | None:
-    with httpx.Client(**client_options) as client:
+    with httpx2.Client(**with_ssl_context(client_options)) as client:
         response = client.get(
             rest_uri, headers=rest_headers, auth=_get_sync_auth(auth_provider), timeout=timeout
         )
