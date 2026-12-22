@@ -13,7 +13,7 @@ def reciprocal_rank_fusion(
     ranking_constant_k: int | None = None,
     weights: list[float] | None = None,
 ) -> list[models.ScoredPoint]:
-    if weights is not None: 
+    if weights is not None:
         if len(weights) != len(responses):
             raise ValueError("Length of weights must match the number of responses in RRF")
         if not all(math.isfinite(weight) for weight in weights):
