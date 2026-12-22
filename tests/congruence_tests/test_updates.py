@@ -1095,6 +1095,51 @@ def test_rejected_upsert_leaves_the_collection_untouched(local_client, remote_cl
         compare_collections(local_client, remote_client, UPLOAD_NUM_VECTORS)
 
 
+@pytest.mark.parametrize(
+    "bad_value", [float("inf"), float("-inf"), 1e39], ids=["inf", "-inf", "beyond_float32"]
+)
+def test_upsert_rejects_infinite_vector_values(local_client, remote_client, bad_value):
+    """The server rejects non-finite vector values; local mode used to store them.
+
+    A cosine vector with an infinite value was normalised to NaN and stored, which made
+    every later score for that point NaN.
+    """
+    collection_name = f"{COLLECTION_NAME}_infinite"
+    for client in (local_client, remote_client):
+        if client.collection_exists(collection_name):
+            client.delete_collection(collection_name)
+        client.create_collection(
+            collection_name,
+            vectors_config={
+                "cosine": models.VectorParams(size=3, distance=models.Distance.COSINE),
+                "multi": models.VectorParams(
+                    size=2,
+                    distance=models.Distance.DOT,
+                    multivector_config=models.MultiVectorConfig(
+                        comparator=models.MultiVectorComparator.MAX_SIM
+                    ),
+                ),
+            },
+            sparse_vectors_config={"sparse": models.SparseVectorParams()},
+        )
+
+    for vector in (
+        {"cosine": [bad_value, 0.0, 0.0]},
+        {"multi": [[1.0, 0.0], [bad_value, 0.0]]},
+        {"sparse": models.SparseVector(indices=[0], values=[bad_value])},
+    ):
+        point = models.PointStruct(id=1, vector=vector)
+        with pytest.raises(ValueError, match="infinite"):
+            local_client.upsert(collection_name, [point])
+        with pytest.raises(qdrant_client.http.exceptions.UnexpectedResponse):
+            remote_client.upsert(collection_name, [point], wait=True)
+        assert local_client.count(collection_name).count == 0
+        assert remote_client.count(collection_name).count == 0
+
+    for client in (local_client, remote_client):
+        client.delete_collection(collection_name)
+
+
 def test_upsert_rejects_point_ids_outside_uint64(local_client, remote_client):
     """Point ids are u64 on the server, an id outside that range rejects the whole batch."""
     points = generate_fixtures(10)

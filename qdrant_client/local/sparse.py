@@ -27,6 +27,9 @@ def validate_sparse_vector(vector: SparseVector) -> None:
         raise ValueError("Indices and values must have the same length")
     if np.isnan(vector.values).any():
         raise ValueError("Values must not contain NaN")
+    # the server stores values as float32, so values beyond its range are infinite too
+    if np.isinf(np.asarray(vector.values, dtype=np.float32)).any():
+        raise ValueError("Values must not contain infinite values")
     if len(vector.indices) != len(set(vector.indices)):
         raise ValueError("Indices must be unique")
     # the server stores indices as u32
