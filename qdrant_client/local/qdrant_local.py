@@ -1154,13 +1154,13 @@ class QdrantLocal(QdrantBase):
 
         collection = self._get_collection(collection_name)
         if isinstance(vectors, dict) and any(isinstance(v, np.ndarray) for v in vectors.values()):
-            if len(set([arr.shape[0] for arr in vectors.values()])) != 1:
+            if len({arr.shape[0] for arr in vectors.values()}) != 1:
                 raise ValueError("Each named vector should have the same number of vectors")
 
             num_vectors = next(iter(vectors.values())).shape[0]
             # convert dict[str, np.ndarray] to list[dict[str, list[float]]]
             vectors = [
-                {name: vectors[name][i].tolist() for name in vectors.keys()}
+                {name: vectors[name][i].tolist() for name in vectors}
                 for i in range(num_vectors)
             ]
 

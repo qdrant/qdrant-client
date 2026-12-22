@@ -7,6 +7,8 @@ import httpx
 
 from qdrant_client.auth import BearerAuth
 
+logger = logging.getLogger(__name__)
+
 Version = namedtuple("Version", ["major", "minor", "rest"])
 
 # options of the REST client that decide whether the server can be reached at all
@@ -41,12 +43,12 @@ def get_server_version(
     if response.status_code == 200:
         version_info = response.json().get("version", None)
         if not version_info:
-            logging.debug(
+            logger.debug(
                 f"Unable to parse response from server: {response}, server version defaults to None"
             )
         return version_info
     else:
-        logging.debug(
+        logger.debug(
             f"Unexpected response from server: {response}, server version defaults to None"
         )
     return None
@@ -66,11 +68,11 @@ def parse_version(version: str) -> Version:
 
 def is_compatible(client_version: str | None, server_version: str | None) -> bool:
     if not client_version:
-        logging.debug(f"Unable to compare with client version {client_version}")
+        logger.debug(f"Unable to compare with client version {client_version}")
         return False
 
     if not server_version:
-        logging.debug(f"Unable to compare with server version {server_version}")
+        logger.debug(f"Unable to compare with server version {server_version}")
         return False
 
     if client_version == server_version:
@@ -80,7 +82,7 @@ def is_compatible(client_version: str | None, server_version: str | None) -> boo
         parsed_server_version = parse_version(server_version)
         parsed_client_version = parse_version(client_version)
     except ValueError as er:
-        logging.debug(f"Unable to compare versions: {er}")
+        logger.debug(f"Unable to compare versions: {er}")
         return False
 
     major_dif = abs(parsed_server_version.major - parsed_client_version.major)
