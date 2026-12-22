@@ -36,7 +36,7 @@ else:
 
     IterableToList = None  # pydantic 1 ignores Annotated metadata
 
-    class BatchIterableMixin(BaseModel):
+    class BatchIterableMixin(BaseModel):  # type: ignore[no-redef]
         """Convert non-Sequence iterables for ``Batch.ids``/``payloads`` on pydantic 1.
 
         Without this, a set passed for ``ids`` stays a set (the old ``List``
