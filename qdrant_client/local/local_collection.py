@@ -3016,7 +3016,7 @@ class LocalCollection:
                 self._validate_vector_kind(vector, vector_name)
                 if isinstance(vector, SparseVector):
                     # validate sparse vector
-                    validate_sparse_vector(vector)
+                    validate_sparse_vector(vector, allow_infinite=False)
                     # sort sparse vector by indices before persistence
                     normalized_vectors[vector_name] = sort_sparse_vector(vector)
                 else:
@@ -3147,7 +3147,7 @@ class LocalCollection:
             self._validate_vector_kind(vector, vector_name)
 
             if isinstance(vector, SparseVector):
-                validate_sparse_vector(vector)
+                validate_sparse_vector(vector, allow_infinite=False)
                 validated.append((vector_name, sort_sparse_vector(vector)))
                 continue
 
