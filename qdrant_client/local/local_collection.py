@@ -207,6 +207,24 @@ def _validate_vector_names_to_delete(vector_names: Sequence[str]) -> None:
         raise ValueError("must specify vector names to delete")
 
 
+def validate_score_threshold(score_threshold: float | None) -> None:
+    """Reject a NaN score threshold.
+
+    Every comparison against NaN is false, so a NaN threshold would skip filtering on
+    dense, sparse and text queries and drop every point on fusion and formula queries.
+    Infinite thresholds compare consistently and stay accepted. `math.isnan` converts
+    its argument to float, so a large integer threshold is treated as not-NaN.
+    """
+    if score_threshold is None:
+        return
+    try:
+        is_nan = math.isnan(score_threshold)
+    except OverflowError:
+        return
+    if is_nan:
+        raise ValueError(f"score_threshold value {score_threshold} is invalid. Must not be NaN.")
+
+
 class QueryError(ValueError):
     """A failure that can be returned for one query in a batch."""
 
@@ -762,6 +780,7 @@ class LocalCollection:
         score_threshold: float | None = None,
         idf_corpus: types.Filter | None = None,
     ) -> list[models.ScoredPoint]:
+        validate_score_threshold(score_threshold)
         name, query_vector = self._resolve_query_vector_name(query_vector)
         result: list[models.ScoredPoint] = []
         sparse_scoring = False
@@ -975,6 +994,7 @@ class LocalCollection:
 
         Assumes all vectors have been homogenized so that there are no ids in the inputs
         """
+        validate_score_threshold(score_threshold)
         self._validate_with_payload(with_payload)
         self._validate_text_queries(query, using, prefetch, search_params)
 
@@ -1052,6 +1072,7 @@ class LocalCollection:
     ) -> list[types.ScoredPoint]:
         # The server propagates the filter of each level down into the leaves of the prefetch
         # tree, so prefetch limits are applied to already filtered candidates.
+        validate_score_threshold(prefetch.score_threshold)
         prefetch_filter = _merge_filters(propagated_filter, prefetch.filter)
 
         inner_prefetches = []
@@ -1109,6 +1130,7 @@ class LocalCollection:
         with_vectors: types.WithVector = False,
         idf_corpus: types.Filter | None = None,
     ) -> list[types.ScoredPoint]:
+        validate_score_threshold(score_threshold)
         if isinstance(query, (models.FusionQuery, models.RrfQuery, models.DbsfQuery)):
             # Fuse results
             if isinstance(query, models.RrfQuery):
@@ -1205,6 +1227,7 @@ class LocalCollection:
         """
         Performs the query on the collection, assuming it didn't have any prefetches.
         """
+        validate_score_threshold(score_threshold)
 
         if isinstance(query, models.TextQuery):
             # `using` names the payload field of a text query, not a vector
@@ -1405,6 +1428,7 @@ class LocalCollection:
         score_threshold: float | None,
         idf_corpus: types.Filter | None,
     ) -> list[models.ScoredPoint]:
+        validate_score_threshold(score_threshold)
         text, k1, b = self._text_query_params(query, field, idf_corpus)
         assert field is not None
 
@@ -1492,6 +1516,7 @@ class LocalCollection:
         with_lookup_collection: "LocalCollection | None" = None,
         search_params: types.SearchParams | None = None,
     ) -> models.GroupsResult:
+        validate_score_threshold(score_threshold)
         self._validate_with_payload(with_payload)
         if isinstance(with_lookup, models.WithLookup) and with_lookup.with_payload is not None:
             self._validate_with_payload(with_lookup.with_payload)
@@ -1581,6 +1606,7 @@ class LocalCollection:
         with_lookup: types.WithLookupInterface | None = None,
         with_lookup_collection: "LocalCollection | None" = None,
     ) -> models.GroupsResult:
+        validate_score_threshold(score_threshold)
         points = self.search(
             query_vector=query_vector,
             query_filter=query_filter,
@@ -1962,6 +1988,7 @@ class LocalCollection:
         strategy: types.RecommendStrategy | None = None,
         idf_corpus: types.Filter | None = None,
     ) -> list[models.ScoredPoint]:
+        validate_score_threshold(score_threshold)
         query_vector, edited_query_filter = self._construct_recommend_query(
             positive,
             negative,
@@ -2002,6 +2029,7 @@ class LocalCollection:
         with_lookup_collection: "LocalCollection | None" = None,
         strategy: types.RecommendStrategy | None = None,
     ) -> types.GroupsResult:
+        validate_score_threshold(score_threshold)
         strategy = strategy if strategy is not None else types.RecommendStrategy.AVERAGE_VECTOR
 
         query_vector, edited_query_filter = self._construct_recommend_query(
@@ -2302,6 +2330,7 @@ class LocalCollection:
         score_threshold: float | None = None,
         idf_corpus: types.Filter | None = None,
     ) -> list[models.ScoredPoint]:
+        validate_score_threshold(score_threshold)
         (
             target_vector,
             dense_context_vectors,
@@ -2569,6 +2598,7 @@ class LocalCollection:
         score_threshold: float | None = None,
         idf_corpus: types.Filter | None = None,
     ) -> list[models.ScoredPoint]:
+        validate_score_threshold(score_threshold)
         search_limit = mmr.candidates_limit if mmr.candidates_limit is not None else limit
         using = using or DEFAULT_VECTOR_NAME
         # MMR reorders the candidates, so `offset` has to be applied to its output, not to the
@@ -2783,6 +2813,7 @@ class LocalCollection:
         score_threshold: float | None = None,
         idf_corpus: types.Filter | None = None,
     ) -> list[models.ScoredPoint]:
+        validate_score_threshold(score_threshold)
         vector_name = using if using is not None else DEFAULT_VECTOR_NAME
 
         target_vector, target_id = self._preprocess_vector_input(
