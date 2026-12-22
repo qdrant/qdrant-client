@@ -10,6 +10,8 @@ iterables to a list first preserves that runtime behaviour.
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from pydantic import BaseModel
+
 from qdrant_client._pydantic_compat import PYDANTIC_V2
 
 
@@ -25,7 +27,23 @@ if PYDANTIC_V2:
     from pydantic import BeforeValidator
 
     IterableToList: Any = BeforeValidator(_iterable_to_list)
+
+    class BatchIterableMixin(BaseModel):
+        """No-op on pydantic 2, where ``IterableToList`` does the conversion."""
+
 else:
-    IterableToList = (
-        None  # pydantic 1 ignores it, it consumes iterables for List fields anyway
-    )
+    from pydantic import validator
+
+    IterableToList = None  # pydantic 1 ignores Annotated metadata
+
+    class BatchIterableMixin(BaseModel):
+        """Convert non-Sequence iterables for ``Batch.ids``/``payloads`` on pydantic 1.
+
+        Without this, a set passed for ``ids`` stays a set (the old ``List``
+        field converted it), and generators or ``map`` objects are rejected
+        for the ``Sequence`` fields.
+        """
+
+        @validator("ids", "payloads", pre=True, allow_reuse=True, check_fields=False)
+        def _convert_iterables(cls, value: Any) -> Any:
+            return _iterable_to_list(value)

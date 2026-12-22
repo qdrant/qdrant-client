@@ -19,13 +19,17 @@ REPLACEMENTS = [
     (
         "from qdrant_client._numpy_vectors import NumpyVectorsToLists",
         (
-            "from qdrant_client._iterables import IterableToList\n"
+            "from qdrant_client._iterables import BatchIterableMixin, IterableToList\n"
             "from qdrant_client._numpy_vectors import NumpyVectorsToLists"
         ),
     ),
     (
         'ids: List["ExtendedPointId"] = Field(..., description="")',
         'ids: Annotated[Sequence["ExtendedPointId"], IterableToList] = Field(..., description="")',
+    ),
+    (
+        'class Batch(BaseModel, extra="forbid"):',
+        'class Batch(BatchIterableMixin, BaseModel, extra="forbid"):',
     ),
     (
         'payloads: Optional[List[Optional["Payload"]]] = Field(default=None, description="")',

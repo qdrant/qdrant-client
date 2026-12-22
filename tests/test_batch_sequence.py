@@ -19,3 +19,10 @@ def test_batch_accepts_generator_and_map() -> None:
     assert list(batch.ids) == [1, 2]
     assert batch.payloads is not None
     assert list(batch.payloads) == [{"value": 1}, {"value": 2}]
+
+
+def test_batch_accepts_set_ids() -> None:
+    batch = Batch(ids={1, 2}, vectors=[[0.1], [0.2]], payloads=[{"a": 1}, None])
+    assert isinstance(batch.ids, list)
+    assert sorted(batch.ids) == [1, 2]
+    assert batch.ids[0] in (1, 2)
