@@ -1,10 +1,10 @@
 import re
 from datetime import datetime, timezone
 
-# "UTC" in any case, with or without spaces around it, at the end of the string
-_UTC_SUFFIX = re.compile(r"\s*utc\s*$", re.IGNORECASE)
-# a time followed by a "Z" or a numeric offset, then trailing whitespace
-_ZONE_THEN_WHITESPACE = re.compile(r"\d:\d{2}(?:\.\d+)?\s?(?:[zZ]|[+-]\d{2}(?::?\d{2})?)\s+$")
+# a time, any whitespace, then a "Z" or a numeric offset at the very end of the string.
+# Matched against a string with trailing whitespace already stripped; every attempt has to
+# start at a digit followed by ":", so a long whitespace run is not rescanned
+_TIME_THEN_ZONE = re.compile(r"(\d:\d{2}(?:\.\d+)?)\s*([zZ]|[+-]\d{2}(?::?\d{2})?)$")
 
 # These are the formats accepted by qdrant core
 available_formats = [
@@ -32,16 +32,19 @@ def normalize(date_str: str) -> str:
 
     Core skips whitespace ahead of the date, takes a lowercase "z", spells UTC out the way
     chrono's Display does, and keeps up to nanoseconds where "%f" stops at microseconds.
-    Its timezone-aware parse also reads "UTC" in any case, with or without a space before
-    it, and ignores whitespace after the timezone; datetimes without a timezone still may
-    not end in whitespace.
+    Its timezone-aware parse also reads "UTC" in any case, allows any whitespace (or none)
+    between the time and the timezone, and ignores whitespace after the timezone; datetimes
+    without a timezone still may not end in whitespace.
     """
     date_str = date_str.lstrip()
 
-    if _UTC_SUFFIX.search(date_str):
-        date_str = _UTC_SUFFIX.sub("+00:00", date_str)
-    elif _ZONE_THEN_WHITESPACE.search(date_str):
-        date_str = date_str.rstrip()
+    stripped = date_str.rstrip()
+    if stripped[-3:].lower() == "utc":
+        date_str = stripped[:-3].rstrip() + "+00:00"
+    else:
+        zone = _TIME_THEN_ZONE.search(stripped)
+        if zone is not None:
+            date_str = stripped[: zone.start()] + zone.group(1) + zone.group(2)
 
     if date_str.endswith("z"):
         date_str = date_str[:-1] + "Z"

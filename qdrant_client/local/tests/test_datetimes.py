@@ -92,6 +92,15 @@ from qdrant_client.local.order_by import datetime_to_microseconds, to_order_valu
             "2021-01-01T00:00:00.5+01:00 ",
             datetime(2021, 1, 1, 0, 0, 0, 500000, tzinfo=timezone(timedelta(hours=1))),
         ),
+        # and any whitespace between the time and the timezone
+        ("2021-01-01 00:00:00  +00:00", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        ("2021-01-01T00:00:00\t+00:00", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        ("2021-01-01 00:00:00 Z", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        ("2021-01-01 00:00:00  Z ", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        (
+            "2021-01-01 00:00:00  +01",
+            datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone(timedelta(hours=1))),
+        ),
     ],
 )
 def test_parse_dates(date_str: str, expected: datetime):
