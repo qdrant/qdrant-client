@@ -7,7 +7,7 @@ field, which the previous ``List`` fields consumed. Converting other
 iterables to a list first preserves that runtime behaviour.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from typing import Any
 
 from pydantic import BaseModel
@@ -16,7 +16,9 @@ from qdrant_client._pydantic_compat import PYDANTIC_V2
 
 
 def _iterable_to_list(value: Any) -> Any:
-    if value is None or isinstance(value, (str, bytes, dict, Sequence)):
+    # Normalize to a plain list, as the old List fields did: a bounded deque
+    # kept as-is would evict its first item on append and silently shift ids
+    if value is None or isinstance(value, (str, bytes, dict, list)):
         return value
     if isinstance(value, Iterable):
         return list(value)

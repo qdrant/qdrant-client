@@ -26,3 +26,12 @@ def test_batch_accepts_set_ids() -> None:
     assert isinstance(batch.ids, list)
     assert sorted(batch.ids) == [1, 2]
     assert batch.ids[0] in (1, 2)
+
+
+def test_batch_normalizes_deque_to_list() -> None:
+    from collections import deque
+
+    batch = Batch(ids=deque([1, 2], maxlen=2), vectors=[[0.1], [0.2]])
+    assert isinstance(batch.ids, list)
+    batch.ids.append(3)  # a bounded deque would have evicted id 1 here
+    assert batch.ids == [1, 2, 3]
