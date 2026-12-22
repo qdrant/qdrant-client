@@ -95,8 +95,8 @@ class QdrantRemote(QdrantBase):
 
         if host is not None and (host.startswith("http://") or host.startswith("https://")):
             raise ValueError(
-                f"`host` param is not expected to contain protocol (http:// or https://). "
-                f"Try to use `url` parameter instead."
+                "`host` param is not expected to contain protocol (http:// or https://). "
+                "Try to use `url` parameter instead."
             )
 
         elif url:
@@ -406,7 +406,7 @@ class QdrantRemote(QdrantBase):
                 # Apply the clients late to prevent half-initialized pools if a channel creation fails.
                 self._grpc_channel_pool = channel_pool
         except Exception as e:
-            raise RuntimeError(f"Error initializing the grpc connection(s): {e}")
+            raise RuntimeError(f"Error initializing the grpc connection(s): {e}") from e
 
     def _init_grpc_points_client(self) -> None:
         self._init_grpc_channel()

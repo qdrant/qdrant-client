@@ -167,10 +167,10 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 self._flock_file,
                 portalocker.LockFlags.EXCLUSIVE | portalocker.LockFlags.NON_BLOCKING,
             )
-        except portalocker.exceptions.LockException:
+        except portalocker.exceptions.LockException as e:
             raise RuntimeError(
                 f"Storage folder {self.location} is already accessed by another instance of Qdrant client. If you require concurrent access, use Qdrant server instead."
-            )
+            ) from e
 
     def _save(self, aliases: dict[str, str] | None = None) -> None:
         if not self.persistent:
