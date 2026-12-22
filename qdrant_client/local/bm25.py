@@ -71,11 +71,13 @@ def bm25_scores(
     scores = {}
     for idx, frequency in frequencies.items():
         norm = k1 * (1 - b + b * lengths[idx] / avg_doc_len)
-        score = 0.0
-        for term in terms:
-            tf = frequency[term]
-            if tf > 0:
-                score += idf[term] * tf * (k1 + 1) / (tf + norm)
+        # Ordinary addition in set iteration order can break exact ties
+        # differently across processes, changing which points reach the limit.
+        score = math.fsum(
+            idf[term] * tf * (k1 + 1) / (tf + norm)
+            for term in terms
+            if (tf := frequency[term]) > 0
+        )
         if score > 0:
             scores[idx] = score
     return scores
