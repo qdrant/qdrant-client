@@ -502,6 +502,40 @@ class TestSimpleSearcher:
             limit=10,
         )
 
+    def dense_query_dbsf_query(self, client: QdrantBase) -> models.QueryResponse:
+        return client.query_points(
+            collection_name=COLLECTION_NAME,
+            prefetch=[
+                models.Prefetch(query=self.dense_vector_query_text, using="text"),
+                models.Prefetch(query=self.dense_vector_query_code, using="code"),
+            ],
+            query=models.DbsfQuery(dbsf=models.Dbsf()),
+            with_payload=True,
+            limit=10,
+        )
+
+    def dense_query_weighted_dbsf(self, client: QdrantBase) -> models.QueryResponse:
+        # small prefetch limits leave points found by only one prefetch,
+        # the nested prefetch adds a nested prefetch score
+        return client.query_points(
+            collection_name=COLLECTION_NAME,
+            prefetch=[
+                models.Prefetch(
+                    query=self.dense_vector_query_code,
+                    using="code",
+                    limit=5,
+                    prefetch=models.Prefetch(
+                        query=self.dense_vector_query_text, using="text", limit=20
+                    ),
+                ),
+                models.Prefetch(query=self.dense_vector_query_image, using="image", limit=5),
+            ],
+            query=models.DbsfQuery(dbsf=models.Dbsf(weights=[2.0, 0.5])),
+            with_prefetch_scores=True,
+            with_payload=True,
+            limit=10,
+        )
+
     def dense_query_rrf_score_threshold(self, client: QdrantBase) -> list[models.ScoredPoint]:
         return client.query_points(
             collection_name=COLLECTION_NAME,
@@ -2044,6 +2078,25 @@ def test_dense_query_fusion():
     )
 
 
+def test_dense_query_dbsf_with_prefetch_scores():
+    major, minor, patch, dev = read_version()
+    if not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 20, 5):
+        pytest.skip("Dbsf queries and prefetch scores are not in qdrant 1.20.4")
+
+    fixture_points = generate_fixtures()
+
+    searcher = TestSimpleSearcher()
+
+    local_client, http_client, grpc_client = init_clients(fixture_points)
+
+    compare_clients_results(
+        local_client, http_client, grpc_client, searcher.dense_query_dbsf_query
+    )
+    compare_clients_results(
+        local_client, http_client, grpc_client, searcher.dense_query_weighted_dbsf
+    )
+
+
 def test_dense_query_discovery_context():
     n_vectors = 250
     fixture_points = generate_fixtures(n_vectors)
@@ -2418,6 +2471,28 @@ def test_query_invalid_rrf_k():
         grpc_client.query_points(
             collection_name=COLLECTION_NAME, query=query_vector, using="text", prefetch=nested
         )
+
+
+def test_query_invalid_dbsf_weights():
+    major, minor, patch, dev = read_version()
+    if not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 20, 5):
+        pytest.skip("Dbsf queries are not in qdrant 1.20.4")
+
+    fixture_points = generate_fixtures(5)
+
+    local_client, http_client, grpc_client = init_clients(fixture_points)
+
+    prefetch = [
+        models.Prefetch(query=np.random.random(text_vector_size).tolist(), using="text"),
+        models.Prefetch(query=np.random.random(code_vector_size).tolist(), using="code"),
+    ]
+    # one non-negative weight per prefetch; the grpc client rejects empty weights itself,
+    # since grpc can't tell them from no weights
+    for weights in ([], [1.0], [-1.0, 1.0]):
+        query = models.DbsfQuery(dbsf=models.Dbsf(weights=weights))
+        for client in (local_client, http_client, grpc_client):
+            with pytest.raises((ValueError, UnexpectedResponse, RpcError)):
+                client.query_points(COLLECTION_NAME, query=query, prefetch=prefetch)
 
 
 def test_query_invalid_mmr_candidates_limit():
@@ -2972,6 +3047,38 @@ def test_formula_query():
             except Exception as e:
                 print(f"\nFailed with formula {formula} on point {fixture_points[point_id]}")
                 raise e
+
+
+def test_formula_query_geo_distance_to_several_geo_points():
+    fixture_points = generate_fixtures(3)
+    # the server scores the distance to the nearest of the geo points, whatever their order
+    locations = [
+        [{"lon": 2.0, "lat": 0.0}, {"lon": 1.0, "lat": 0.0}, {"lon": 3.0, "lat": 0.0}],
+        [{"lon": 1.0, "lat": 0.0}, {"lon": 3.0, "lat": 0.0}, {"lon": 2.0, "lat": 0.0}],
+        [{"lon": 3.0, "lat": 0.0}],
+    ]
+    for point, point_locations in zip(fixture_points, locations):
+        point.payload = {"locations": point_locations}
+
+    local_client, http_client, grpc_client = init_clients(fixture_points)
+
+    def query_geo_distance(client: QdrantBase, origin_lon: float) -> models.QueryResponse:
+        formula = models.GeoDistance(
+            geo_distance=models.GeoDistanceParams(
+                origin=models.GeoPoint(lon=origin_lon, lat=0.0), to="locations"
+            )
+        )
+        return client.query_points(
+            COLLECTION_NAME,
+            prefetch=models.Prefetch(query=[0.1] * text_vector_size, using="text"),
+            query=models.FormulaQuery(formula=formula),
+            limit=len(fixture_points),
+        )
+
+    for origin_lon in (0.0, 10.0):
+        compare_clients_results(
+            local_client, http_client, grpc_client, query_geo_distance, origin_lon=origin_lon
+        )
 
 
 def test_formula_query_rejected_before_scoring():

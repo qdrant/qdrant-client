@@ -20,13 +20,14 @@ if PYDANTIC_V2:
 
 T = TypeVar("T")
 
+# orjson is deliberately not used: an attacker who controls payload keys could poison its process-wide key
+# cache through a hash collision and change the keys that later orjson.loads calls in the application return
+# (https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/, unpatched as of
+# orjson 3.13.0). pydantic-core's key cache compares the strings themselves on a hash match.
 try:
-    from orjson import loads as _loads  # optional, used when installed
+    from pydantic_core import from_json as _loads  # pydantic >= 2.5
 except ImportError:  # pragma: no cover
-    try:
-        from pydantic_core import from_json as _loads  # pydantic >= 2.5
-    except ImportError:
-        _loads = json.loads
+    _loads = json.loads
 
 # union members that never accept a list; definition-refs in the generated models always point to models
 _NOT_LISTS = {"model", "definition-ref", "dict", "int", "float", "str", "bool", "uuid", "none"}

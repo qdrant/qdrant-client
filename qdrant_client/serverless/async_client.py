@@ -28,8 +28,10 @@ from qdrant_client.qdrant_fastembed import QdrantFastembedMixin
 from qdrant_client.async_qdrant_remote import AsyncQdrantRemote
 from qdrant_client.serverless import models as serverless_models
 from qdrant_client.serverless.conversions import (
+    _COLLECTION_STATUS_FROM_GRPC,
     collection_config_from_grpc,
     collection_config_to_grpc,
+    updates_info_from_grpc,
 )
 from qdrant_client.serverless.grpc import serverless_collections_pb2 as pb2
 from qdrant_client.serverless.grpc.serverless_collections_pb2_grpc import CollectionsServiceStub
@@ -219,7 +221,10 @@ class AsyncQdrantServerless:
         Returns:
             `CollectionInfo` with `exists`, the creation-time `config`, an
             eventually consistent `point_count` (absent until stats have been
-            written for the collection), and processing `time` in seconds.
+            written for the collection), the optimization `status`, the
+            estimated `size_bytes`, the approximate `indexed_vectors_count`,
+            the progress of acknowledged writes in `updates`, and processing
+            `time` in seconds.
         """
         response = await self._collections.GetCollection(
             pb2.GetCollectionRequest(collection_name=collection_name),
@@ -231,6 +236,14 @@ class AsyncQdrantServerless:
             if response.HasField("config")
             else None,
             point_count=response.point_count if response.HasField("point_count") else None,
+            status=_COLLECTION_STATUS_FROM_GRPC.get(response.status),
+            size_bytes=response.size_bytes if response.HasField("size_bytes") else None,
+            indexed_vectors_count=response.indexed_vectors_count
+            if response.HasField("indexed_vectors_count")
+            else None,
+            updates=updates_info_from_grpc(response.updates)
+            if response.HasField("updates")
+            else None,
             time=response.time,
         )
 
@@ -262,8 +275,9 @@ class AsyncQdrantServerless:
             timeout: Overrides global timeout for this request. Unit is seconds.
 
         Returns:
-            A page of collection summaries (name and eventually consistent
-            point count) plus an optional `next_offset_token`.
+            A page of collection summaries (name, eventually consistent
+            point count and estimated size in bytes) plus an optional
+            `next_offset_token`.
         """
         request = pb2.ListCollectionsRequest()
         if limit is not None:
@@ -279,6 +293,9 @@ class AsyncQdrantServerless:
                     collection_name=collection.collection_name,
                     point_count=collection.point_count
                     if collection.HasField("point_count")
+                    else None,
+                    size_bytes=collection.size_bytes
+                    if collection.HasField("size_bytes")
                     else None,
                 )
                 for collection in response.collections
@@ -312,6 +329,7 @@ class AsyncQdrantServerless:
         with_vectors: bool | Sequence[str] = False,
         score_threshold: Optional[float] = None,
         timeout: Optional[int] = None,
+        with_prefetch_scores: bool | None = None,
     ) -> types.QueryResponse:
         """Universal endpoint to run any available operation, such as search,
         recommendation, discovery, context search. Same as in the regular
@@ -356,6 +374,9 @@ class AsyncQdrantServerless:
                 - If `False` - Do not attach vector.
                 - If List of string - include only specified fields
                 - Default: `False`
+            with_prefetch_scores:
+                Include the original scores in each hit's `prefetch` field, in request order.
+                Missing hits are None. Unscored hits have a None score.
             score_threshold:
                 Define a minimal score threshold for the result.
                 If defined, less similar results will not be returned.
@@ -381,6 +402,7 @@ class AsyncQdrantServerless:
             with_vectors=with_vectors,
             score_threshold=score_threshold,
             timeout=timeout,
+            with_prefetch_scores=with_prefetch_scores,
         )
 
     async def query_batch_points(
@@ -388,6 +410,7 @@ class AsyncQdrantServerless:
         collection_name: str,
         requests: Sequence[types.QueryRequest],
         timeout: Optional[int] = None,
+        on_error: types.BatchErrorMode | None = None,
     ) -> list[types.QueryResponse]:
         """Performs several queries in one request, same as in the regular
         client, minus `consistency`, which serverless does not support.
@@ -396,6 +419,8 @@ class AsyncQdrantServerless:
             collection_name: Name of the collection
             requests: List of query requests
             timeout: Overrides global timeout for this request. Unit is seconds.
+            on_error: Use "fail_query" to return query-specific errors in each response's error field.
+                By default ("fail_batch"), one error fails the whole batch.
 
         Returns:
             List of query responses, in the same order as the requests
@@ -406,7 +431,10 @@ class AsyncQdrantServerless:
             request.query = QdrantFastembedMixin._resolve_query(request.query)
             resolved_requests.append(request)
         return await self._remote.query_batch_points(
-            collection_name=collection_name, requests=resolved_requests, timeout=timeout
+            collection_name=collection_name,
+            requests=resolved_requests,
+            timeout=timeout,
+            on_error=on_error,
         )
 
     async def query_points_groups(
@@ -608,6 +636,47 @@ class AsyncQdrantServerless:
         return await self._remote.count(
             collection_name=collection_name,
             count_filter=count_filter,
+            exact=exact,
+            timeout=timeout,
+        )
+
+    async def facet(
+        self,
+        collection_name: str,
+        key: str,
+        facet_filter: Optional[types.Filter] = None,
+        limit: int = 10,
+        exact: bool = False,
+        timeout: Optional[int] = None,
+    ) -> types.FacetResponse:
+        """Facet counts for the collection.
+
+        For a specific payload key, returns unique values along with their counts.
+        Higher counts come first in the results. Same as in the regular client,
+        minus `consistency` and `shard_key_selector`, which serverless does not support.
+
+        The key needs a payload index that supports exact match
+        (keyword, integer with lookup, uuid or bool).
+
+        Args:
+            collection_name: Name of the collection
+            key: Payload field to facet
+            facet_filter: Filter to apply
+            limit: Maximum number of hits to return
+            exact:
+                - If `True` - provide the exact count of points matching the filter.
+                - If `False` - provide the approximate count of points matching the filter.
+                  Works faster.
+            timeout: Overrides global timeout for this request. Unit is seconds.
+
+        Returns:
+            Unique values in the facet and the amount of points that they cover.
+        """
+        return await self._remote.facet(
+            collection_name=collection_name,
+            key=key,
+            facet_filter=facet_filter,
+            limit=limit,
             exact=exact,
             timeout=timeout,
         )

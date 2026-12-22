@@ -1,3 +1,4 @@
+from bisect import bisect_left
 from itertools import permutations
 from typing import Callable, Sequence, TypeAlias
 
@@ -146,6 +147,7 @@ def calculate_distance_sparse(
             Simple nearest search requires `empty_is_zero` to be False, while methods like
             recommend, discovery, and context search require True.
     """
+    assert is_sorted(query), "Query sparse vector must be sorted"
     scores = []
 
     for vector in vectors:
@@ -161,25 +163,28 @@ def calculate_distance_sparse(
     return np.array(scores, dtype=np.float32)
 
 
-# Expects sorted indices
+# Expects sorted indices: stored vectors are sorted when written,
+# `calculate_distance_sparse` checks the query
 # Returns None if no overlap
 def sparse_dot_product(vector1: SparseVector, vector2: SparseVector) -> np.float32 | None:
     result = 0.0
-    i, j = 0, 0
     overlap = False
 
-    assert is_sorted(vector1), "Query sparse vector must be sorted"
-    assert is_sorted(vector2), "Sparse vector to compare with must be sorted"
-
-    while i < len(vector1.indices) and j < len(vector2.indices):
-        if vector1.indices[i] == vector2.indices[j]:
+    # Probe the longer vector from the previous match instead of walking its gaps.
+    if len(vector1.indices) > len(vector2.indices):
+        vector1, vector2 = vector2, vector1
+    indices = vector2.indices
+    values = vector2.values
+    size = len(indices)
+    j = 0
+    for index, value in zip(vector1.indices, vector1.values):
+        if j < size and indices[j] < index:
+            j = bisect_left(indices, index, j + 1)
+        if j == size:
+            break
+        if indices[j] == index:
             overlap = True
-            result += vector1.values[i] * vector2.values[j]
-            i += 1
-            j += 1
-        elif vector1.indices[i] < vector2.indices[j]:
-            i += 1
-        else:
+            result += value * values[j]
             j += 1
 
     if overlap:
@@ -349,19 +354,19 @@ def combine_aggregate(vector1: SparseVector, vector2: SparseVector, op: Callable
     return result
 
 
-# Expects sorted indices
 def sparse_avg(vectors: Sequence[SparseVector]) -> SparseVector:
-    result = empty_sparse_vector()
     if len(vectors) == 0:
-        return result
+        return empty_sparse_vector()
 
-    sparse_count = 0
+    # sum per index over all examples, then sort once: merging pairwise re-copies the union
+    totals: dict[int, float] = {}
     for vector in vectors:
-        sparse_count += 1
-        result = combine_aggregate(result, vector, lambda v1, v2: v1 + v2)
+        for index, value in zip(vector.indices, vector.values):
+            totals[index] = totals.get(index, 0.0) + value
 
-    result.values = np.divide(result.values, sparse_count).tolist()
-    return result
+    indices = sorted(totals)
+    count = len(vectors)
+    return SparseVector(indices=indices, values=[totals[i] / count for i in indices])
 
 
 # Expects sorted indices

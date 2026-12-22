@@ -103,3 +103,24 @@ def test_rrf_score_precision_with_multiple_sources(
     ]
     result = reciprocal_rank_fusion(responses, weights=weights)
     assert [point.score for point in result] == expected_scores
+    assert all(type(point.score) is float for point in result)
+    assert all(point.score == 1.0 for response in responses for point in response)
+
+
+def test_dbsf_threshold_does_not_use_rrf_rounding() -> None:
+    client = QdrantClient(":memory:")
+    try:
+        client.create_collection(
+            "precision", vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT)
+        )
+        client.upsert("precision", points=[models.PointStruct(id=1, vector=[1.0, 0.0])])
+        # A single result normalizes to 0.5. Only RRF rounds this threshold down.
+        result = client.query_points(
+            "precision",
+            prefetch=models.Prefetch(query=[1.0, 0.0], limit=1),
+            query=models.DbsfQuery(dbsf=models.Dbsf()),
+            score_threshold=0.50000001,
+        )
+        assert result.points == []
+    finally:
+        client.close()

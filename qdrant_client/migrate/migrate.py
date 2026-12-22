@@ -116,6 +116,7 @@ def _recreate_collection(
         metadata=src_config.metadata,
         payload=src_config.params.payload,
         id_tracker=src_config.params.id_tracker,
+        rescoring_strategy=src_config.rescoring_strategy,
     )
 
     _recreate_payload_schema(dest_client, collection_name, src_payload_schema)

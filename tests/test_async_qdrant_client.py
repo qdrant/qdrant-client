@@ -1,6 +1,7 @@
 import asyncio
 import random
 import time
+import warnings
 
 import grpc.aio._call
 import numpy as np
@@ -486,7 +487,13 @@ async def test_async_auth():
         call_num += 1
         return token
 
-    client = AsyncQdrantClient(timeout=3, auth_token_provider=async_auth_token_provider)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        client = AsyncQdrantClient(timeout=3, auth_token_provider=async_auth_token_provider)
+        await asyncio.sleep(0.5)  # the version check is sent from a thread
+    # the check can't await the provider's token, it's sent without it
+    assert not any("Failed to obtain server version" in str(w.message) for w in caught)
+
     await client.get_collections()
     assert token == "token_0"
 

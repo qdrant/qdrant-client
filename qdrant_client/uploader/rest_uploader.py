@@ -11,6 +11,7 @@ from qdrant_client.http import SyncApis
 from qdrant_client import models as rest
 from qdrant_client.uploader.uploader import BaseUploader
 from qdrant_client.common.client_warnings import show_warning
+from qdrant_client.context_headers import rest_headers_middleware
 from qdrant_client.conversions import common_types as types
 from qdrant_client.conversions.conversion import GrpcToRest
 
@@ -161,6 +162,8 @@ class RestBatchUploader(BaseUploader):
 
     def process(self, items: Iterable[Any]) -> Iterable[bool]:
         with SyncApis(host=self._uri, **self._kwargs) as openapi_client:
+            # headers set with `context_headers.headers`, as the client's own requests send them
+            openapi_client.client.add_middleware(rest_headers_middleware)
             for batch in items:
                 yield upload_batch(
                     openapi_client,

@@ -12,6 +12,7 @@ from tests.congruence_tests.test_common import (
     init_local,
     init_remote,
 )
+from tests.utils import read_version
 
 
 COLLECTION_NAME = "test_collection"
@@ -272,7 +273,7 @@ def test_create_vector_name_invalid():
         )
 
     sparse = models.SparseVectorNameConfig(sparse=models.SparseVectorConfig())
-    requests = [("a/b", dense()), ("a/b", sparse), ("zero", dense(0))]
+    requests = [("a/b", dense()), ("a/b", sparse), ("zero", dense(0)), ("", sparse)]
     for vector_name, config in requests:
         for client in (local_client, http_client, grpc_client):
             with pytest.raises((ValueError, UnexpectedResponse, grpc.RpcError)):
@@ -326,10 +327,14 @@ def test_update_collection_metadata_null_removes_key(prefer_grpc):
     remote_client = init_remote(prefer_grpc=prefer_grpc)
     vector_params = models.VectorParams(size=2, distance=models.Distance.COSINE)
 
-    # top-level nulls remove keys from existing metadata, nested nulls are stored as is;
-    # a collection without metadata stores the update as is, nulls included
+    # top-level nulls remove keys, nested nulls are stored as is;
+    # since qdrant 1.20.3 this applies to a collection without metadata too
     new_metadata = {"a": None, "missing": None, "b": {"c": None}}
-    for initial_metadata in [{"a": 1, "keep": 1, "kept": None}, None]:
+    initial_metadatas = [{"a": 1, "keep": 1, "kept": None}]
+    major, minor, patch, dev = read_version()
+    if dev or None in (major, minor, patch) or (major, minor, patch) >= (1, 20, 3):
+        initial_metadatas.append(None)
+    for initial_metadata in initial_metadatas:
         for client in (local_client, remote_client):
             if client.collection_exists(COLLECTION_NAME):
                 client.delete_collection(COLLECTION_NAME)
@@ -342,6 +347,35 @@ def test_update_collection_metadata_null_removes_key(prefer_grpc):
             local_client.get_collection(COLLECTION_NAME).config.metadata
             == remote_client.get_collection(COLLECTION_NAME).config.metadata
         )
+
+
+@pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_create_collection_indexing_options(prefer_grpc):
+    major, minor, patch, dev = read_version()
+    if not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 20, 5):
+        pytest.skip("Indexing algorithm and effort are not in qdrant 1.20.4")
+
+    # local mode doesn't build indexes and reports a fixed hnsw config
+    remote_client = init_remote(prefer_grpc=prefer_grpc)
+    if remote_client.collection_exists(COLLECTION_NAME):
+        remote_client.delete_collection(COLLECTION_NAME)
+    remote_client.create_collection(
+        COLLECTION_NAME,
+        vectors_config=models.VectorParams(
+            size=2,
+            distance=models.Distance.DOT,
+            hnsw_config=models.HnswConfigDiff(indexing_effort=models.IndexingEffort.LOW),
+        ),
+        hnsw_config=models.HnswConfigDiff(
+            indexing_algorithm=models.IndexingAlgorithm.HNSW,
+            indexing_effort=models.IndexingEffort.HIGH,
+        ),
+    )
+
+    config = remote_client.get_collection(COLLECTION_NAME).config
+    assert config.hnsw_config.indexing_algorithm == models.IndexingAlgorithm.HNSW
+    assert config.hnsw_config.indexing_effort == models.IndexingEffort.HIGH
+    assert config.params.vectors.hnsw_config.indexing_effort == models.IndexingEffort.LOW
 
 
 def wait_for(condition: Callable, *args, **kwargs):

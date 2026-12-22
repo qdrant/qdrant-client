@@ -442,6 +442,20 @@ def test_convert_points_empty_payload():
     assert scored_point.payload == {"a": 1}
 
 
+def test_convert_document_bm25_config_options():
+    from qdrant_client import models
+    from qdrant_client.conversions.conversion import RestToGrpc
+
+    config = models.Bm25Config(avg_len=10.0, tokenizer=models.TokenizerType.WORD)
+    config_document = models.Document(text="a b c", model="qdrant/bm25", options=config)
+    dict_document = models.Document(
+        text="a b c", model="qdrant/bm25", options={"avg_len": 10.0, "tokenizer": "word"}
+    )
+    assert RestToGrpc.convert_document(config_document) == RestToGrpc.convert_document(
+        dict_document
+    )
+
+
 def test_convert_context_input_flat_pair():
     from qdrant_client import models
     from qdrant_client.conversions.conversion import GrpcToRest, RestToGrpc
