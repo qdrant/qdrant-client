@@ -432,15 +432,7 @@ class ModelEmbedder:
                     self.embedder.is_supported_late_interaction_multimodal_model(model),
                 )
             ):
-                message = (
-                    f"{model} is not found among supported models."
-                    f"Check if `cloud_inference` is set to True or `fastembed` is installed (for local inference)?"
-                )
-                if not self._fastembed_available and sys.version_info >= (3, 15):
-                    message += (
-                        " `fastembed` does not support Python 3.15 yet, use Python 3.14 or older."
-                    )
-                raise ValueError(message)
+                raise self._unsupported_model_error(model)
 
         for model, data in self._batch_accumulator.items():
             self._embed_storage[model] = embed(
@@ -489,7 +481,16 @@ class ModelEmbedder:
         if self.embedder.is_supported_late_interaction_multimodal_model(model_name):
             raise ValueError(f"{model_name} does not support `InferenceObject` interface")
 
-        raise ValueError(f"{model_name} is not among supported models")
+        raise self._unsupported_model_error(model_name)
+
+    def _unsupported_model_error(self, model_name: str) -> ValueError:
+        message = (
+            f"{model_name} is not found among supported models. "
+            "Check if `cloud_inference` is set to True or `fastembed` is installed (for local inference)?"
+        )
+        if not self._fastembed_available and sys.version_info >= (3, 15):
+            message += " `fastembed` does not support Python 3.15 yet, use Python 3.14 or older."
+        return ValueError(message)
 
     @classmethod
     def _get_worker_class(cls) -> Type[ModelEmbedderWorker]:
