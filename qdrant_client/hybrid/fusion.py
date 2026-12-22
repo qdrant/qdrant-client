@@ -56,8 +56,16 @@ def distribution_based_score_fusion(
         if len(response) == 1:
             return [0.5]
 
-        mean = sum(point.score for point in response) / len(response)
-        variance = sum((point.score - mean) ** 2 for point in response) / (len(response) - 1)
+        # Identical scores have no spread. Check the inputs directly: the mean of
+        # repeated floats is not always exact (three 0.7 values average to
+        # 0.6999999999999998), so variance can be a tiny positive residue and
+        # the 3-sigma remap then yields 0.375 or 0.625 instead of 0.5.
+        scores = [point.score for point in response]
+        if min(scores) == max(scores):
+            return [0.5] * len(response)
+
+        mean = sum(scores) / len(scores)
+        variance = sum((score - mean) ** 2 for score in scores) / (len(scores) - 1)
         if variance == 0:
             return [0.5] * len(response)
 
