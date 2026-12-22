@@ -1,8 +1,10 @@
 import math
+from unittest.mock import patch
 
 import pytest
 
 from qdrant_client import QdrantClient, models
+from qdrant_client.local.multi_distances import calculate_multi_distance
 
 
 @pytest.fixture
@@ -355,6 +357,74 @@ def test_idf_statistics_after_deletion(qdrant: QdrantClient, operation: str):
             [models.PointStruct(id=i, vector={"text": vector}) for i in (1, 2)],
         )
     assert_scores(3)
+
+
+@pytest.mark.parametrize("source, expected_count", [("prefetch", 2), ("filter", 2), ("empty", 0)])
+def test_multivector_search_scores_only_candidates(
+    qdrant: QdrantClient, source: str, expected_count: int
+):
+    qdrant.create_collection(
+        "docs",
+        vectors_config={
+            "dense": models.VectorParams(size=2, distance=models.Distance.DOT),
+            "tokens": models.VectorParams(
+                size=2,
+                distance=models.Distance.DOT,
+                multivector_config=models.MultiVectorConfig(
+                    comparator=models.MultiVectorComparator.MAX_SIM
+                ),
+            ),
+        },
+    )
+    # The dense top two are 20 and 40. MaxSim reverses them, so offset 1 returns 20.
+    qdrant.upsert(
+        "docs",
+        [
+            models.PointStruct(
+                id=point_id,
+                vector={"dense": [dense, 0.0], "tokens": [[token, 0.0], [0.0, 1.0]]},
+                payload={"doc": point_id},
+            )
+            for point_id, dense, token in [
+                (10, 0.0, 9.0),
+                (20, 3.0, 2.0),
+                (30, 1.0, 8.0),
+                (40, 2.0, 4.0),
+            ]
+        ],
+    )
+    prefetch = None
+    query_filter = None
+    if source == "prefetch":
+        prefetch = models.Prefetch(query=[1.0, 0.0], using="dense", limit=2)
+    else:
+        ids = [20, 40] if source == "filter" else [99]
+        query_filter = models.Filter(
+            must=[models.FieldCondition(key="doc", match=models.MatchAny(any=ids))]
+        )
+
+    with patch(
+        "qdrant_client.local.local_collection.calculate_multi_distance",
+        wraps=calculate_multi_distance,
+    ) as score:
+        results = qdrant.query_points(
+            "docs",
+            query=[[1.0, 0.0], [0.0, 1.0]],
+            using="tokens",
+            prefetch=prefetch,
+            query_filter=query_filter,
+            offset=1,
+            limit=1,
+            with_vectors=["tokens"],
+        ).points
+
+    assert sum(len(call.args[1]) for call in score.call_args_list) == expected_count
+    if source == "empty":
+        assert not results
+    else:
+        assert [(p.id, p.score) for p in results] == [(20, 3.0)]
+        assert results[0].payload == {"doc": 20}
+        assert results[0].vector == {"tokens": [[2.0, 0.0], [0.0, 1.0]]}
 
 
 def test_reupserting_identical_cosine_vector_stores_identical_vectors(qdrant: QdrantClient):
