@@ -32,7 +32,7 @@ def test_rejected_add_keeps_internal_arrays_aligned() -> None:
     )
     collection.upsert([models.PointStruct(id=1, vector={"d": GOOD_VECTOR})])
 
-    with pytest.raises(ValueError, match="Vector contains NaN values"):
+    with pytest.raises(ValueError, match="Vector contains NaN or infinite values"):
         collection.upsert([models.PointStruct(id=2, vector={"d": NAN_VECTOR})])
 
     assert_internally_consistent(collection)
@@ -58,7 +58,7 @@ def test_rejected_multivector_add_keeps_internal_arrays_aligned() -> None:
     )
     collection.upsert([models.PointStruct(id=1, vector={"m": [GOOD_VECTOR]})])
 
-    with pytest.raises(ValueError, match="Vector contains NaN values"):
+    with pytest.raises(ValueError, match="Vector contains NaN or infinite values"):
         collection.upsert([models.PointStruct(id=2, vector={"m": [NAN_VECTOR]})])
 
     assert_internally_consistent(collection)
@@ -172,3 +172,35 @@ def test_wrong_vector_dimension_is_rejected_before_writing(vectors_config, good,
         collection.update_vectors([models.PointVectors(id=1, vector=bad)])
 
     assert collection._get_vectors(idx=0, with_vectors=True) == good
+
+
+@pytest.mark.parametrize("bad_value", [float("inf"), float("-inf")])
+def test_infinite_dense_vector_rejected(bad_value: float) -> None:
+    # an infinite cosine vector used to be stored as NaNs after normalization
+    collection = LocalCollection(
+        models.CreateCollection(
+            vectors={"d": models.VectorParams(size=3, distance=models.Distance.COSINE)}
+        )
+    )
+    with pytest.raises(ValueError, match="Vector contains NaN or infinite values"):
+        collection.upsert([models.PointStruct(id=1, vector={"d": [bad_value, 2.0, 3.0]})])
+    assert_internally_consistent(collection)
+    assert len(collection.search(query_vector=("d", GOOD_VECTOR), limit=10)) == 0
+
+    multivector_collection = LocalCollection(
+        models.CreateCollection(
+            vectors={
+                "m": models.VectorParams(
+                    size=3,
+                    distance=models.Distance.DOT,
+                    multivector_config=models.MultiVectorConfig(
+                        comparator=models.MultiVectorComparator.MAX_SIM
+                    ),
+                )
+            }
+        )
+    )
+    with pytest.raises(ValueError, match="Vector contains NaN or infinite values"):
+        multivector_collection.upsert(
+            [models.PointStruct(id=1, vector={"m": [[bad_value, 2.0, 3.0]]})]
+        )

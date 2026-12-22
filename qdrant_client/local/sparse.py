@@ -25,8 +25,8 @@ def validate_sparse_vector(vector: SparseVector) -> None:
     # which would let a malformed vector into the collection
     if len(vector.indices) != len(vector.values):
         raise ValueError("Indices and values must have the same length")
-    if np.isnan(vector.values).any():
-        raise ValueError("Values must not contain NaN")
+    if not np.isfinite(vector.values).all():
+        raise ValueError("Values must not contain NaN or infinite values")
     if len(vector.indices) != len(set(vector.indices)):
         raise ValueError("Indices must be unique")
     # the server stores indices as u32
