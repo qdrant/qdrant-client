@@ -18,6 +18,7 @@ from qdrant_client.common.client_warnings import show_warning_once
 from qdrant_client.common.validation import validate_batch_lengths
 from qdrant_client._pydantic_compat import (
     construct,
+    model_copy,
     to_dict,
     to_jsonable_python as _to_jsonable_python,
 )
@@ -1505,40 +1506,55 @@ class LocalCollection:
             # the original object, if users want to reuse it somehow
             set_prefetch_limit_iteratively(prefetch, max_limit)
 
-        points = self.query_points(
-            query=query,
-            query_filter=query_filter,
-            prefetch=prefetch,
-            using=using,
-            limit=len(self.ids_inv),
-            with_payload=True,
-            with_vectors=with_vectors,
-            score_threshold=score_threshold,
-            search_params=search_params,
-        )
+        if isinstance(query, models.NearestQuery) and query.mmr is not None:
+            groups_result = self._query_mmr_groups(
+                query=query,
+                group_by=group_by,
+                query_filter=query_filter,
+                using=using,
+                prefetch=prefetch,
+                limit=limit,
+                group_size=group_size,
+                with_payload=with_payload,
+                with_vectors=with_vectors,
+                score_threshold=score_threshold,
+                search_params=search_params,
+            )
+        else:
+            points = self.query_points(
+                query=query,
+                query_filter=query_filter,
+                prefetch=prefetch,
+                using=using,
+                limit=len(self.ids_inv),
+                with_payload=True,
+                with_vectors=with_vectors,
+                score_threshold=score_threshold,
+                search_params=search_params,
+            )
 
-        groups = OrderedDict()
+            groups = OrderedDict()
 
-        for point in points.points:
-            if not isinstance(point.payload, dict):
-                continue
-
-            group_values = self._group_ids(point.payload, group_by)
-            if group_values is None:
-                continue
-
-            point.payload = self._process_payload(point.payload, with_payload)
-
-            for group_value in group_values:
-                if group_value not in groups:
-                    groups[group_value] = models.PointGroup(id=group_value, hits=[])
-
-                if len(groups[group_value].hits) >= group_size:
+            for point in points.points:
+                if not isinstance(point.payload, dict):
                     continue
 
-                groups[group_value].hits.append(point)
+                group_values = self._group_ids(point.payload, group_by)
+                if group_values is None:
+                    continue
 
-        groups_result: list[models.PointGroup] = list(groups.values())[:limit]
+                point.payload = self._process_payload(point.payload, with_payload)
+
+                for group_value in group_values:
+                    if group_value not in groups:
+                        groups[group_value] = models.PointGroup(id=group_value, hits=[])
+
+                    if len(groups[group_value].hits) >= group_size:
+                        continue
+
+                    groups[group_value].hits.append(point)
+
+            groups_result = list(groups.values())[:limit]
 
         if isinstance(with_lookup, str):
             with_lookup = models.WithLookup(
@@ -1559,6 +1575,187 @@ class LocalCollection:
                 group.lookup = next(iter(lookup), None)
 
         return models.GroupsResult(groups=groups_result)
+
+    def _query_mmr_groups(
+        self,
+        query: models.NearestQuery,
+        group_by: str,
+        query_filter: types.Filter | None,
+        using: str | None,
+        prefetch: types.Prefetch | list[types.Prefetch] | None,
+        limit: int,
+        group_size: int,
+        with_payload: types.WithPayloadInterface,
+        with_vectors: types.WithVector,
+        score_threshold: float | None,
+        search_params: types.SearchParams | None,
+    ) -> list[models.PointGroup]:
+        """Group an MMR query the same way the server does.
+
+        The server freezes `candidates_limit` from the group `limit` before it inflates the
+        search window to `limit * group_size`. It then repeats that window, excluding points
+        it already kept, until the best groups are full. Hits keep their original similarity
+        scores, so groups and hits are ordered by those scores rather than by MMR rank.
+        """
+        mmr = query.mmr
+        assert mmr is not None
+        if mmr.candidates_limit is None:
+            query = model_copy(
+                query,
+                update={"mmr": model_copy(mmr, update={"candidates_limit": limit})},
+            )
+
+        smaller_is_better = self._mmr_group_score_smaller_is_better(using)
+        candidate_limit = limit * group_size
+        grouped: dict[models.GroupId, dict[models.ExtendedPointId, models.ScoredPoint]] = {}
+        best_hits: dict[models.GroupId, models.ScoredPoint] = {}
+        seen_ids: set[models.ExtendedPointId] = set()
+        full_groups: set[models.GroupId] = set()
+
+        def add_points(points: list[models.ScoredPoint]) -> None:
+            for point in points:
+                if not isinstance(point.payload, dict):
+                    seen_ids.add(point.id)
+                    continue
+
+                group_values = self._group_ids(point.payload, group_by)
+                if group_values is None:
+                    seen_ids.add(point.id)
+                    continue
+
+                point.payload = self._process_payload(point.payload, with_payload)
+                seen_ids.add(point.id)
+
+                for group_value in group_values:
+                    hits = grouped.setdefault(group_value, {})
+                    hits.setdefault(point.id, point)
+                    if len(hits) >= group_size:
+                        full_groups.add(group_value)
+
+                    current_best = best_hits.get(group_value)
+                    if current_best is None or self._mmr_group_score_is_better(
+                        point, current_best, smaller_is_better
+                    ):
+                        best_hits[group_value] = point
+
+        def best_group_ids() -> list[models.GroupId]:
+            ordered = sorted(
+                best_hits.items(),
+                key=lambda item: item[1].score,
+                reverse=not smaller_is_better,
+            )
+            return [group_id for group_id, _ in ordered[:limit]]
+
+        def filled_best_groups() -> int:
+            return sum(1 for group_id in best_group_ids() if group_id in full_groups)
+
+        def fetch(request_filter: types.Filter | None) -> list[models.ScoredPoint]:
+            return self.query_points(
+                query=query,
+                query_filter=request_filter,
+                prefetch=prefetch,
+                using=using,
+                limit=candidate_limit,
+                with_payload=True,
+                with_vectors=with_vectors,
+                score_threshold=score_threshold,
+                search_params=search_params,
+            ).points
+
+        base_filter = _merge_filters(
+            query_filter,
+            models.Filter(
+                must_not=[
+                    models.IsEmptyCondition(is_empty=models.PayloadField(key=group_by)),
+                ]
+            ),
+        )
+
+        collect_left = 5
+        fill_left = 5
+        collecting = True
+        while True:
+            if collecting:
+                if filled_best_groups() >= limit:
+                    break
+                if collect_left == 0:
+                    collecting = False
+                    continue
+                collect_left -= 1
+                request_filter = base_filter
+                if full_groups:
+                    request_filter = _merge_filters(
+                        request_filter,
+                        models.Filter(
+                            must=[
+                                models.FieldCondition(
+                                    key=group_by,
+                                    match=models.MatchExcept(**{"except": list(full_groups)}),
+                                )
+                            ]
+                        ),
+                    )
+            else:
+                if filled_best_groups() >= limit or fill_left == 0:
+                    break
+                fill_left -= 1
+                unfilled = [
+                    group_id for group_id in best_group_ids() if group_id not in full_groups
+                ]
+                if not unfilled:
+                    break
+                request_filter = _merge_filters(
+                    base_filter,
+                    models.Filter(
+                        must=[
+                            models.FieldCondition(
+                                key=group_by,
+                                match=models.MatchAny(any=unfilled),
+                            )
+                        ]
+                    ),
+                )
+
+            if seen_ids:
+                request_filter = _merge_filters(
+                    request_filter,
+                    models.Filter(
+                        must_not=[models.HasIdCondition(has_id=list(seen_ids))],
+                    ),
+                )
+
+            points = fetch(request_filter)
+            add_points(points)
+            if not points:
+                if collecting:
+                    collecting = False
+                else:
+                    break
+
+        groups_result: list[models.PointGroup] = []
+        for group_id in best_group_ids():
+            hits = list(grouped[group_id].values())
+            hits.sort(key=lambda point: point.score, reverse=not smaller_is_better)
+            groups_result.append(models.PointGroup(id=group_id, hits=hits[:group_size]))
+        return groups_result
+
+    def _mmr_group_score_smaller_is_better(self, using: str | None) -> bool:
+        using = using or DEFAULT_VECTOR_NAME
+        if using in self.sparse_vectors:
+            return False
+        return distance_to_order(self.get_vector_params(using).distance) == (
+            DistanceOrder.SMALLER_IS_BETTER
+        )
+
+    @staticmethod
+    def _mmr_group_score_is_better(
+        point: models.ScoredPoint,
+        current_best: models.ScoredPoint,
+        smaller_is_better: bool,
+    ) -> bool:
+        if smaller_is_better:
+            return point.score < current_best.score
+        return point.score > current_best.score
 
     def search_groups(
         self,
