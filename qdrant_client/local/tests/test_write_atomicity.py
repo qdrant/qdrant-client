@@ -204,3 +204,27 @@ def test_infinite_dense_vector_rejected(bad_value: float) -> None:
         multivector_collection.upsert(
             [models.PointStruct(id=1, vector={"m": [[bad_value, 2.0, 3.0]]})]
         )
+
+
+def test_non_finite_outer_query_rejected_when_prefetch_empty() -> None:
+    # the empty-candidate shortcut used to return [] without validating the query
+    collection = LocalCollection(
+        models.CreateCollection(
+            vectors={"d": models.VectorParams(size=3, distance=models.Distance.COSINE)}
+        )
+    )
+    collection.upsert([models.PointStruct(id=1, vector={"d": GOOD_VECTOR})])
+    empty_prefetch = models.Prefetch(
+        query=GOOD_VECTOR,
+        using="d",
+        filter=models.Filter(
+            must=[models.FieldCondition(key="x", match=models.MatchValue(value="nope"))]
+        ),
+    )
+    with pytest.raises(ValueError, match="Vector contains NaN or infinite values"):
+        collection.query_points(
+            query=[float("inf"), 2.0, 3.0], using="d", prefetch=empty_prefetch, limit=5
+        )
+    # a valid query still gets the empty result
+    result = collection.query_points(query=GOOD_VECTOR, using="d", prefetch=empty_prefetch, limit=5)
+    assert result.points == []

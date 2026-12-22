@@ -178,6 +178,21 @@ def validate_multivector(vector: Any, vector_name: str) -> None:
         raise ValueError("Vector contains NaN or infinite values")
 
 
+def _validate_query_finite(query: Any) -> None:
+    """Reject a non-finite outer query even when prefetch finds no candidates."""
+    if isinstance(query, models.NearestQuery):
+        query = query.nearest
+    if isinstance(query, models.SparseVector):
+        validate_sparse_vector(query)
+    elif isinstance(query, (list, tuple, np.ndarray)):
+        try:
+            values = np.asarray(query, dtype=np.float32)
+        except (TypeError, ValueError):
+            return
+        if values.size and not np.isfinite(values).all():
+            raise ValueError("Vector contains NaN or infinite values")
+
+
 def _validate_payload_selector(operation: models.SetPayload | models.DeletePayload) -> None:
     # the server cannot parse such an operation, so the whole batch fails
     if operation.points is None and operation.filter is None:
@@ -1167,7 +1182,9 @@ class LocalCollection:
 
             return rescored[offset:]
         else:
-            # Re-score with vector
+            # Re-score with vector; validate first so a non-finite query is
+            # rejected even when prefetch found no candidates
+            _validate_query_finite(query)
             sources_ids = set()
             for source in sources:
                 for point in source:
