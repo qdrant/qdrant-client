@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from qdrant_client.http import models
 from qdrant_client.hybrid.fusion import reciprocal_rank_fusion, distribution_based_score_fusion
@@ -115,3 +116,25 @@ def test_distribution_based_score_fusion_zero_variance() -> None:
     fused = distribution_based_score_fusion(responses, limit=3)
     assert len(fused) == 3
     assert all([p.score == 0.5 for p in fused])
+
+
+def test_reciprocal_rank_fusion_weights_validation() -> None:
+    responses = [
+        [models.ScoredPoint(id=1, version=0, score=1.0)],
+        [models.ScoredPoint(id=2, version=0, score=1.0)],
+    ]
+
+    for invalid_weights in (
+        [],
+        [1.0],
+        [float("nan"), 1.0],
+        [float("inf"), 1.0],
+        [float("-inf"), 1.0],
+    ):
+        with pytest.raises(ValueError):
+            reciprocal_rank_fusion(responses, ranking_constant_k=1, weights=invalid_weights)
+
+    # Zero and negative finite weights remain allowed and contribute 0.0 (matching server).
+    fused = reciprocal_rank_fusion(responses, ranking_constant_k=2, weights=[0.0, -1.0])
+    assert len(fused) == 2
+    assert all(point.score == 0.0 for point in fused)
