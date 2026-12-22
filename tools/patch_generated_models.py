@@ -28,8 +28,8 @@ REPLACEMENTS = [
         'ids: Annotated[Sequence["ExtendedPointId"], IterableToList] = Field(..., description="")',
     ),
     (
-        'payloads: Optional[List["Payload"]] = Field(default=None, description="")',
-        'payloads: Optional[Annotated[Sequence["Payload"], IterableToList]] = Field(default=None, description="")',
+        'payloads: Optional[List[Optional["Payload"]]] = Field(default=None, description="")',
+        'payloads: Optional[Annotated[Sequence[Optional["Payload"]], IterableToList]] = Field(default=None, description="")',
     ),
 ]
 

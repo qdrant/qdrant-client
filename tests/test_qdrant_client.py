@@ -153,6 +153,9 @@ def test_client_init():
     assert isinstance(client._client, QdrantRemote)
     assert client._client.rest_uri == "http://localhost:6333/custom"
 
+    client = QdrantClient(url="http://localhost:6333/", prefix="custom", check_compatibility=False)
+    assert client._client.rest_uri == "http://localhost:6333/custom"
+
     for prefix in ("api/v1", "/api/v1"):
         client = QdrantClient(
             url="http://localhost:6333", prefix=prefix, check_compatibility=False
@@ -2648,6 +2651,12 @@ def test_cluster_methods(prefer_grpc):
     cluster_status = client.cluster_status()
     assert cluster_status.status == "enabled"
 
+    if major is None or dev or (major, minor, patch) >= (1, 20, 5):
+        # the test server has no shared indexing service configured
+        assert client.get_shared_indexing() == models.SharedIndexingStatus(
+            configured=False, enabled=False
+        )
+
 
 @pytest.mark.parametrize("prefer_grpc", [False, True])
 def test_create_payload_index_enable_hnsw(prefer_grpc: bool):
@@ -2871,6 +2880,119 @@ def test_id_tracker_memory_placement(prefer_grpc):
     )
     config = client.get_collection(COLLECTION_NAME).config
     assert config.params.id_tracker.memory == models.Memory.CACHED
+
+
+@pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_rescoring_strategy(prefer_grpc):
+    major, minor, patch, dev = read_version()
+    if not (major is None or dev):
+        if (major, minor, patch) < (1, 20, 5):
+            pytest.skip("Rescoring strategy is not in qdrant 1.20.4")
+
+    client = QdrantClient(prefer_grpc=prefer_grpc, timeout=TIMEOUT)
+    if client.collection_exists(COLLECTION_NAME):
+        client.delete_collection(COLLECTION_NAME)
+
+    client.create_collection(
+        COLLECTION_NAME,
+        vectors_config=models.VectorParams(size=DIM, distance=models.Distance.DOT),
+        rescoring_strategy="by_segment",
+    )
+    assert client.get_collection(COLLECTION_NAME).config.rescoring_strategy == "by_segment"
+
+    # auto is the server's default and is not reported
+    client.update_collection(COLLECTION_NAME, rescoring_strategy="auto")
+    assert client.get_collection(COLLECTION_NAME).config.rescoring_strategy is None
+
+
+@pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_require_tenant_filter(prefer_grpc):
+    major, minor, patch, dev = read_version()
+    if not (major is None or dev):
+        if (major, minor, patch) < (1, 20, 5):
+            pytest.skip("require_tenant_filter is not in qdrant 1.20.4")
+
+    client = QdrantClient(prefer_grpc=prefer_grpc, timeout=TIMEOUT)
+    if client.collection_exists(COLLECTION_NAME):
+        client.delete_collection(COLLECTION_NAME)
+
+    client.create_collection(
+        COLLECTION_NAME,
+        vectors_config=models.VectorParams(size=DIM, distance=models.Distance.DOT),
+    )
+    client.create_payload_index(
+        COLLECTION_NAME,
+        "group_id",
+        field_schema=models.KeywordIndexParams(
+            type=models.KeywordIndexType.KEYWORD, is_tenant=True
+        ),
+        wait=True,
+    )
+    client.update_collection(
+        COLLECTION_NAME,
+        strict_mode_config=models.StrictModeConfig(enabled=True, require_tenant_filter=True),
+    )
+    strict_mode = client.get_collection(COLLECTION_NAME).config.strict_mode_config
+    assert strict_mode.require_tenant_filter is True
+
+    query = np.random.rand(DIM).tolist()
+    with pytest.raises(
+        RpcError if prefer_grpc else qdrant_client.http.exceptions.UnexpectedResponse,
+        match="not restricted to tenants",
+    ):
+        client.query_points(COLLECTION_NAME, query=query)
+
+    client.query_points(
+        COLLECTION_NAME,
+        query=query,
+        query_filter=models.Filter(
+            must=[models.FieldCondition(key="group_id", match=models.MatchValue(value="a"))]
+        ),
+    )
+    client.delete_collection(COLLECTION_NAME)
+
+
+@pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_max_sparse_dims(prefer_grpc):
+    major, minor, patch, dev = read_version()
+    if not (major is None or dev):
+        if (major, minor, patch) < (1, 20, 5):
+            pytest.skip("max_sparse_dims is not in qdrant 1.20.4")
+
+    client = QdrantClient(prefer_grpc=prefer_grpc, timeout=TIMEOUT)
+    if client.collection_exists(COLLECTION_NAME):
+        client.delete_collection(COLLECTION_NAME)
+
+    client.create_collection(
+        COLLECTION_NAME,
+        vectors_config={},
+        sparse_vectors_config={"sparse": models.SparseVectorParams()},
+    )
+    client.upsert(
+        COLLECTION_NAME,
+        points=[
+            models.PointStruct(
+                id=1, vector={"sparse": models.SparseVector(indices=[1], values=[1.0])}
+            ),
+            models.PointStruct(
+                id=2, vector={"sparse": models.SparseVector(indices=[2], values=[1.0])}
+            ),
+        ],
+    )
+    query = models.SparseVector(indices=[1, 2], values=[0.9, 0.1])
+
+    exact = client.query_points(COLLECTION_NAME, query=query, using="sparse").points
+    assert [point.id for point in exact] == [1, 2]
+
+    # only the largest query dimension is used, so point 2 is not matched
+    approximate = client.query_points(
+        COLLECTION_NAME,
+        query=query,
+        using="sparse",
+        search_params=models.SearchParams(max_sparse_dims=1),
+    ).points
+    assert [point.id for point in approximate] == [1]
+    client.delete_collection(COLLECTION_NAME)
 
 
 @pytest.mark.parametrize("prefer_grpc", [False, True])

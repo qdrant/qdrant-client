@@ -114,13 +114,13 @@ class QdrantRemote(QdrantBase):
 
             self._port = self._port if self._port else port
 
-            if self._prefix and parsed_url.path:
+            url_path = parsed_url.path
+            if self._prefix and url_path and url_path != "/":
                 raise ValueError(
                     "Prefix can be set either in `url` or in `prefix`. "
-                    f"url is {url}, prefix is {parsed_url.path}"
+                    f"url is {url}, prefix is {prefix}"
                 )
-            elif parsed_url.path:
-                self._prefix = parsed_url.path
+            self._prefix = self._prefix or url_path or ""
 
             if self._scheme not in ("http", "https"):
                 raise ValueError(f"Unknown scheme: {self._scheme}")
@@ -194,13 +194,18 @@ class QdrantRemote(QdrantBase):
         client_version = importlib.metadata.version("qdrant-client")
         python_version = platform.python_version()
         user_agent = f"python-client/{client_version} python/{python_version}"
-        if "User-Agent" in self._rest_headers:
+        if any(header_name.lower() == "user-agent" for header_name in self._rest_headers):
             show_warning_once(
                 message="`User-Agent` has been passed in `headers`, but "
                 f"it will be overridden with the builtin value: `{user_agent}`.",
                 category=UserWarning,
                 stacklevel=4,
             )
+            self._rest_headers = {
+                key: value
+                for key, value in self._rest_headers.items()
+                if key.lower() != "user-agent"
+            }
 
         if grpc_options is not None and "grpc.primary_user_agent" in grpc_options:
             show_warning_once(
@@ -526,6 +531,7 @@ class QdrantRemote(QdrantBase):
         consistency: types.ReadConsistency | None = None,
         shard_key_selector: types.ShardKeySelector | None = None,
         timeout: int | None = None,
+        with_prefetch_scores: bool | None = None,
         **kwargs: Any,
     ) -> types.QueryResponse:
         with_payload = self._normalize_selector(with_payload)
@@ -574,6 +580,11 @@ class QdrantRemote(QdrantBase):
                     limit=limit,
                     offset=offset,
                     with_vectors=with_vectors,
+                    with_prefetch_scores=(
+                        grpc.WithPrefetchScoresSelector(enable=with_prefetch_scores)
+                        if with_prefetch_scores is not None
+                        else None
+                    ),
                     with_payload=with_payload,
                     params=search_params,
                     score_threshold=score_threshold,
@@ -613,6 +624,7 @@ class QdrantRemote(QdrantBase):
                 limit=limit,
                 offset=offset,
                 with_vector=with_vectors,
+                with_prefetch_scores=with_prefetch_scores,
                 with_payload=with_payload,
                 lookup_from=lookup_from,
             )
@@ -634,8 +646,10 @@ class QdrantRemote(QdrantBase):
         requests: Sequence[types.QueryRequest],
         consistency: types.ReadConsistency | None = None,
         timeout: int | None = None,
+        on_error: types.BatchErrorMode | None = None,
         **kwargs: Any,
     ) -> list[types.QueryResponse]:
+        mode = models.BatchErrorMode(on_error) if on_error is not None else None
         if self._prefer_grpc:
             requests = [
                 (
@@ -653,6 +667,11 @@ class QdrantRemote(QdrantBase):
                 grpc.QueryBatchPoints(
                     collection_name=collection_name,
                     query_points=requests,
+                    on_error=(
+                        grpc.FailQuery if mode == models.BatchErrorMode.QUERY else grpc.FailBatch
+                    )
+                    if mode is not None
+                    else None,
                     read_consistency=consistency,
                     timeout=timeout,
                 ),
@@ -661,7 +680,10 @@ class QdrantRemote(QdrantBase):
 
             return [
                 models.QueryResponse(
-                    points=[GrpcToRest.convert_scored_point(hit) for hit in r.result]
+                    points=[GrpcToRest.convert_scored_point(hit) for hit in r.result],
+                    error=GrpcToRest.convert_query_batch_error(r.error)
+                    if r.HasField("error")
+                    else None,
                 )
                 for r in grpc_res.result
             ]
@@ -670,7 +692,7 @@ class QdrantRemote(QdrantBase):
                 collection_name=collection_name,
                 consistency=consistency,
                 timeout=timeout,
-                query_request_batch=models.QueryRequestBatch(searches=requests),
+                query_request_batch=models.QueryRequestBatch(searches=requests, on_error=mode),
             ).result
             assert http_res is not None, "Query batch returned None"
             return http_res
@@ -1145,9 +1167,10 @@ class QdrantRemote(QdrantBase):
                     grpc.PointStruct(
                         id=RestToGrpc.convert_extended_point_id(points.ids[idx]),
                         vectors=vectors_batch[idx],
+                        # a None payload, like REST's null, stores the point with an empty payload
                         payload=(
                             RestToGrpc.convert_payload(points.payloads[idx])
-                            if points.payloads is not None
+                            if points.payloads is not None and points.payloads[idx] is not None
                             else None
                         ),
                     )
@@ -1976,6 +1999,7 @@ class QdrantRemote(QdrantBase):
         sparse_vectors_config: Mapping[str, types.SparseVectorParams] | None = None,
         strict_mode_config: types.StrictModeConfig | None = None,
         metadata: types.Payload | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         if self._prefer_grpc:
@@ -2019,6 +2043,11 @@ class QdrantRemote(QdrantBase):
                     strict_mode_config=strict_mode_config,
                     timeout=timeout,
                     metadata=metadata,
+                    rescoring_strategy=(
+                        RestToGrpc.convert_rescoring_strategy(rescoring_strategy)
+                        if rescoring_strategy is not None
+                        else None
+                    ),
                 ),
                 timeout=timeout if timeout is not None else self._timeout,
             ).result
@@ -2049,6 +2078,7 @@ class QdrantRemote(QdrantBase):
                 sparse_vectors=sparse_vectors_config,
                 strict_mode_config=strict_mode_config,
                 metadata=metadata,
+                rescoring_strategy=rescoring_strategy,
             ),
             timeout=timeout,
         ).result
@@ -2089,6 +2119,7 @@ class QdrantRemote(QdrantBase):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         if self._prefer_grpc:
@@ -2148,6 +2179,11 @@ class QdrantRemote(QdrantBase):
                 metadata=metadata,
                 payload=payload,
                 id_tracker=id_tracker,
+                rescoring_strategy=(
+                    RestToGrpc.convert_rescoring_strategy(rescoring_strategy)
+                    if rescoring_strategy is not None
+                    else None
+                ),
             )
             return self.grpc_collections.Create(
                 create_collection, timeout=timeout if timeout is not None else self._timeout
@@ -2181,6 +2217,7 @@ class QdrantRemote(QdrantBase):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
         )
 
         result: bool | None = self.http.collections_api.create_collection(
@@ -2211,6 +2248,7 @@ class QdrantRemote(QdrantBase):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         self.delete_collection(collection_name, timeout=timeout)
@@ -2233,6 +2271,7 @@ class QdrantRemote(QdrantBase):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
         )
 
     @property
@@ -2948,6 +2987,18 @@ class QdrantRemote(QdrantBase):
         status_result = self.rest.distributed_api.cluster_status().result
         assert status_result is not None, "Cluster status returned None"
         return status_result
+
+    def get_shared_indexing(self) -> types.SharedIndexingStatus:
+        result = self.rest.distributed_api.get_shared_indexing().result
+        assert result is not None, "Get shared indexing returned None"
+        return result
+
+    def update_shared_indexing(self, enabled: bool, wait: bool | None = None) -> bool:
+        result = self.rest.distributed_api.update_shared_indexing(
+            set_shared_indexing=models.SetSharedIndexing(enabled=enabled), wait=wait
+        ).result
+        assert result is not None, "Update shared indexing returned None"
+        return result
 
     def recover_current_peer(self) -> bool:
         # grpc does not have recover peer api
