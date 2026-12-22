@@ -1465,6 +1465,17 @@ class LocalCollection:
         # dedup keeping the payload order: set() orders str values by the hash seed
         return list(dict.fromkeys(values))
 
+    @staticmethod
+    def _isolate_group_hits(groups: list[models.PointGroup]) -> None:
+        """Copy repeated hits only in groups that will actually be returned."""
+        seen: set[int] = set()
+        for group in groups:
+            for index, hit in enumerate(group.hits):
+                if id(hit) in seen:
+                    group.hits[index] = deepcopy(hit)
+                else:
+                    seen.add(id(hit))
+
     def query_groups(
         self,
         group_by: str,
@@ -1539,6 +1550,7 @@ class LocalCollection:
                 groups[group_value].hits.append(point)
 
         groups_result: list[models.PointGroup] = list(groups.values())[:limit]
+        self._isolate_group_hits(groups_result)
 
         if isinstance(with_lookup, str):
             with_lookup = models.WithLookup(
@@ -1612,6 +1624,7 @@ class LocalCollection:
                 groups[group_value].hits.append(point)
 
         groups_result: list[models.PointGroup] = list(groups.values())[:limit]
+        self._isolate_group_hits(groups_result)
 
         if isinstance(with_lookup, str):
             with_lookup = models.WithLookup(
