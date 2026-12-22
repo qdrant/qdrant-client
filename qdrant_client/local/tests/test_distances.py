@@ -140,3 +140,69 @@ def test_nan_rejected() -> None:
 
     with pytest.raises(ValueError, match="Target vector must not contain NaN"):
         MultiDiscoveryQuery(target=[nan_vector], context=[])
+
+
+def test_reco_query_accepts_ragged_vectors_without_nan() -> None:
+    query = RecoQuery(
+        positive=[[1.0, 2.0], [1.0]],
+        negative=[[0.5, 0.5, 0.5], [0.1]],
+        strategy=models.RecommendStrategy.AVERAGE_VECTOR,
+    )
+    assert len(query.positive) == 2
+    assert len(query.negative) == 2
+    assert query.positive[0].shape == (2,)
+    assert query.positive[1].shape == (1,)
+    assert query.negative[0].shape == (3,)
+    assert query.negative[1].shape == (1,)
+
+
+def test_reco_query_rejects_nan_in_ragged_vectors() -> None:
+    with pytest.raises(ValueError, match="Positive vectors must not contain NaN"):
+        RecoQuery(
+            positive=[[1.0, 2.0], [np.nan]],
+            strategy=models.RecommendStrategy.AVERAGE_VECTOR,
+        )
+
+    with pytest.raises(ValueError, match="Negative vectors must not contain NaN"):
+        RecoQuery(
+            positive=[[1.0, 2.0]],
+            negative=[[np.nan, 2.0], [1.0]],
+            strategy=models.RecommendStrategy.BEST_SCORE,
+        )
+
+
+def test_reco_query_accepts_empty_positive_and_negative() -> None:
+    query = RecoQuery(
+        positive=[],
+        negative=[],
+        strategy=models.RecommendStrategy.BEST_SCORE,
+    )
+    assert query.positive == []
+    assert query.negative == []
+
+    defaulted = RecoQuery(strategy=models.RecommendStrategy.SUM_SCORES)
+    assert defaulted.positive == []
+    assert defaulted.negative == []
+
+
+def test_reco_query_homogeneous_vectors_with_and_without_nan() -> None:
+    query = RecoQuery(
+        positive=[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
+        negative=[[0.1, 0.2, 0.3]],
+        strategy=models.RecommendStrategy.BEST_SCORE,
+    )
+    assert len(query.positive) == 2
+    assert len(query.negative) == 1
+
+    with pytest.raises(ValueError, match="Positive vectors must not contain NaN"):
+        RecoQuery(
+            positive=[[1.0, float("nan"), 3.0], [4.0, 5.0, 6.0]],
+            strategy=models.RecommendStrategy.BEST_SCORE,
+        )
+
+    with pytest.raises(ValueError, match="Negative vectors must not contain NaN"):
+        RecoQuery(
+            positive=[[1.0, 2.0, 3.0]],
+            negative=[[0.1, 0.2, float("nan")]],
+            strategy=models.RecommendStrategy.BEST_SCORE,
+        )
