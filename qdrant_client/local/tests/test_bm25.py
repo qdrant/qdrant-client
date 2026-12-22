@@ -1,6 +1,10 @@
+import math
 from contextlib import closing
 
+import pytest
+
 from qdrant_client import QdrantClient, models
+from qdrant_client.local.bm25 import bm25_scores
 
 
 def test_text_query_breaks_equal_score_ties_by_point_order() -> None:
@@ -27,3 +31,13 @@ def test_text_query_breaks_equal_score_ties_by_point_order() -> None:
         hits = client.query_points("docs", query=query, using="body").points
         assert len({hit.score for hit in hits}) == 1
         assert [hit.id for hit in hits] == list(range(6))
+
+
+def test_bm25_keeps_the_whole_corpus_for_length_and_idf() -> None:
+    documents = {0: ["owl", "owl", "fox"], 1: ["fox"], 2: ["cat"] * 8}
+    scores = bm25_scores(documents, "owl owl missing", k1=1.2, b=0.75)
+    # Three documents averaging four tokens, with two hits in one document.
+    idf = math.log(1 + 2.5 / 1.5)
+    norm = 1.2 * (0.25 + 0.75 * 3 / 4)
+    assert scores == pytest.approx({0: idf * 2 * 2.2 / (2 + norm)})
+    assert bm25_scores(documents, "missing", k1=1.2, b=0.75) == {}

@@ -58,25 +58,32 @@ def bm25_scores(
     if not terms or not documents:
         return {}
 
-    frequencies = {idx: Counter(tokens) for idx, tokens in documents.items()}
-    lengths = {idx: round_doc_len(len(tokens)) for idx, tokens in documents.items()}
+    # Non-matching documents still contribute to the corpus statistics.
+    total_length = 0
+    document_frequency: Counter[str] = Counter()
+    matches: dict[int, tuple[int, Counter[str]]] = {}
+    for idx, tokens in documents.items():
+        length = round_doc_len(len(tokens))
+        total_length += length
+        frequency = Counter(token for token in tokens if token in terms)
+        if frequency:
+            document_frequency.update(frequency.keys())
+            matches[idx] = (length, frequency)
+
     num_docs = len(documents)
-    avg_doc_len = sum(lengths.values()) / num_docs
+    avg_doc_len = total_length / num_docs
 
     idf = {}
-    for term in terms:
-        df = sum(1 for frequency in frequencies.values() if term in frequency)
+    for term, df in document_frequency.items():
         idf[term] = math.log((num_docs - df + 0.5) / (df + 0.5) + 1)
 
     scores = {}
-    for idx, frequency in frequencies.items():
-        norm = k1 * (1 - b + b * lengths[idx] / avg_doc_len)
+    for idx, (length, frequency) in matches.items():
+        norm = k1 * (1 - b + b * length / avg_doc_len)
         # Ordinary addition in set iteration order can break exact ties
         # differently across processes, changing which points reach the limit.
         score = math.fsum(
-            idf[term] * tf * (k1 + 1) / (tf + norm)
-            for term in terms
-            if (tf := frequency[term]) > 0
+            idf[term] * tf * (k1 + 1) / (tf + norm) for term, tf in frequency.items()
         )
         if score > 0:
             scores[idx] = score
