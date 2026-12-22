@@ -228,3 +228,14 @@ def test_non_finite_outer_query_rejected_when_prefetch_empty() -> None:
     # a valid query still gets the empty result
     result = collection.query_points(query=GOOD_VECTOR, using="d", prefetch=empty_prefetch, limit=5)
     assert result.points == []
+    # a large but finite query is valid too: it must not overflow to
+    # infinity in the validation check
+    result = collection.query_points(
+        query=[1e40, 2.0, 3.0], using="d", prefetch=empty_prefetch, limit=5
+    )
+    assert result.points == []
+    # a ragged query is rejected instead of silently returning []
+    with pytest.raises(ValueError, match="query vector has an invalid shape"):
+        collection.query_points(
+            query=[[float("inf")], [1.0, 2.0]], using="d", prefetch=empty_prefetch, limit=5
+        )

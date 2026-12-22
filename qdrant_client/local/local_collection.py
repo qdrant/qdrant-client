@@ -186,9 +186,11 @@ def _validate_query_finite(query: Any) -> None:
         validate_sparse_vector(query)
     elif isinstance(query, (list, tuple, np.ndarray)):
         try:
-            values = np.asarray(query, dtype=np.float32)
+            # float64, the precision the local scorer uses: a finite value
+            # like 1e40 must not become infinite here and get rejected
+            values = np.asarray(query, dtype=np.float64)
         except (TypeError, ValueError):
-            return
+            raise ValueError("Wrong input: query vector has an invalid shape") from None
         if values.size and not np.isfinite(values).all():
             raise ValueError("Vector contains NaN or infinite values")
 
