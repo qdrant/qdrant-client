@@ -115,7 +115,10 @@ class QdrantRemote(QdrantBase):
             self._port = self._port if self._port else port
 
             url_path = parsed_url.path
-            if self._prefix and url_path and url_path != "/":
+            # A path of only slashes is the URL root, not a prefix.
+            if url_path and not url_path.strip("/"):
+                url_path = None
+            if self._prefix and url_path:
                 raise ValueError(
                     "Prefix can be set either in `url` or in `prefix`. "
                     f"url is {url}, prefix is {prefix}"
