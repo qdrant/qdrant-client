@@ -1,8 +1,8 @@
 """Offline regression cases for issue #1848; no server required."""
 
+import json
 from contextlib import closing
 from datetime import date, datetime, timezone
-import json
 
 import pytest
 
@@ -459,12 +459,30 @@ def test_quoted_payload_paths_share_schema_identity(tmp_path):
     meta_path.write_text(json.dumps(meta), encoding="utf-8")
 
     with closing(QdrantClient(path=storage_dir)) as client:
+        local_collection = client._client.collections[COLLECTION_NAME]
+        assert "a b" in local_collection.text_indexes
+        assert local_collection.payload_schema["a b"] == models.PayloadSchemaType.KEYWORD
         hits = client.facet(COLLECTION_NAME, key="x").hits
         assert [(type(h.value), h.value, h.count) for h in hits] == [
             (str, "1", 1),
             (str, "2024-01-01T00:00:00Z", 1),
         ]
         client.delete_payload_index(COLLECTION_NAME, "a b")
+        assert "a b" not in local_collection.text_indexes
+        assert "a b" not in local_collection.payload_schema
+
+    # Legacy storage with a scoring text index and no payload_schema entry derives TEXT schema
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["text_indexes"] = {COLLECTION_NAME: {'"x"': {"type": "text", "scoring": True}}}
+    meta.pop("payload_schema", None)
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+    with closing(QdrantClient(path=storage_dir)) as client:
+        local_collection = client._client.collections[COLLECTION_NAME]
+        assert local_collection.payload_schema["x"] == models.PayloadSchemaType.TEXT
+        assert client.facet(COLLECTION_NAME, key="x").hits == []
+        records, _ = client.scroll(COLLECTION_NAME, order_by="x")
+        assert records == []
 
 
 def test_float_order_by_skips_oversized_int():

@@ -176,6 +176,14 @@ class QdrantLocal(QdrantBase):
                         ): rest_models.PayloadSchemaType(schema_type)
                         for field_name, schema_type in schema.items()
                     }
+                # storages written before payload_schema existed may still have scoring
+                # text indexes; derive their TEXT schema so reopened collections match
+                # newly created text indexes in facet/order_by.
+                for collection in self.collections.values():
+                    for field_name in collection.text_indexes:
+                        collection.payload_schema.setdefault(
+                            field_name, rest_models.PayloadSchemaType.TEXT
+                        )
 
         lock_file_path = os.path.join(self.location, ".lock")
         if not os.path.exists(lock_file_path):

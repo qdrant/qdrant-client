@@ -163,6 +163,11 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                         ): rest_models.PayloadSchemaType(schema_type)
                         for field_name, schema_type in schema.items()
                     }
+                for collection in self.collections.values():
+                    for field_name in collection.text_indexes:
+                        collection.payload_schema.setdefault(
+                            field_name, rest_models.PayloadSchemaType.TEXT
+                        )
         lock_file_path = os.path.join(self.location, ".lock")
         if not os.path.exists(lock_file_path):
             os.makedirs(self.location, exist_ok=True)
