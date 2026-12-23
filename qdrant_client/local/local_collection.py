@@ -406,7 +406,14 @@ class LocalCollection:
         # answers from live statistics immediately. The two agree on `IdfCorpusParams`, which
         # is measured over live points either way - that is what the congruence tests pin.
         mask = self._payload_and_non_deleted_mask(idf_corpus, vector_name=vector_name)
-        num_docs = int(np.count_nonzero(mask))
+        if idf_corpus is None:
+            # The sparse index holds no empty vectors, so a point whose sparse vector has no
+            # entries is not a document for the global statistics. A corpus filter still
+            # counts it, the same as the server does.
+            vectors = self.sparse_vectors[vector_name]
+            num_docs = sum(1 for idx in np.flatnonzero(mask) if len(vectors[idx].indices) > 0)
+        else:
+            num_docs = int(np.count_nonzero(mask))
 
         document_frequencies: Mapping[int, int] = (
             idf_store

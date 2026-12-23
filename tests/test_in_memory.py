@@ -357,6 +357,35 @@ def test_idf_statistics_after_deletion(qdrant: QdrantClient, operation: str):
     assert_scores(3)
 
 
+def test_idf_global_statistics_skip_empty_sparse_vectors(qdrant: QdrantClient):
+    """An empty sparse vector is not a document for the global IDF statistics, like on the
+    server, whose sparse index does not hold empty vectors."""
+    qdrant.create_collection(
+        collection_name="test_collection",
+        vectors_config={},
+        sparse_vectors_config={"text": models.SparseVectorParams(modifier=models.Modifier.IDF)},
+    )
+    vector = models.SparseVector(indices=[0], values=[1.0])
+    empty = models.SparseVector(indices=[], values=[])
+    qdrant.upsert(
+        collection_name="test_collection",
+        points=[
+            models.PointStruct(id=1, vector={"text": vector}),
+            models.PointStruct(
+                id=2, vector={"text": models.SparseVector(indices=[1], values=[1.0])}
+            ),
+            models.PointStruct(id=3, vector={"text": empty}),
+            models.PointStruct(id=4, vector={"text": empty}),
+        ],
+    )
+
+    points = qdrant.query_points(
+        collection_name="test_collection", using="text", query=vector
+    ).points
+    # ((n - df + 0.5) / (df + 0.5) + 1).ln() with n = 2 (points 1 and 2) and df = 1
+    assert [point.score for point in points] == pytest.approx([math.log(2)])
+
+
 def test_reupserting_identical_cosine_vector_stores_identical_vectors(qdrant: QdrantClient):
     """Re-upserting a point must store the same normalized cosine vectors as inserting it."""
     qdrant.create_collection(
