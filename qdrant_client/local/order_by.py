@@ -1,12 +1,36 @@
+import math
 from datetime import date, datetime, timezone
+from typing import Any
 
-from qdrant_client.http.models import OrderValue
+from qdrant_client.http.models import OrderValue, PayloadSchemaType
 from qdrant_client.local.datetime_utils import parse
 
 MICROS_PER_SECOND = 1_000_000
 MICROS_PER_DAY = 24 * 60 * 60 * MICROS_PER_SECOND
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_I64_MIN = -(1 << 63)
+_I64_MAX = (1 << 63) - 1
+
+
+def value_to_integer(value: Any) -> int | None:
+    """Match qdrant core's `value_to_integer` for integer payload indexes.
+
+    Accepts JSON integers within i64 bounds and exact integer-valued floats that round-trip
+    through i64 (e.g. `2.0` -> `2`), while rejecting booleans, fractions, NaN/inf and
+    out-of-range numbers.
+    """
+    if type(value) is int:
+        return value if _I64_MIN <= value <= _I64_MAX else None
+
+    if type(value) is float:
+        if not math.isfinite(value) or not value.is_integer():
+            return None
+        as_int = int(value)
+        if _I64_MIN <= as_int <= _I64_MAX and float(as_int) == value:
+            return as_int
+
+    return None
 
 
 def datetime_to_microseconds(dt: datetime) -> int:
@@ -24,16 +48,7 @@ def datetime_to_microseconds(dt: datetime) -> int:
     return delta.days * MICROS_PER_DAY + delta.seconds * MICROS_PER_SECOND + delta.microseconds
 
 
-def to_order_value(value: str | date | datetime | OrderValue | None) -> OrderValue | None:
-    if value is None:
-        return None
-
-    # check if OrderValue
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        return value
-
+def _datetime_order_value(value: Any) -> int | None:
     if isinstance(value, datetime):
         return datetime_to_microseconds(value)
 
@@ -46,5 +61,31 @@ def to_order_value(value: str | date | datetime | OrderValue | None) -> OrderVal
         dt = parse(value)
         if dt is not None:
             return datetime_to_microseconds(dt)
+
+    return None
+
+
+def to_order_value(
+    value: str | date | datetime | OrderValue | None,
+    schema_type: PayloadSchemaType | None = None,
+) -> OrderValue | None:
+    if value is None or isinstance(value, bool):
+        return None
+
+    if schema_type is None:
+        if isinstance(value, (int, float)):
+            return value
+        return _datetime_order_value(value)
+
+    if schema_type == PayloadSchemaType.INTEGER:
+        return value_to_integer(value)
+
+    if schema_type == PayloadSchemaType.FLOAT:
+        if isinstance(value, (int, float)):
+            return float(value)
+        return None
+
+    if schema_type == PayloadSchemaType.DATETIME:
+        return _datetime_order_value(value)
 
     return None

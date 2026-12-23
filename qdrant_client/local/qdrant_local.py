@@ -166,6 +166,12 @@ class QdrantLocal(QdrantBase):
                         field_name: rest_models.TextIndexParams(**params)
                         for field_name, params in indexes.items()
                     }
+                # storages written before payload schemas were recorded have none
+                for collection_name, schema in meta.get("payload_schema", {}).items():
+                    self.collections[collection_name].payload_schema = {
+                        field_name: rest_models.PayloadSchemaType(schema_type)
+                        for field_name, schema_type in schema.items()
+                    }
 
         lock_file_path = os.path.join(self.location, ".lock")
         if not os.path.exists(lock_file_path):
@@ -209,6 +215,14 @@ class QdrantLocal(QdrantBase):
                     }
                     for collection_name, collection in self.collections.items()
                     if collection.text_indexes
+                },
+                "payload_schema": {
+                    collection_name: {
+                        field_name: schema_type.value
+                        for field_name, schema_type in collection.payload_schema.items()
+                    }
+                    for collection_name, collection in self.collections.items()
+                    if collection.payload_schema
                 },
             }
         )
