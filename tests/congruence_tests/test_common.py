@@ -256,6 +256,36 @@ def compare_scored_record(
         )
 
         compare_vectors(point1.vector, point2.vector, idx)
+        compare_prefetch_results(point1.prefetch, point2.prefetch, idx, rel_tol, abs_tol)
+
+
+def compare_prefetch_results(
+    results1: list[models.PrefetchResult | None] | None,
+    results2: list[models.PrefetchResult | None] | None,
+    idx: int,
+    rel_tol: float = 1e-4,
+    abs_tol: float = 1e-6,
+) -> None:
+    # one result per prefetch: None where the point didn't come from that prefetch,
+    # a None score where the prefetch doesn't score points (e.g. random sampling)
+    message = f"point1[{idx}].prefetch = {results1}, point2[{idx}].prefetch = {results2}"
+    if results1 is None or results2 is None:
+        assert results1 == results2, message
+        return
+
+    assert len(results1) == len(results2), message
+    for result1, result2 in zip(results1, results2):
+        if result1 is None or result2 is None:
+            assert result1 == result2, message
+            continue
+
+        if result1.score is None or result2.score is None:
+            assert result1.score == result2.score, message
+        else:
+            assert math.isclose(result1.score, result2.score, rel_tol=rel_tol, abs_tol=abs_tol), (
+                message
+            )
+        compare_prefetch_results(result1.prefetch, result2.prefetch, idx, rel_tol, abs_tol)
 
 
 def compare_group_hits(hits_1: list, hits_2: list, rel_tol: float = 1e-4) -> None:
@@ -300,6 +330,14 @@ def compare_records(res1: list, res2: list, rel_tol: float = 1e-4, abs_tol: floa
         elif isinstance(res1_item, models.QueryResponse) and isinstance(
             res2_item, models.QueryResponse
         ):
+            # per-query errors of a batch, local mode words their messages differently
+            error1, error2 = res1_item.error, res2_item.error
+            if error1 is None or error2 is None:
+                assert error1 == error2, f"res1[{i}].error = {error1}, res2[{i}].error = {error2}"
+            else:
+                assert (error1.code, error1.point_id) == (error2.code, error2.point_id), (
+                    f"res1[{i}].error = {error1}, res2[{i}].error = {error2}"
+                )
             compare_records(res1_item.points, res2_item.points, rel_tol=rel_tol, abs_tol=abs_tol)
 
         elif isinstance(res1_item, models.ScoredPoint) and isinstance(

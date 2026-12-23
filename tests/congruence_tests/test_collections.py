@@ -273,7 +273,7 @@ def test_create_vector_name_invalid():
         )
 
     sparse = models.SparseVectorNameConfig(sparse=models.SparseVectorConfig())
-    requests = [("a/b", dense()), ("a/b", sparse), ("zero", dense(0))]
+    requests = [("a/b", dense()), ("a/b", sparse), ("zero", dense(0)), ("", sparse)]
     for vector_name, config in requests:
         for client in (local_client, http_client, grpc_client):
             with pytest.raises((ValueError, UnexpectedResponse, grpc.RpcError)):
@@ -347,6 +347,35 @@ def test_update_collection_metadata_null_removes_key(prefer_grpc):
             local_client.get_collection(COLLECTION_NAME).config.metadata
             == remote_client.get_collection(COLLECTION_NAME).config.metadata
         )
+
+
+@pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_create_collection_indexing_options(prefer_grpc):
+    major, minor, patch, dev = read_version()
+    if not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 20, 5):
+        pytest.skip("Indexing algorithm and effort are not in qdrant 1.20.4")
+
+    # local mode doesn't build indexes and reports a fixed hnsw config
+    remote_client = init_remote(prefer_grpc=prefer_grpc)
+    if remote_client.collection_exists(COLLECTION_NAME):
+        remote_client.delete_collection(COLLECTION_NAME)
+    remote_client.create_collection(
+        COLLECTION_NAME,
+        vectors_config=models.VectorParams(
+            size=2,
+            distance=models.Distance.DOT,
+            hnsw_config=models.HnswConfigDiff(indexing_effort=models.IndexingEffort.LOW),
+        ),
+        hnsw_config=models.HnswConfigDiff(
+            indexing_algorithm=models.IndexingAlgorithm.HNSW,
+            indexing_effort=models.IndexingEffort.HIGH,
+        ),
+    )
+
+    config = remote_client.get_collection(COLLECTION_NAME).config
+    assert config.hnsw_config.indexing_algorithm == models.IndexingAlgorithm.HNSW
+    assert config.hnsw_config.indexing_effort == models.IndexingEffort.HIGH
+    assert config.params.vectors.hnsw_config.indexing_effort == models.IndexingEffort.LOW
 
 
 def wait_for(condition: Callable, *args, **kwargs):
