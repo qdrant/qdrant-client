@@ -207,7 +207,7 @@ def _validate_query_finite(query: Any) -> None:
         try:
             # float64, the precision the local scorer uses: a finite value
             # like 1e40 must not become infinite here and get rejected
-            values = np.asarray(query, dtype=np.float64)
+            values: types.NumpyArray = np.asarray(query, dtype=np.float64)
         except (TypeError, ValueError):
             raise ValueError("Wrong input: query vector has an invalid shape") from None
         if values.size and not np.isfinite(values).all():
