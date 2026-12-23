@@ -151,7 +151,9 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 self.aliases = meta["aliases"]
                 for collection_name, indexes in meta.get("text_indexes", {}).items():
                     self.collections[collection_name].text_indexes = {
-                        field_name: rest_models.TextIndexParams(**params)
+                        LocalCollection._canonical_payload_path(
+                            field_name
+                        ): rest_models.TextIndexParams(**params)
                         for field_name, params in indexes.items()
                     }
                 for collection_name, schema in meta.get("payload_schema", {}).items():
@@ -1104,7 +1106,8 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 collection.payload_schema = prev_schema
                 collection.text_indexes = prev_text
                 raise
-        if field_name not in collection.text_indexes:
+        canonical_field = LocalCollection._canonical_payload_path(field_name)
+        if canonical_field not in collection.text_indexes:
             show_warning_once(
                 message="Payload indexes have no effect in the local Qdrant, except text indexes with `scoring`, which enable text queries. Please use server Qdrant if you need payload indexes.",
                 category=UserWarning,
@@ -1117,7 +1120,8 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         self, collection_name: str, field_name: str, **kwargs: Any
     ) -> types.UpdateResult:
         collection = self._get_collection(collection_name)
-        if field_name not in collection.text_indexes:
+        canonical_field = LocalCollection._canonical_payload_path(field_name)
+        if canonical_field not in collection.text_indexes:
             show_warning_once(
                 message="Payload indexes have no effect in the local Qdrant, except text indexes with `scoring`, which enable text queries. Please use server Qdrant if you need payload indexes.",
                 category=UserWarning,

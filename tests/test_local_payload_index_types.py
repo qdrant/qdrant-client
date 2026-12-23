@@ -434,6 +434,24 @@ def test_quoted_payload_paths_share_schema_identity(tmp_path):
         records_unindexed, _ = client.scroll(COLLECTION_NAME, order_by="x")
         assert [p.id for p in records_unindexed] == [1, 3, 2]
 
+        # Scoring text indexes use the same canonical path across create, query, and delete
+        client.upsert(
+            COLLECTION_NAME,
+            points=[models.PointStruct(id=4, vector=[1.0, 0.0], payload={"doc": "wolf bear"})],
+        )
+        client.create_payload_index(
+            COLLECTION_NAME,
+            "doc",
+            models.TextIndexParams(type=models.TextIndexType.TEXT, scoring=True),
+        )
+        res = client.query_points(
+            COLLECTION_NAME, query=models.TextQuery(text="wolf"), using='"doc"'
+        )
+        assert [p.id for p in res.points] == [4]
+        client.delete_payload_index(COLLECTION_NAME, '"doc"')
+        with pytest.raises(ValueError, match="needs a text index with `scoring`"):
+            client.query_points(COLLECTION_NAME, query=models.TextQuery(text="wolf"), using="doc")
+
 
 def test_float_order_by_skips_oversized_int():
     with closing(QdrantClient(":memory:")) as client:

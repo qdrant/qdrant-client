@@ -1369,7 +1369,7 @@ class LocalCollection:
         """Text, k1 and b of a valid text query"""
         if field is None:
             raise QueryError("A text query needs `using` to name the payload field to search")
-        params = self.text_indexes.get(field)
+        params = self.text_indexes.get(self._canonical_payload_path(field))
         if params is None:
             raise QueryError(f"A text query needs a text index with `scoring` on `{field}`")
         if not has_default_tokenization(params):
@@ -3694,13 +3694,14 @@ class LocalCollection:
         schema_type, text_index = self._extract_payload_schema(field_name, field_schema)
         self.payload_schema[canonical_key] = schema_type
         if text_index is not None:
-            self.text_indexes[field_name] = text_index
+            self.text_indexes[canonical_key] = text_index
         else:
-            self.text_indexes.pop(field_name, None)
+            self.text_indexes.pop(canonical_key, None)
 
     def delete_payload_index(self, field_name: str) -> None:
-        self.text_indexes.pop(field_name, None)
-        self.payload_schema.pop(self._canonical_payload_path(field_name), None)
+        canonical_key = self._canonical_payload_path(field_name)
+        self.text_indexes.pop(canonical_key, None)
+        self.payload_schema.pop(canonical_key, None)
 
     def update_sparse_vectors_config(
         self, vector_name: str, new_config: models.SparseVectorParams

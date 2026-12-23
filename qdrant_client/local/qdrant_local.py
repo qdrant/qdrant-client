@@ -163,7 +163,9 @@ class QdrantLocal(QdrantBase):
                 # storages written before text indexes were recorded have none
                 for collection_name, indexes in meta.get("text_indexes", {}).items():
                     self.collections[collection_name].text_indexes = {
-                        field_name: rest_models.TextIndexParams(**params)
+                        LocalCollection._canonical_payload_path(
+                            field_name
+                        ): rest_models.TextIndexParams(**params)
                         for field_name, params in indexes.items()
                     }
                 # storages written before payload schemas were recorded have none
@@ -1218,7 +1220,8 @@ class QdrantLocal(QdrantBase):
                 raise
 
         # text indexes with scoring are the only ones serving queries in local mode
-        if field_name not in collection.text_indexes:
+        canonical_field = LocalCollection._canonical_payload_path(field_name)
+        if canonical_field not in collection.text_indexes:
             show_warning_once(
                 message="Payload indexes have no effect in the local Qdrant, except text indexes with `scoring`, which enable text queries. Please use server Qdrant if you need payload indexes.",
                 category=UserWarning,
@@ -1231,7 +1234,8 @@ class QdrantLocal(QdrantBase):
         self, collection_name: str, field_name: str, **kwargs: Any
     ) -> types.UpdateResult:
         collection = self._get_collection(collection_name)
-        if field_name not in collection.text_indexes:
+        canonical_field = LocalCollection._canonical_payload_path(field_name)
+        if canonical_field not in collection.text_indexes:
             show_warning_once(
                 message="Payload indexes have no effect in the local Qdrant, except text indexes with `scoring`, which enable text queries. Please use server Qdrant if you need payload indexes.",
                 category=UserWarning,
