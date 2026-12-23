@@ -1,3 +1,4 @@
+import sys
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -70,6 +71,12 @@ class FastEmbedMisc:
     def import_fastembed(cls) -> None:
         if cls.IS_INSTALLED:
             return
+
+        if sys.version_info >= (3, 15):
+            raise ImportError(
+                "fastembed is not installed. It does not support Python 3.15 yet, so"
+                " `qdrant-client[fastembed]` skips it. Use Python 3.14 or older to compute embeddings locally."
+            )
 
         # If it's not, ask the user to install it
         raise ImportError(
