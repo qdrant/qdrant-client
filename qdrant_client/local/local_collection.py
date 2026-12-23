@@ -2492,6 +2492,7 @@ class LocalCollection:
             order_by = models.OrderBy(key=order_by)
 
         # Validate the path even when no point passes the filter.
+        parse_json_path(order_by.key)
         canonical_key = self._canonical_payload_path(order_by.key)
         mask = self._payload_and_non_deleted_mask(scroll_filter)
         schema_type = self.payload_schema.get(canonical_key)
@@ -3638,9 +3639,18 @@ class LocalCollection:
 
     @staticmethod
     def _canonical_payload_path(field_name: str) -> str:
-        """Normalize equivalent JSON path spellings (e.g. `x` and `\"x\"`) to one key."""
+        """Normalize equivalent JSON path spellings (e.g. `x` and `\"x\"`) to one key.
+
+        Unparseable legacy names are kept as-is so opening or cleaning up older storages
+        cannot fail with ValueError.
+        """
+        try:
+            items = parse_json_path(field_name)
+        except ValueError:
+            return field_name
+
         parts: list[str] = []
-        for item in parse_json_path(field_name):
+        for item in items:
             if item.item_type == JsonPathItemType.KEY:
                 assert item.key is not None
                 key = (

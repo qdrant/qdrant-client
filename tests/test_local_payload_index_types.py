@@ -452,6 +452,20 @@ def test_quoted_payload_paths_share_schema_identity(tmp_path):
         with pytest.raises(ValueError, match="needs a text index with `scoring`"):
             client.query_points(COLLECTION_NAME, query=models.TextQuery(text="wolf"), using="doc")
 
+    # An unparseable legacy index key in meta.json must not prevent reopening the storage
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["text_indexes"] = {COLLECTION_NAME: {"a b": {"type": "text", "scoring": True}}}
+    meta["payload_schema"] = {COLLECTION_NAME: {"a b": "keyword", '"x"': "keyword"}}
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+    with closing(QdrantClient(path=storage_dir)) as client:
+        hits = client.facet(COLLECTION_NAME, key="x").hits
+        assert [(type(h.value), h.value, h.count) for h in hits] == [
+            (str, "1", 1),
+            (str, "2024-01-01T00:00:00Z", 1),
+        ]
+        client.delete_payload_index(COLLECTION_NAME, "a b")
+
 
 def test_float_order_by_skips_oversized_int():
     with closing(QdrantClient(":memory:")) as client:
