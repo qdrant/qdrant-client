@@ -239,3 +239,28 @@ def test_non_finite_outer_query_rejected_when_prefetch_empty() -> None:
         collection.query_points(
             query=[[float("inf")], [1.0, 2.0]], using="d", prefetch=empty_prefetch, limit=5
         )
+    # structured outer queries are validated too, not just plain vectors
+    bad_vector = [float("inf"), 2.0, 3.0]
+    structured_queries = [
+        models.RecommendQuery(recommend=models.RecommendInput(positive=[bad_vector])),
+        models.DiscoverQuery(
+            discover=models.DiscoverInput(target=bad_vector, context=[])
+        ),
+        models.ContextQuery(
+            context=models.ContextPair(positive=bad_vector, negative=GOOD_VECTOR)
+        ),
+        models.RelevanceFeedbackQuery(
+            relevance_feedback=models.RelevanceFeedbackInput(
+                target=GOOD_VECTOR,
+                feedback=[models.FeedbackItem(example=bad_vector, score=1.0)],
+                strategy=models.NaiveFeedbackStrategy(
+                    naive=models.NaiveFeedbackStrategyParams(a=0.5, b=1.0, c=0.7)
+                ),
+            )
+        ),
+    ]
+    for structured_query in structured_queries:
+        with pytest.raises(ValueError, match="Vector contains NaN or infinite values"):
+            collection.query_points(
+                query=structured_query, using="d", prefetch=empty_prefetch, limit=5
+            )

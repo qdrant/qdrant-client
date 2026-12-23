@@ -182,6 +182,25 @@ def _validate_query_finite(query: Any) -> None:
     """Reject a non-finite outer query even when prefetch finds no candidates."""
     if isinstance(query, models.NearestQuery):
         query = query.nearest
+    elif isinstance(query, models.RecommendQuery):
+        for vector in (query.recommend.positive or []) + (query.recommend.negative or []):
+            _validate_query_finite(vector)
+        return
+    elif isinstance(query, models.DiscoverQuery):
+        _validate_query_finite(query.discover.target)
+        _validate_query_finite(models.ContextQuery(context=query.discover.context))
+        return
+    elif isinstance(query, models.ContextQuery):
+        pairs = query.context if isinstance(query.context, list) else [query.context]
+        for pair in pairs:
+            _validate_query_finite(pair.positive)
+            _validate_query_finite(pair.negative)
+        return
+    elif isinstance(query, models.RelevanceFeedbackQuery):
+        _validate_query_finite(query.relevance_feedback.target)
+        for item in query.relevance_feedback.feedback:
+            _validate_query_finite(item.example)
+        return
     if isinstance(query, models.SparseVector):
         validate_sparse_vector(query)
     elif isinstance(query, (list, tuple, np.ndarray)):
