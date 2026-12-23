@@ -373,10 +373,17 @@ def test_index_replacement_deletion_and_unindexed_fallback():
 
 
 def test_value_to_integer_bounds():
+    i64_max = (1 << 63) - 1
+    i64_min = -(1 << 63)
     assert value_to_integer(0) == 0
     assert value_to_integer(-42) == -42
     assert value_to_integer(2.0) == 2
     assert value_to_integer(-0.0) == 0
+    assert value_to_integer(i64_max) == i64_max
+    assert value_to_integer(i64_min) == i64_min
+    # Core's f64 fallback saturates 2^63 to i64::MAX whose f64 round-trip equals 2.0^63
+    assert value_to_integer(1 << 63) == i64_max
+    assert value_to_integer(float(1 << 63)) == i64_max
     assert value_to_integer(1.5) is None
     assert value_to_integer(True) is None
     assert value_to_integer(False) is None
@@ -384,9 +391,90 @@ def test_value_to_integer_bounds():
     assert value_to_integer(float("inf")) is None
     assert value_to_integer(float("-inf")) is None
     assert value_to_integer(float("nan")) is None
-    assert value_to_integer(1 << 63) is None
-    assert value_to_integer(-(1 << 63) - 1) is None
-    assert value_to_integer(float(1 << 63)) is None
+    assert value_to_integer(10**20) is None
+    assert value_to_integer(-(10**20)) is None
+    assert value_to_integer(10**400) is None
+
+
+def test_quoted_payload_paths_share_schema_identity(tmp_path):
+    storage_dir = str(tmp_path)
+    with closing(QdrantClient(path=storage_dir)) as client:
+        _create_collection(client)
+        client.upsert(
+            COLLECTION_NAME,
+            points=[
+                models.PointStruct(id=1, vector=[1.0, 0.0], payload={"x": ["1", 1]}),
+                models.PointStruct(id=2, vector=[1.0, 0.0], payload={"x": "2024-01-01T00:00:00Z"}),
+                models.PointStruct(id=3, vector=[1.0, 0.0], payload={"x": 1704067200}),
+            ],
+        )
+        client.create_payload_index(COLLECTION_NAME, "x", "keyword")
+        # Quoted lookup resolves to the same canonical field path as unquoted `x`
+        hits = client.facet(COLLECTION_NAME, key='"x"').hits
+        assert [(type(h.value), h.value, h.count) for h in hits] == [
+            (str, "1", 1),
+            (str, "2024-01-01T00:00:00Z", 1),
+        ]
+
+        # Replacing via quoted spelling updates the same schema entry
+        client.create_payload_index(COLLECTION_NAME, '"x"', "datetime")
+        records, _ = client.scroll(COLLECTION_NAME, order_by="x")
+        assert [p.id for p in records] == [2]
+
+    # Legacy/quoted key in meta.json normalizes on load
+    meta_path = tmp_path / "meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["payload_schema"][COLLECTION_NAME] = {'"x"': "datetime"}
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+    with closing(QdrantClient(path=storage_dir)) as client:
+        records, _ = client.scroll(COLLECTION_NAME, order_by="x")
+        assert [p.id for p in records] == [2]
+        client.delete_payload_index(COLLECTION_NAME, '"x"')
+        records_unindexed, _ = client.scroll(COLLECTION_NAME, order_by="x")
+        assert [p.id for p in records_unindexed] == [1, 3, 2]
+
+
+def test_float_order_by_skips_oversized_int():
+    with closing(QdrantClient(":memory:")) as client:
+        _create_collection(client)
+        client.upsert(
+            COLLECTION_NAME,
+            points=[
+                models.PointStruct(id=1, vector=[1.0, 0.0], payload={"f": 10**400}),
+                models.PointStruct(id=2, vector=[1.0, 0.0], payload={"f": 2}),
+                models.PointStruct(id=3, vector=[1.0, 0.0], payload={"f": 1.5}),
+            ],
+        )
+        client.create_payload_index(COLLECTION_NAME, "f", models.PayloadSchemaType.FLOAT)
+        records, _ = client.scroll(COLLECTION_NAME, order_by="f", limit=10)
+        assert [(p.id, type(p.order_value), p.order_value) for p in records] == [
+            (3, float, 1.5),
+            (2, float, 2.0),
+        ]
+
+
+def test_failed_metadata_save_rolls_back_payload_schema(tmp_path, monkeypatch):
+    with closing(QdrantClient(path=str(tmp_path))) as client:
+        _create_collection(client)
+        client.upsert(
+            COLLECTION_NAME,
+            points=[
+                models.PointStruct(id=1, vector=[1.0, 0.0], payload={"tag": "1"}),
+                models.PointStruct(id=2, vector=[1.0, 0.0], payload={"tag": 1}),
+            ],
+        )
+
+        def fail_save(*args, **kwargs):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(client._client, "_save", fail_save)
+        with pytest.raises(OSError, match="disk full"):
+            client.create_payload_index(COLLECTION_NAME, "tag", "keyword")
+
+        # In-memory behavior remains unindexed because persistence failed
+        hits = client.facet(COLLECTION_NAME, key="tag").hits
+        assert [(type(h.value), h.value) for h in hits] == [(int, 1), (str, "1")]
 
 
 def test_payload_schema_persistence(tmp_path):

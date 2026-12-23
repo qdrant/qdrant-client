@@ -75,7 +75,7 @@ from qdrant_client.local.bm25 import (
     document_tokens,
     has_default_tokenization,
 )
-from qdrant_client.local.json_path_parser import JsonPathItem, parse_json_path
+from qdrant_client.local.json_path_parser import JsonPathItem, JsonPathItemType, parse_json_path
 from qdrant_client.local.order_by import to_order_value, value_to_integer
 from qdrant_client.local.payload_filters import (
     calculate_payload_mask,
@@ -1684,7 +1684,7 @@ class LocalCollection:
         facet_hits: dict[tuple[int, types.FacetValue], int] = defaultdict(int)
 
         mask = self._payload_and_non_deleted_mask(facet_filter)
-        schema_type = self.payload_schema.get(key)
+        schema_type = self.payload_schema.get(self._canonical_payload_path(key))
 
         for idx, payload in enumerate(self.payload):
             if not mask[idx]:
@@ -2492,9 +2492,9 @@ class LocalCollection:
             order_by = models.OrderBy(key=order_by)
 
         # Validate the path even when no point passes the filter.
-        parse_json_path(order_by.key)
+        canonical_key = self._canonical_payload_path(order_by.key)
         mask = self._payload_and_non_deleted_mask(scroll_filter)
-        schema_type = self.payload_schema.get(order_by.key)
+        schema_type = self.payload_schema.get(canonical_key)
         value_and_ids: list[tuple[OrderValue, ExtendedPointId, int]] = []
 
         for external_id, internal_id in self.ids.items():
@@ -3637,6 +3637,25 @@ class LocalCollection:
                 raise ValueError(f"Unsupported update operation: {type(update_op)}")
 
     @staticmethod
+    def _canonical_payload_path(field_name: str) -> str:
+        """Normalize equivalent JSON path spellings (e.g. `x` and `\"x\"`) to one key."""
+        parts: list[str] = []
+        for item in parse_json_path(field_name):
+            if item.item_type == JsonPathItemType.KEY:
+                assert item.key is not None
+                key = (
+                    item.key
+                    if item.key and all(c.isalnum() or c in "_-" for c in item.key)
+                    else f'"{item.key}"'
+                )
+                parts.append(f".{key}" if parts else key)
+            elif item.item_type == JsonPathItemType.INDEX:
+                parts.append(f"[{item.index}]")
+            elif item.item_type == JsonPathItemType.WILDCARD_INDEX:
+                parts.append("[]")
+        return "".join(parts)
+
+    @staticmethod
     def _extract_payload_schema(
         field_name: str,
         field_schema: types.PayloadSchemaType | str,
@@ -3671,8 +3690,9 @@ class LocalCollection:
         self, field_name: str, field_schema: types.PayloadSchemaType | str
     ) -> None:
         # like on the server, a new index of a field replaces its previous one
+        canonical_key = self._canonical_payload_path(field_name)
         schema_type, text_index = self._extract_payload_schema(field_name, field_schema)
-        self.payload_schema[field_name] = schema_type
+        self.payload_schema[canonical_key] = schema_type
         if text_index is not None:
             self.text_indexes[field_name] = text_index
         else:
@@ -3680,7 +3700,7 @@ class LocalCollection:
 
     def delete_payload_index(self, field_name: str) -> None:
         self.text_indexes.pop(field_name, None)
-        self.payload_schema.pop(field_name, None)
+        self.payload_schema.pop(self._canonical_payload_path(field_name), None)
 
     def update_sparse_vectors_config(
         self, vector_name: str, new_config: models.SparseVectorParams

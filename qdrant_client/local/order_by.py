@@ -16,18 +16,22 @@ _I64_MAX = (1 << 63) - 1
 def value_to_integer(value: Any) -> int | None:
     """Match qdrant core's `value_to_integer` for integer payload indexes.
 
-    Accepts JSON integers within i64 bounds and exact integer-valued floats that round-trip
-    through i64 (e.g. `2.0` -> `2`), while rejecting booleans, fractions, NaN/inf and
+    Accepts JSON integers within i64 bounds and falls back to f64 with Rust's saturating
+    `as i64` round-trip check, rejecting booleans, fractions, NaN/inf and non-round-tripping
     out-of-range numbers.
     """
-    if type(value) is int:
-        return value if _I64_MIN <= value <= _I64_MAX else None
+    if type(value) is int and _I64_MIN <= value <= _I64_MAX:
+        return value
 
-    if type(value) is float:
-        if not math.isfinite(value) or not value.is_integer():
+    if type(value) in (int, float):
+        try:
+            as_float = float(value)
+        except OverflowError:
             return None
-        as_int = int(value)
-        if _I64_MIN <= as_int <= _I64_MAX and float(as_int) == value:
+        if not math.isfinite(as_float):
+            return None
+        as_int = max(_I64_MIN, min(_I64_MAX, math.trunc(as_float)))
+        if float(as_int) == as_float:
             return as_int
 
     return None
@@ -82,7 +86,11 @@ def to_order_value(
 
     if schema_type == PayloadSchemaType.FLOAT:
         if isinstance(value, (int, float)):
-            return float(value)
+            try:
+                as_float = float(value)
+            except OverflowError:
+                return None
+            return as_float if math.isfinite(as_float) else None
         return None
 
     if schema_type == PayloadSchemaType.DATETIME:

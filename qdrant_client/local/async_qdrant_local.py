@@ -156,7 +156,9 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                     }
                 for collection_name, schema in meta.get("payload_schema", {}).items():
                     self.collections[collection_name].payload_schema = {
-                        field_name: rest_models.PayloadSchemaType(schema_type)
+                        LocalCollection._canonical_payload_path(
+                            field_name
+                        ): rest_models.PayloadSchemaType(schema_type)
                         for field_name, schema_type in schema.items()
                     }
         lock_file_path = os.path.join(self.location, ".lock")
@@ -1093,8 +1095,15 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         collection = self._get_collection(collection_name)
         field_schema = field_schema if field_schema is not None else field_type
         if field_schema is not None:
+            prev_schema = collection.payload_schema.copy()
+            prev_text = collection.text_indexes.copy()
             collection.create_payload_index(field_name, field_schema)
-            self._save()
+            try:
+                self._save()
+            except Exception:
+                collection.payload_schema = prev_schema
+                collection.text_indexes = prev_text
+                raise
         if field_name not in collection.text_indexes:
             show_warning_once(
                 message="Payload indexes have no effect in the local Qdrant, except text indexes with `scoring`, which enable text queries. Please use server Qdrant if you need payload indexes.",
@@ -1115,8 +1124,15 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 idx="delete-local-payload-indexes",
                 stacklevel=5,
             )
+        prev_schema = collection.payload_schema.copy()
+        prev_text = collection.text_indexes.copy()
         collection.delete_payload_index(field_name)
-        self._save()
+        try:
+            self._save()
+        except Exception:
+            collection.payload_schema = prev_schema
+            collection.text_indexes = prev_text
+            raise
         return self._default_update_result()
 
     async def create_vector_name(
