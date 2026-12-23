@@ -123,57 +123,9 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         deprecated_config_fields = ("init_from",)
         if not self.persistent:
             return
-        meta_path = os.path.join(self.location, META_INFO_FILENAME)
-        if not os.path.exists(meta_path):
-            os.makedirs(self.location, exist_ok=True)
-            with open(meta_path, "w") as f:
-                f.write(json.dumps({"collections": {}, "aliases": {}}))
-        else:
-            with open(meta_path, "r") as f:
-                meta = json.load(f)
-                for collection_name, config_json in meta["collections"].items():
-                    for key in deprecated_config_fields:
-                        config_json.pop(key, None)
-                    config = rest_models.CreateCollection(**config_json)
-                    collection_path = self._collection_path(collection_name)
-                    collection = LocalCollection(
-                        config,
-                        collection_path,
-                        force_disable_check_same_thread=self.force_disable_check_same_thread,
-                    )
-                    self.collections[collection_name] = collection
-                    if len(collection.ids) > self.LARGE_DATA_THRESHOLD:
-                        show_warning(
-                            f"Local mode is not recommended for collections with more than {self.LARGE_DATA_THRESHOLD:,} points. Collection <{collection_name}> contains {len(collection.ids)} points. Consider using Qdrant in Docker or Qdrant Cloud for better performance with large datasets.",
-                            category=UserWarning,
-                            stacklevel=5,
-                        )
-                self.aliases = meta["aliases"]
-                for collection_name, indexes in meta.get("text_indexes", {}).items():
-                    self.collections[collection_name].text_indexes = {
-                        LocalCollection._canonical_payload_path(
-                            field_name
-                        ): rest_models.TextIndexParams(**params)
-                        for field_name, params in indexes.items()
-                    }
-                for collection_name, schema in meta.get("payload_schema", {}).items():
-                    self.collections[collection_name].payload_schema = {
-                        LocalCollection._canonical_payload_path(
-                            field_name
-                        ): rest_models.PayloadSchemaType(schema_type)
-                        for field_name, schema_type in schema.items()
-                    }
-                for collection in self.collections.values():
-                    for field_name in collection.text_indexes:
-                        collection.payload_schema.setdefault(
-                            field_name, rest_models.PayloadSchemaType.TEXT
-                        )
+        os.makedirs(self.location, exist_ok=True)
         lock_file_path = os.path.join(self.location, ".lock")
-        if not os.path.exists(lock_file_path):
-            os.makedirs(self.location, exist_ok=True)
-            with open(lock_file_path, "w") as f:
-                f.write("tmp lock file")
-        self._flock_file = open(lock_file_path, "r+")
+        self._flock_file = open(lock_file_path, "a+")
         import portalocker
 
         try:
@@ -182,9 +134,69 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 portalocker.LockFlags.EXCLUSIVE | portalocker.LockFlags.NON_BLOCKING,
             )
         except portalocker.exceptions.LockException:
+            self._flock_file.close()
+            self._flock_file = None
             raise RuntimeError(
                 f"Storage folder {self.location} is already accessed by another instance of Qdrant client. If you require concurrent access, use Qdrant server instead."
             )
+        try:
+            meta_path = os.path.join(self.location, META_INFO_FILENAME)
+            if not os.path.exists(meta_path):
+                tmp_path = f"{meta_path}.tmp"
+                with open(tmp_path, "w") as f:
+                    f.write(json.dumps({"collections": {}, "aliases": {}}))
+                os.replace(tmp_path, meta_path)
+            else:
+                with open(meta_path, "r") as f:
+                    meta = json.load(f)
+                    for collection_name, config_json in meta["collections"].items():
+                        for key in deprecated_config_fields:
+                            config_json.pop(key, None)
+                        config = rest_models.CreateCollection(**config_json)
+                        collection_path = self._collection_path(collection_name)
+                        collection = LocalCollection(
+                            config,
+                            collection_path,
+                            force_disable_check_same_thread=self.force_disable_check_same_thread,
+                        )
+                        self.collections[collection_name] = collection
+                        if len(collection.ids) > self.LARGE_DATA_THRESHOLD:
+                            show_warning(
+                                f"Local mode is not recommended for collections with more than {self.LARGE_DATA_THRESHOLD:,} points. Collection <{collection_name}> contains {len(collection.ids)} points. Consider using Qdrant in Docker or Qdrant Cloud for better performance with large datasets.",
+                                category=UserWarning,
+                                stacklevel=5,
+                            )
+                    self.aliases = meta["aliases"]
+                    for collection_name, indexes in meta.get("text_indexes", {}).items():
+                        self.collections[collection_name].text_indexes = {
+                            LocalCollection._canonical_payload_path(
+                                field_name
+                            ): rest_models.TextIndexParams(**params)
+                            for field_name, params in indexes.items()
+                        }
+                    for collection_name, schema in meta.get("payload_schema", {}).items():
+                        self.collections[collection_name].payload_schema = {
+                            LocalCollection._canonical_payload_path(
+                                field_name
+                            ): rest_models.PayloadSchemaType(schema_type)
+                            for field_name, schema_type in schema.items()
+                        }
+                    for collection in self.collections.values():
+                        for field_name in collection.text_indexes:
+                            collection.payload_schema.setdefault(
+                                field_name, rest_models.PayloadSchemaType.TEXT
+                            )
+        except Exception:
+            for collection in self.collections.values():
+                if collection is not None:
+                    collection.close()
+            self.collections.clear()
+            try:
+                portalocker.unlock(self._flock_file)
+            finally:
+                self._flock_file.close()
+                self._flock_file = None
+            raise
 
     def _save(self, aliases: dict[str, str] | None = None) -> None:
         if not self.persistent:
@@ -947,17 +959,25 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         if self.closed:
             raise RuntimeError("QdrantLocal instance is closed. Please create a new instance.")
         existed = collection_name in self.collections
-        _collection = self.collections.pop(collection_name, None)
-        del _collection
+        old_collection = self.collections.pop(collection_name, None)
+        old_aliases = self.aliases
         self.aliases = {
             alias_name: name
             for alias_name, name in self.aliases.items()
             if name != collection_name
         }
+        try:
+            self._save()
+        except Exception:
+            if old_collection is not None:
+                self.collections[collection_name] = old_collection
+            self.aliases = old_aliases
+            raise
+        if old_collection is not None:
+            old_collection.close()
         collection_path = self._collection_path(collection_name)
         if collection_path is not None:
             shutil.rmtree(collection_path, ignore_errors=True)
-        self._save()
         return existed
 
     async def create_collection(
@@ -983,6 +1003,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         metadata = to_jsonable_python(metadata)
         collection_path = self._collection_path(collection_name)
         if collection_path is not None:
+            shutil.rmtree(collection_path, ignore_errors=True)
             os.makedirs(collection_path, exist_ok=True)
         collection = LocalCollection(
             rest_models.CreateCollection(

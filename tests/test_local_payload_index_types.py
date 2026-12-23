@@ -617,3 +617,74 @@ async def test_async_local_payload_index_types(tmp_path):
         assert [(p.id, p.order_value) for p in records] == [(1, 1704067200000000)]
     finally:
         await reopened.close()
+
+
+def test_failed_concurrent_init_does_not_overwrite_meta_json(tmp_path):
+    storage_dir = str(tmp_path)
+    with closing(QdrantClient(path=storage_dir)) as owner:
+        _create_collection(owner)
+        owner.create_payload_index(COLLECTION_NAME, "tag", "keyword")
+        expected_meta = json.loads((tmp_path / "meta.json").read_text(encoding="utf-8"))
+
+        # Even if a second constructor races before seeing meta.json, lock acquisition
+        # happens first and fails without touching committed metadata.
+        with pytest.raises(RuntimeError, match="already accessed by another instance"):
+            QdrantClient(path=storage_dir)
+
+        assert json.loads((tmp_path / "meta.json").read_text(encoding="utf-8")) == expected_meta
+
+
+def test_interrupted_delete_collection_preserves_consistency(tmp_path, monkeypatch):
+    storage_dir = str(tmp_path)
+    with closing(QdrantClient(path=storage_dir)) as client:
+        _create_collection(client)
+        client.upsert(
+            COLLECTION_NAME,
+            points=[
+                models.PointStruct(id=1, vector=[1.0, 0.0], payload={"tag": "1"}),
+                models.PointStruct(id=2, vector=[1.0, 0.0], payload={"tag": 1}),
+            ],
+        )
+        client.create_payload_index(COLLECTION_NAME, "tag", "keyword")
+
+        # 1. If persisting meta.json fails during delete_collection, on-disk data and
+        # in-memory state stay intact instead of leaving an empty store with stale schemas.
+        def fail_save(*args, **kwargs):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(client._client, "_save", fail_save)
+        with pytest.raises(OSError, match="disk full"):
+            client.delete_collection(COLLECTION_NAME)
+
+        assert client.collection_exists(COLLECTION_NAME)
+        assert client.count(COLLECTION_NAME).count == 2
+        assert [
+            (type(h.value), h.value) for h in client.facet(COLLECTION_NAME, key="tag").hits
+        ] == [(str, "1")]
+
+        # 2. If metadata save succeeds and directory removal is skipped/interrupted,
+        # reopening does not resurrect the deleted collection or its stale schema, and
+        # recreating the same collection starts with a clean store and no stale schema.
+        monkeypatch.undo()
+        monkeypatch.setattr("qdrant_client.local.qdrant_local.shutil.rmtree", lambda *a, **k: None)
+        assert client.delete_collection(COLLECTION_NAME) is True
+        monkeypatch.undo()
+        assert (tmp_path / "collection" / COLLECTION_NAME).exists()
+
+    with closing(QdrantClient(path=storage_dir)) as reopened:
+        assert not reopened.collection_exists(COLLECTION_NAME)
+        _create_collection(reopened)
+        assert reopened.count(COLLECTION_NAME).count == 0
+        reopened.upsert(
+            COLLECTION_NAME,
+            points=[
+                models.PointStruct(id=1, vector=[1.0, 0.0], payload={"tag": "1"}),
+                models.PointStruct(id=2, vector=[1.0, 0.0], payload={"tag": 1}),
+            ],
+        )
+        assert [
+            (type(h.value), h.value) for h in reopened.facet(COLLECTION_NAME, key="tag").hits
+        ] == [
+            (int, 1),
+            (str, "1"),
+        ]
