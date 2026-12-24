@@ -3577,6 +3577,11 @@ def test_multivec_relevance_feedback_queries():
     compare_clients_results(
         local_client, http_client, grpc_client, searcher.multivec_relevance_feedback_query_text
     )
+    # euclid scores of ~20 are added and subtracted, so rounding shows when the result is near zero
     compare_clients_results(
-        local_client, http_client, grpc_client, searcher.multivec_relevance_feedback_query_code
+        local_client,
+        http_client,
+        grpc_client,
+        searcher.multivec_relevance_feedback_query_code,
+        abs_tol=1e-4,
     )
