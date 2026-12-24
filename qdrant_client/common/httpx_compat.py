@@ -43,13 +43,16 @@ def _convert_stream(stream: Any, library: Any) -> Any:
 
 
 def _convert_request(request: Any, library: Any) -> Any:
-    return library.Request(
+    converted = library.Request(
         request.method,
         str(request.url),
         headers=request.headers.raw,
         stream=_convert_stream(request.stream, library),
         extensions=request.extensions,
     )
+    if hasattr(request, "_content"):  # the body is in memory, so `content` is available as well
+        converted.read()
+    return converted
 
 
 def _decoded_headers(response: Any) -> list[tuple[bytes, bytes]]:

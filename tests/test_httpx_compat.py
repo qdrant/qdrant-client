@@ -19,7 +19,6 @@ URL = "http://qdrant.test:6333"
 class ChallengeAuth(httpx.Auth):
     """Answers a challenge from the body of the first response, like token refresh flows do."""
 
-    requires_request_body = True
     requires_response_body = True
 
     def auth_flow(self, request: httpx.Request) -> Iterator[httpx.Request]:
