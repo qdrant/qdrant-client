@@ -1813,6 +1813,47 @@ def test_bm25_core():
         local_client.upsert(COLLECTION_NAME, points)
 
 
+def test_parallel_bm25_upload_local_mode():
+    bm25_name = "Qdrant/bm25"
+    local_client = QdrantClient(":memory:")
+    if not local_client._FASTEMBED_INSTALLED:
+        pytest.skip("FastEmbed is not installed, skipping")
+
+    local_client.create_collection(
+        COLLECTION_NAME,
+        vectors_config={},
+        sparse_vectors_config={
+            "sparse": models.SparseVectorParams(modifier=models.Modifier.IDF),
+        },
+    )
+
+    bm25_options = {"disable_stemmer": True, "stopwords": []}
+    points = [
+        models.PointStruct(
+            id=i,
+            vector={
+                "sparse": models.Document(
+                    text=f"sample document number {i}",
+                    model=bm25_name,
+                    options=bm25_options,
+                )
+            },
+        )
+        for i in range(4)
+    ]
+
+    local_client.upload_points(COLLECTION_NAME, points, batch_size=2, parallel=2)
+
+    records, _ = local_client.scroll(COLLECTION_NAME, limit=10, with_vectors=True)
+    assert len(records) == 4
+    for record in records:
+        assert isinstance(record.vector, dict)
+        sparse_vec = record.vector["sparse"]
+        assert isinstance(sparse_vec, models.SparseVector)
+        assert len(sparse_vec.indices) > 0
+        assert len(sparse_vec.indices) == len(sparse_vec.values)
+
+
 def test_embed_models_batch_state_reset(cached_embeddings):
     local_client = QdrantClient(":memory:")
     if not local_client._FASTEMBED_INSTALLED:
