@@ -5,6 +5,8 @@ dependency of the client, so it's only looked up among the modules that are alre
 it isn't there, there are no httpx objects to convert, and nobody to catch httpx exceptions.
 """
 
+# TODO: backward compatibility with httpx, drop this module in 1.23.0
+
 import sys
 from contextlib import contextmanager
 from typing import Any, AsyncIterator, Iterator
@@ -211,8 +213,9 @@ def adapt_httpx_args(client_args: dict[str, Any]) -> dict[str, Any]:
 
     if adapted:
         show_warning_once(
-            message=f"httpx objects passed in {', '.join(sorted(set(adapted)))} are deprecated: "
-            "the client is now built on httpx2, use the httpx2 classes instead.",
+            message=f"httpx objects passed in {', '.join(sorted(set(adapted)))} are deprecated "
+            "and will stop working in 1.23.0: the client is now built on httpx2, use the httpx2 "
+            "classes instead.",
             category=DeprecationWarning,
             stacklevel=5,
         )

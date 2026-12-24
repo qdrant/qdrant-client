@@ -44,7 +44,7 @@ pytest-asyncio = ">=1.3.0,<2.0.0"
 pytest-timeout = "^2.1.0"
 ruff = "0.17.7"
 pytest-mock = "^3.14.0"
-httpx = ">=0.28,<1.0"  # tests of the adapters for httpx objects
+httpx = ">=0.28,<1.0"  # tests of backward compatibility with httpx, to be dropped in 1.23.0
 pre-commit = "^4.2.0"
 
 [tool.poetry.group.types.dependencies]

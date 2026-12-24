@@ -1,3 +1,4 @@
+# TODO: backward compatibility with httpx, drop this file and the httpx dev dependency in 1.23.0
 import asyncio
 import pickle
 from typing import Any, Iterator
