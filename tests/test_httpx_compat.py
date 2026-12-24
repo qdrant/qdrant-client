@@ -1,5 +1,7 @@
 # TODO: backward compatibility with httpx, drop this file and the httpx dev dependency in 1.23.0
 import asyncio
+import gzip
+import json
 import pickle
 from typing import Any, Iterator
 
@@ -24,7 +26,8 @@ class ChallengeAuth(httpx.Auth):
         response = yield request
         if response.status_code == 401:
             request.headers["x-answer"] = f"{response.json()['challenge']}-{len(request.content)}"
-            yield request
+            response = yield request
+        assert response.request.content == request.content
 
 
 def respond(request: httpx.Request) -> httpx.Response:
@@ -32,7 +35,12 @@ def respond(request: httpx.Request) -> httpx.Response:
     assert isinstance(request, httpx.Request)
     if request.headers.get("x-answer") != f"secret-{len(request.content)}":
         return httpx.Response(401, json={"challenge": "secret"})
-    return httpx.Response(200, json={"result": True, "status": "ok", "time": 0})
+    body = gzip.compress(json.dumps({"result": True, "status": "ok", "time": 0}).encode())
+    response = httpx.Response(
+        200, headers={"content-encoding": "gzip"}, content=(part for part in [body])
+    )
+    response.read()  # like transports that log responses do, the body can't be streamed again
+    return response
 
 
 def client_args(**kwargs: Any) -> dict[str, Any]:
@@ -40,13 +48,14 @@ def client_args(**kwargs: Any) -> dict[str, Any]:
 
 
 def test_httpx_auth_and_transport() -> None:
+    args = client_args(auth=ChallengeAuth(), transport=httpx.MockTransport(respond))
     client_warnings.SEEN_MESSAGES.clear()
     with pytest.warns(DeprecationWarning, match="auth, transport"):
-        client = QdrantClient(
-            **client_args(auth=ChallengeAuth(), transport=httpx.MockTransport(respond))
-        )
+        client = QdrantClient(**args)
     assert client.create_collection("test", vectors_config={})
     client.close()
+
+    assert asyncio.run(AsyncQdrantClient(**args).create_collection("test", vectors_config={}))
 
     client = QdrantClient(
         **client_args(auth=ChallengeAuth(), mounts={"http://": httpx.MockTransport(respond)})

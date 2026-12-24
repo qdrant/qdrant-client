@@ -52,18 +52,19 @@ def _convert_request(request: Any, library: Any) -> Any:
     )
 
 
-def _to_httpx_response(response: httpx2.Response, request: Any, httpx: Any) -> Any:
+def _decoded_headers(response: Any) -> list[tuple[bytes, bytes]]:
     # the content is already decoded, so the headers that describe its encoding don't apply
-    headers = [
+    return [
         (key, value)
         for key, value in response.headers.raw
         if key.lower() not in (b"content-encoding", b"content-length", b"transfer-encoding")
     ]
-    if response.history:  # the response is to a redirected request, not to the one from the flow
-        request = _convert_request(response.request, httpx)
+
+
+def _to_httpx_response(response: httpx2.Response, request: Any, httpx: Any) -> Any:
     return httpx.Response(
         response.status_code,
-        headers=headers,
+        headers=_decoded_headers(response),
         content=response.content,
         request=request,
         extensions=response.extensions,
@@ -103,6 +104,13 @@ class _ResponseStream(httpx2.SyncByteStream, httpx2.AsyncByteStream):
 
 
 def _to_httpx2_response(response: Any, request: Any, httpx: Any) -> httpx2.Response:
+    if hasattr(response, "_content"):  # already read by the transport, the stream is exhausted
+        return httpx2.Response(
+            response.status_code,
+            headers=_decoded_headers(response),
+            content=response.content,
+            extensions=response.extensions,
+        )
     return httpx2.Response(
         response.status_code,
         headers=response.headers.raw,
@@ -125,8 +133,11 @@ class HttpxAuthAdapter(httpx2.Auth):
         try:
             httpx_request = next(flow)
             while True:
-                response = yield _convert_request(httpx_request, httpx2)
+                sent_request = _convert_request(httpx_request, httpx2)
+                response = yield sent_request
                 response.read()
+                if response.request is not sent_request:  # redirected
+                    httpx_request = _convert_request(response.request, httpx)
                 httpx_request = flow.send(_to_httpx_response(response, httpx_request, httpx))
         except StopIteration:
             return
@@ -141,8 +152,11 @@ class HttpxAuthAdapter(httpx2.Auth):
         try:
             httpx_request = await flow.__anext__()
             while True:
-                response = yield _convert_request(httpx_request, httpx2)
+                sent_request = _convert_request(httpx_request, httpx2)
+                response = yield sent_request
                 await response.aread()
+                if response.request is not sent_request:  # redirected
+                    httpx_request = _convert_request(response.request, httpx)
                 httpx_request = await flow.asend(
                     _to_httpx_response(response, httpx_request, httpx)
                 )
