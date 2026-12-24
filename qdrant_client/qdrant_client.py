@@ -114,6 +114,8 @@ class QdrantClient(QdrantFastembedMixin):
             if key not in ("self", "__class__", "kwargs")
         }
         self._init_options.update({k: v for k, v in kwargs.items()})
+        if grpc_options is not None:
+            self._init_options["grpc_options"] = grpc_options.copy()
 
         if sum([param is not None for param in (location, url, host, path)]) > 1:
             raise ValueError(
