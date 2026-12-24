@@ -1,10 +1,12 @@
 from typing import Any, Awaitable, Callable, Dict, Generic, Type, TypeVar, overload
 from urllib.parse import quote, urljoin
 
-from httpx import AsyncClient, Client, Request, Response
+from httpx2 import AsyncClient, Client, Request, Response
 from pydantic import ValidationError
 from qdrant_client.common.client_exceptions import ResourceExhaustedResponse
+from qdrant_client.common.httpx_compat import to_httpx_error
 from qdrant_client.common.response_parsing import parse_response
+from qdrant_client.common.tls import with_ssl_context
 from qdrant_client.http.api.aliases_api import AsyncAliasesApi, SyncAliasesApi
 from qdrant_client.http.api.beta_api import AsyncBetaApi, SyncBetaApi
 from qdrant_client.http.api.collections_api import AsyncCollectionsApi, SyncCollectionsApi
@@ -90,7 +92,7 @@ class ApiClient:
     def __init__(self, host: str, **kwargs: Any) -> None:
         self.host = host
         self.middleware: MiddlewareT = BaseMiddleware()
-        self._client = Client(**kwargs)
+        self._client = Client(**with_ssl_context(kwargs))
 
     @overload
     def request(
@@ -143,7 +145,7 @@ class ApiClient:
         try:
             response = self._client.send(request)
         except Exception as e:
-            raise ResponseHandlingException(e)
+            raise ResponseHandlingException(to_httpx_error(e))
         return response
 
     def close(self) -> None:
@@ -165,7 +167,7 @@ class AsyncApiClient:
     def __init__(self, host: str = None, **kwargs: Any) -> None:
         self.host = host
         self.middleware: AsyncMiddlewareT = BaseAsyncMiddleware()
-        self._async_client = AsyncClient(**kwargs)
+        self._async_client = AsyncClient(**with_ssl_context(kwargs))
 
     @overload
     async def request(
@@ -218,7 +220,7 @@ class AsyncApiClient:
         try:
             response = await self._async_client.send(request)
         except Exception as e:
-            raise ResponseHandlingException(e)
+            raise ResponseHandlingException(to_httpx_error(e))
         return response
 
     async def aclose(self) -> None:

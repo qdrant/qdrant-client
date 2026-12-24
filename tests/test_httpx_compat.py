@@ -1,0 +1,122 @@
+# TODO: backward compatibility with httpx, drop this file and the httpx dev dependency in 1.23.0
+import asyncio
+import gzip
+import json
+import pickle
+from typing import Any, Iterator
+
+import httpx
+import httpx2
+import pytest
+
+from qdrant_client import AsyncQdrantClient, QdrantClient
+from qdrant_client.common import client_warnings
+from qdrant_client.http.exceptions import ResponseHandlingException
+
+URL = "http://qdrant.test:6333"
+
+
+class ChallengeAuth(httpx.Auth):
+    """Answers a challenge from the body of the first response, like token refresh flows do."""
+
+    requires_response_body = True
+
+    def auth_flow(self, request: httpx.Request) -> Iterator[httpx.Request]:
+        response = yield request
+        if response.status_code == 401:
+            request.headers["x-answer"] = f"{response.json()['challenge']}-{len(request.content)}"
+            response = yield request
+        assert response.request.content == request.content
+
+
+def respond(request: httpx.Request) -> httpx.Response:
+    """A server that lets only answered challenges create the collection."""
+    assert isinstance(request, httpx.Request)
+    if request.headers.get("x-answer") != f"secret-{len(request.content)}":
+        return httpx.Response(401, json={"challenge": "secret"})
+    body = gzip.compress(json.dumps({"result": True, "status": "ok", "time": 0}).encode())
+    response = httpx.Response(
+        200, headers={"content-encoding": "gzip"}, content=(part for part in [body])
+    )
+    response.read()  # like transports that log responses do, the body can't be streamed again
+    return response
+
+
+def client_args(**kwargs: Any) -> dict[str, Any]:
+    return {"url": URL, "check_compatibility": False, **kwargs}
+
+
+def test_httpx_auth_and_transport() -> None:
+    args = client_args(auth=ChallengeAuth(), transport=httpx.MockTransport(respond))
+    client_warnings.SEEN_MESSAGES.clear()
+    with pytest.warns(DeprecationWarning, match="auth, transport"):
+        client = QdrantClient(**args)
+    assert client.create_collection("test", vectors_config={})
+    client.close()
+
+    assert asyncio.run(AsyncQdrantClient(**args).create_collection("test", vectors_config={}))
+
+    client = QdrantClient(
+        **client_args(auth=ChallengeAuth(), mounts={"http://": httpx.MockTransport(respond)})
+    )
+    assert client.create_collection("test", vectors_config={})
+    client.close()
+
+
+def test_httpx_auth_gets_the_redirected_request() -> None:
+    seen = []
+
+    class RecordingAuth(httpx.Auth):
+        def auth_flow(self, request: httpx.Request) -> Iterator[httpx.Request]:
+            response = yield request
+            seen.append((str(response.request.url), response.extensions.get("peer")))
+
+    def redirect(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "qdrant.test":
+            return httpx.Response(307, headers={"location": "http://moved.test/collections"})
+        result = {"result": {"collections": []}, "status": "ok", "time": 0}
+        return httpx.Response(200, json=result, extensions={"peer": "moved"})
+
+    transport = httpx.MockTransport(redirect)
+    args = client_args(auth=RecordingAuth(), transport=transport, follow_redirects=True)
+
+    QdrantClient(**args).get_collections()
+    asyncio.run(AsyncQdrantClient(**args).get_collections())
+    assert seen == [("http://moved.test/collections", "moved")] * 2
+
+
+def test_httpx_cookies_and_proxy_url() -> None:
+    cookies = httpx.Cookies({"session": "1"})
+    # the proxy is parsed when the client is created
+    args = client_args(cookies=cookies, proxy=httpx.URL("http://proxy:80"))
+    first, second = QdrantClient(**args), QdrantClient(**args)
+    first.http.client._client.cookies.set("other", "2")
+
+    # the cookies are copied for each client
+    assert dict(second.http.client._client.cookies) == {"session": "1"}
+    assert dict(cookies) == {"session": "1"}
+
+
+def test_httpx_transport_error_has_the_request() -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    client = QdrantClient(**client_args(transport=httpx.MockTransport(refuse)))
+    with pytest.raises(ResponseHandlingException) as exc_info:
+        client.get_collections()
+    assert isinstance(exc_info.value.source, httpx.ConnectError)
+    assert str(exc_info.value.source.request.url) == f"{URL}/collections"
+
+
+def test_connection_error_is_an_httpx_error() -> None:
+    # nothing listens on port 1
+    client = QdrantClient(url="http://127.0.0.1:1", check_compatibility=False)
+    with pytest.raises(ResponseHandlingException) as exc_info:
+        client.get_collections()
+
+    # errors raised in upload workers are pickled to reach the parent process
+    for error in (exc_info.value, pickle.loads(pickle.dumps(exc_info.value))):
+        assert isinstance(error.source, httpx.ConnectError)
+        assert isinstance(error.source, httpx2.ConnectError)
+        assert str(error.source) == str(exc_info.value.source)
+        assert str(error.source.request.url) == "http://127.0.0.1:1/collections"

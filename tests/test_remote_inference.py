@@ -1,6 +1,6 @@
 import pytest
 import os
-import httpx
+import httpx2
 import tempfile
 
 from qdrant_client import QdrantClient, models
@@ -29,7 +29,7 @@ def test_remote_inference_image():
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp_file:
         image_path = tmp_file.name
 
-    with httpx.Client() as httpx_client:
+    with httpx2.Client() as httpx_client:
         response = httpx_client.get(image_url)
         with open(image_path, "wb") as f:
             f.write(response.content)

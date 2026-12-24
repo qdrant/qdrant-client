@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from typing import AsyncIterator, Awaitable, Callable, Iterator
 
-from httpx import Request, Response
+from httpx2 import Request, Response
 
 from qdrant_client.common.client_warnings import show_warning_once
 

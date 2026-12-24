@@ -18,7 +18,7 @@ import sys
 from multiprocessing import get_all_start_methods
 from threading import Thread
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Sequence, Type, get_args
-import httpx
+import httpx2
 from grpc import Compression
 from urllib3.util import Url, parse_url
 from urllib.parse import urljoin
@@ -27,6 +27,7 @@ from qdrant_client import grpc as grpc
 from qdrant_client._pydantic_compat import construct, model_copy
 from qdrant_client.auth import BearerAuth
 from qdrant_client.async_client_base import AsyncQdrantBase
+from qdrant_client.common.httpx_compat import adapt_httpx_args
 from qdrant_client.common.validation import validate_batch_lengths
 from qdrant_client.common.version_check import (
     CHECK_CLIENT_OPTIONS,
@@ -121,9 +122,9 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         limits = kwargs.pop("limits", None)
         if limits is None:
             if self._host in ["localhost", "127.0.0.1"]:
-                limits = httpx.Limits(max_connections=None, max_keepalive_connections=0)
+                limits = httpx2.Limits(max_connections=None, max_keepalive_connections=0)
             elif self._pool_size is not None:
-                limits = httpx.Limits(max_connections=self._pool_size)
+                limits = httpx2.Limits(max_connections=self._pool_size)
         elif self._pool_size is not None:
             raise ValueError(
                 f"`pool_size` and `limits` are mutually exclusive. `pool_size`: {pool_size}, `limit`: {limits}"
@@ -191,7 +192,9 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         address = f"{self._host}:{self._port}" if self._port is not None else self._host
         base_url = f"{self._scheme}://{address}"
         self.rest_uri = urljoin(base_url, self._prefix)
-        self._rest_args = {"headers": self._rest_headers, "http2": http2, **kwargs}
+        self._rest_args = adapt_httpx_args(
+            {"headers": self._rest_headers, "http2": http2, **kwargs}
+        )
         if limits is not None:
             self._rest_args["limits"] = limits
         if _timeout is not None:
