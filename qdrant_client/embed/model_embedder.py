@@ -25,7 +25,16 @@ class ModelEmbedderWorker(Worker):
         self.batch_size = batch_size
 
     @classmethod
-    def start(cls, batch_size: int, **kwargs: Any) -> "ModelEmbedderWorker":
+    def start(
+        cls,
+        batch_size: int,
+        custom_text_models: list[tuple[Any, Any]] | None = None,
+        **kwargs: Any,
+    ) -> "ModelEmbedderWorker":
+        # models registered with `TextEmbedding.add_custom_model` in the main process are not
+        # inherited by workers started with spawn or forkserver
+        if custom_text_models:
+            FastEmbedMisc.register_custom_text_models(custom_text_models)
         return cls(threads=1, batch_size=batch_size, **kwargs)
 
     def process(self, items: Iterable[tuple[int, Any]]) -> Iterable[tuple[int, Any]]:
@@ -140,7 +149,9 @@ class ModelEmbedder:
             )
 
             for batch in pool.ordered_map(
-                raw_models_batches, batch_size=multiprocessing_batch_size
+                raw_models_batches,
+                batch_size=multiprocessing_batch_size,
+                custom_text_models=FastEmbedMisc.get_custom_text_models(),
             ):
                 yield from batch
 
