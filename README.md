@@ -319,6 +319,21 @@ asyncio.run(main())
 Both, gRPC and REST API are supported in async mode.
 More examples can be found [here](./tests/test_async_qdrant_client.py).
 
+### Async REST timeouts
+
+For REST requests, `AsyncQdrantClient(timeout=1)` sets separate [HTTPX timeouts](https://www.python-httpx.org/advanced/timeouts/)
+for acquiring a connection from the pool, connecting, and reading or writing each chunk.
+A response can take longer than one second if each chunk arrives within one second of the previous one.
+
+To apply a deadline to the whole call, use `asyncio.timeout()` inside an async function:
+
+```python
+async with asyncio.timeout(1):
+    collections = await client.get_collections()
+```
+
+If the deadline expires, catch `TimeoutError` outside the `async with` block.
+
 ### Development
 
 This project uses git hooks to run code formatters.
