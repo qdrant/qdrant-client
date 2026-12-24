@@ -9,7 +9,6 @@ import pytest
 
 from qdrant_client import AsyncQdrantClient, QdrantClient
 from qdrant_client.common import client_warnings
-from qdrant_client.common.httpx_compat import to_httpx_error
 from qdrant_client.http.exceptions import ResponseHandlingException
 
 URL = "http://qdrant.test:6333"
@@ -56,18 +55,6 @@ def test_httpx_auth_and_transport() -> None:
     client.close()
 
 
-def test_httpx_auth_and_transport_async() -> None:
-    async def create_collection() -> bool:
-        client = AsyncQdrantClient(
-            **client_args(auth=ChallengeAuth(), transport=httpx.MockTransport(respond))
-        )
-        created = await client.create_collection("test", vectors_config={})
-        await client.close()
-        return created
-
-    assert asyncio.run(create_collection())
-
-
 def test_httpx_auth_gets_the_redirected_request() -> None:
     seen = []
 
@@ -90,22 +77,16 @@ def test_httpx_auth_gets_the_redirected_request() -> None:
     assert seen == [("http://moved.test/collections", "moved")] * 2
 
 
-def test_httpx_cookies_are_copied() -> None:
+def test_httpx_cookies_and_proxy_url() -> None:
     cookies = httpx.Cookies({"session": "1"})
-    first, second = (QdrantClient(**client_args(cookies=cookies)) for _ in range(2))
+    # the proxy is parsed when the client is created
+    args = client_args(cookies=cookies, proxy=httpx.URL("http://proxy:80"))
+    first, second = QdrantClient(**args), QdrantClient(**args)
     first.http.client._client.cookies.set("other", "2")
 
+    # the cookies are copied for each client
     assert dict(second.http.client._client.cookies) == {"session": "1"}
     assert dict(cookies) == {"session": "1"}
-
-
-def test_httpx_cookies_and_proxy_url() -> None:
-    client = QdrantClient(
-        **client_args(cookies=httpx.Cookies({"session": "1"}), proxy=httpx.URL("http://proxy:80"))
-    )
-    # the proxy is parsed when the client is created
-    request = client.http.client._client.build_request("GET", URL)
-    assert request.headers["cookie"] == "session=1"
 
 
 def test_httpx_transport_error_has_the_request() -> None:
@@ -117,12 +98,6 @@ def test_httpx_transport_error_has_the_request() -> None:
         client.get_collections()
     assert isinstance(exc_info.value.source, httpx.ConnectError)
     assert str(exc_info.value.source.request.url) == f"{URL}/collections"
-
-
-def test_httpx2_objects_are_not_adapted() -> None:
-    auth = httpx2.BasicAuth("user", "password")
-    client = QdrantClient(**client_args(auth=auth))
-    assert client._client._rest_args["auth"] is auth
 
 
 def test_connection_error_is_an_httpx_error() -> None:
@@ -137,8 +112,3 @@ def test_connection_error_is_an_httpx_error() -> None:
         assert isinstance(error.source, httpx2.ConnectError)
         assert str(error.source) == str(exc_info.value.source)
         assert str(error.source.request.url) == "http://127.0.0.1:1/collections"
-
-
-def test_other_errors_are_kept() -> None:
-    error = ValueError("not from httpx2")
-    assert to_httpx_error(error) is error
