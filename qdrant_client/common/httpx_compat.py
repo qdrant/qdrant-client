@@ -251,15 +251,11 @@ def to_httpx_error(error: Exception) -> Exception:
     def reduce(self: Any) -> tuple[Any, ...]:
         # the class is created here, so it can't be pickled by its name
         original = httpx2_class(str(self))
-        original.__dict__.update(self.__dict__)
+        vars(original).update(vars(self))
         return to_httpx_error, (original,)
 
-    error_class = type(
-        httpx2_class.__name__,
-        (httpx2_class, httpx_class),
-        {"__module__": httpx2_class.__module__, "__reduce__": reduce},
-    )
+    # httpx might not be installed, so we create the class dynamically
+    error_class = type(httpx2_class.__name__, (httpx2_class, httpx_class), {"__reduce__": reduce})
     httpx_error = error_class(str(error))
-    httpx_error.__dict__.update(error.__dict__)
-    httpx_error.__cause__ = error.__cause__
-    return httpx_error.with_traceback(error.__traceback__)
+    vars(httpx_error).update(vars(error))
+    return httpx_error
