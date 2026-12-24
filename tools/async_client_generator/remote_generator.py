@@ -133,6 +133,7 @@ if __name__ == "__main__":
             "ApiClient": "AsyncApiClient",
             "SyncApis": "AsyncApis",
             "rest_headers_middleware": "async_rest_headers_middleware",
+            "with_api_key_guard": "async_with_api_key_guard",
         },
         exclude_methods=[
             "__del__",

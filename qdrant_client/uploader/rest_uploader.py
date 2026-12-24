@@ -7,6 +7,7 @@ import numpy as np
 
 from qdrant_client import grpc as grpc
 from qdrant_client.common.client_exceptions import ResourceExhaustedResponse
+from qdrant_client.auth.redirect_guard import with_api_key_guard
 from qdrant_client.http import SyncApis
 from qdrant_client import models as rest
 from qdrant_client.uploader.uploader import BaseUploader
@@ -161,7 +162,9 @@ class RestBatchUploader(BaseUploader):
         return cls(uri=uri, collection_name=collection_name, max_retries=max_retries, **kwargs)
 
     def process(self, items: Iterable[Any]) -> Iterable[bool]:
-        with SyncApis(host=self._uri, **self._kwargs) as openapi_client:
+        with SyncApis(
+            host=self._uri, **with_api_key_guard(self._kwargs, self._uri)
+        ) as openapi_client:
             # headers set with `context_headers.headers`, as the client's own requests send them
             openapi_client.client.add_middleware(rest_headers_middleware)
             for batch in items:
