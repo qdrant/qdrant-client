@@ -1,7 +1,8 @@
+from functools import partial
 from typing import Any, Awaitable, Callable, Dict, Generic, Type, TypeVar, overload
 from urllib.parse import quote, urljoin
 
-from httpx import AsyncClient, Client, Request, Response
+from httpx import URL, AsyncClient, Client, Request, Response
 from pydantic import ValidationError
 from qdrant_client.common.client_exceptions import ResourceExhaustedResponse
 from qdrant_client.common.response_parsing import parse_response
@@ -86,11 +87,23 @@ def quote_path_params(path_params: Dict[str, Any]) -> Dict[str, str]:
     return quoted_params
 
 
+def drop_api_key_on_redirect(host: URL, request: Request) -> None:
+    """On a redirect to another host, httpx drops only the Authorization header, and keeps api-key"""
+    url = request.url
+    if url.host != host.host or url.port != host.port or url.scheme not in (host.scheme, "https"):
+        request.headers.pop("api-key", None)
+
+
+async def async_drop_api_key_on_redirect(host: URL, request: Request) -> None:
+    drop_api_key_on_redirect(host, request)
+
+
 class ApiClient:
     def __init__(self, host: str, **kwargs: Any) -> None:
         self.host = host
         self.middleware: MiddlewareT = BaseMiddleware()
         self._client = Client(**kwargs)
+        self._client.event_hooks["request"].append(partial(drop_api_key_on_redirect, URL(host)))
 
     @overload
     def request(
@@ -166,6 +179,7 @@ class AsyncApiClient:
         self.host = host
         self.middleware: AsyncMiddlewareT = BaseAsyncMiddleware()
         self._async_client = AsyncClient(**kwargs)
+        self._async_client.event_hooks["request"].append(partial(async_drop_api_key_on_redirect, URL(host)))
 
     @overload
     async def request(
