@@ -7,6 +7,7 @@ from qdrant_client.local.json_path_parser import (
     JsonPathItemType,
     parse_json_path,
 )
+from qdrant_client.local.utils import _UUID_PATTERN
 
 
 def value_by_key(payload: dict[str, Any], key: str, flat: bool = True) -> list[Any] | None:
@@ -135,11 +136,15 @@ def _exclude(value: Any, tree: dict) -> Any:
 
 def parse_uuid(value: Any) -> uuid.UUID | None:
     """
-    Parse UUID from value.
+    Parse UUID from value using the same strict spellings the server accepts.
     Args:
         value: arbitrary value
     """
+    if isinstance(value, uuid.UUID):
+        return value
+    if not isinstance(value, str) or _UUID_PATTERN.fullmatch(value) is None:
+        return None
     try:
-        return uuid.UUID(str(value))
+        return uuid.UUID(value)
     except ValueError:
         return None

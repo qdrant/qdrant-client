@@ -313,3 +313,55 @@ async def test_async_client_shares_uuid_identity():
         assert (await client.count("points")).count == 0
     finally:
         await client.close()
+
+
+def test_facet_preserves_non_uuid_hex_strings_with_hyphens():
+    """Regression test for #1806: non-UUID strings with 32 hex digits must not collapse."""
+    skus = [
+        "11112222-33334444-55556666-77778888",
+        "1111-2222-3333-4444-5555-6666-7777-8888",
+        "11112222--3333-4444-5555-666677778888",
+    ]
+    with closing(QdrantClient(":memory:")) as client:
+        client.create_collection("sku_demo", vectors_config={})
+        client.upsert(
+            "sku_demo",
+            [
+                models.PointStruct(id=i, vector={}, payload={"sku": sku})
+                for i, sku in enumerate(skus)
+            ],
+        )
+        hits = client.facet("sku_demo", key="sku").hits
+        assert {h.value: h.count for h in hits} == {sku: 1 for sku in skus}
+        for hit in hits:
+            condition = models.FieldCondition(
+                key="sku", match=models.MatchValue(value=hit.value)
+            )
+            assert (
+                client.count("sku_demo", count_filter=models.Filter(must=[condition])).count
+                == 1
+            )
+
+
+def test_facet_normalizes_valid_uuid_spellings():
+    """Valid server-accepted UUID spellings still normalize to canonical form in facet."""
+    valid_spellings = [
+        CANONICAL,
+        CANONICAL.upper(),
+        CANONICAL.replace("-", ""),
+        "urn:uuid:" + CANONICAL,
+        "{" + CANONICAL + "}",
+    ]
+    with closing(QdrantClient(":memory:")) as client:
+        client.create_collection("uuid_facet", vectors_config={})
+        client.upsert(
+            "uuid_facet",
+            [
+                models.PointStruct(id=i, vector={}, payload={"uid": val})
+                for i, val in enumerate(valid_spellings)
+            ],
+        )
+        hits = client.facet("uuid_facet", key="uid").hits
+        assert len(hits) == 1
+        assert hits[0].value == CANONICAL
+        assert hits[0].count == len(valid_spellings)
