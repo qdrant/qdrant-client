@@ -1,3 +1,4 @@
+import math
 from datetime import date, datetime, timezone
 
 from qdrant_client.http.models import OrderValue
@@ -32,6 +33,8 @@ def to_order_value(value: str | date | datetime | OrderValue | None) -> OrderVal
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
         return value
 
     if isinstance(value, datetime):

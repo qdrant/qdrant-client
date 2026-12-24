@@ -152,3 +152,10 @@ def test_to_order_value_reads_a_bare_date_as_utc_midnight() -> None:
     only visible on a client outside UTC."""
     assert to_order_value(date(2021, 1, 1)) == 1609459200000000  # 2021-01-01T00:00:00Z
     assert to_order_value("2021-01-01") == 1609459200000000
+
+
+def test_to_order_value_ignores_non_finite_floats() -> None:
+    assert to_order_value(float("nan")) is None
+    assert to_order_value(float("inf")) is None
+    assert to_order_value(float("-inf")) is None
+    assert to_order_value(1.5) == 1.5
