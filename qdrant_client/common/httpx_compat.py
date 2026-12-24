@@ -57,8 +57,14 @@ def _to_httpx_response(response: httpx2.Response, request: Any, httpx: Any) -> A
         for key, value in response.headers.raw
         if key.lower() not in (b"content-encoding", b"content-length", b"transfer-encoding")
     ]
+    if response.history:  # the response is to a redirected request, not to the one from the flow
+        request = _convert_request(response.request, httpx)
     return httpx.Response(
-        response.status_code, headers=headers, content=response.content, request=request
+        response.status_code,
+        headers=headers,
+        content=response.content,
+        request=request,
+        extensions=response.extensions,
     )
 
 
@@ -190,7 +196,7 @@ def adapt_httpx_args(client_args: dict[str, Any]) -> dict[str, Any]:
             return HttpxTransportAdapter(value)
         if isinstance(value, httpx.Cookies):
             adapted.append(name)
-            return value.jar
+            return httpx2.Cookies(httpx.Cookies(value).jar)
         if isinstance(value, httpx.URL):
             adapted.append(name)
             return str(value)

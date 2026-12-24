@@ -67,6 +67,37 @@ def test_httpx_auth_and_transport_async() -> None:
     assert asyncio.run(create_collection())
 
 
+def test_httpx_auth_gets_the_redirected_request() -> None:
+    seen = []
+
+    class RecordingAuth(httpx.Auth):
+        def auth_flow(self, request: httpx.Request) -> Iterator[httpx.Request]:
+            response = yield request
+            seen.append((str(response.request.url), response.extensions.get("peer")))
+
+    def redirect(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "qdrant.test":
+            return httpx.Response(307, headers={"location": "http://moved.test/collections"})
+        result = {"result": {"collections": []}, "status": "ok", "time": 0}
+        return httpx.Response(200, json=result, extensions={"peer": "moved"})
+
+    transport = httpx.MockTransport(redirect)
+    args = client_args(auth=RecordingAuth(), transport=transport, follow_redirects=True)
+
+    QdrantClient(**args).get_collections()
+    asyncio.run(AsyncQdrantClient(**args).get_collections())
+    assert seen == [("http://moved.test/collections", "moved")] * 2
+
+
+def test_httpx_cookies_are_copied() -> None:
+    cookies = httpx.Cookies({"session": "1"})
+    first, second = (QdrantClient(**client_args(cookies=cookies)) for _ in range(2))
+    first.http.client._client.cookies.set("other", "2")
+
+    assert dict(second.http.client._client.cookies) == {"session": "1"}
+    assert dict(cookies) == {"session": "1"}
+
+
 def test_httpx_cookies_and_proxy_url() -> None:
     client = QdrantClient(
         **client_args(cookies=httpx.Cookies({"session": "1"}), proxy=httpx.URL("http://proxy:80"))
