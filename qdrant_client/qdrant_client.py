@@ -45,6 +45,12 @@ class QdrantClient(QdrantFastembedMixin):
 
         - :class:`qdrant_client.async_qdrant_client`
 
+    .. note::
+        Don't share a client between processes. If your application forks (e.g. `multiprocessing` with
+        the `fork` start method), create a new client in each child process. A client used before the fork
+        shares its connections with the child, so requests can fail, hang, or return a response to
+        another process's request.
+
     Args:
         location:
             If `":memory:"` - use in-memory Qdrant instance.
