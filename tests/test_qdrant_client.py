@@ -15,7 +15,7 @@ from httpx import Timeout
 from grpc import Compression, RpcError
 
 import qdrant_client.http.exceptions
-from qdrant_client import QdrantClient, grpc as q_grpc, models
+from qdrant_client import AsyncQdrantClient, QdrantClient, grpc as q_grpc, models
 from qdrant_client._pydantic_compat import to_dict
 from qdrant_client.conversions.common_types import PointVectors, StrictModeConfig
 from qdrant_client.common.client_exceptions import ResourceExhaustedResponse
@@ -1950,6 +1950,23 @@ def test_timeout_propagation():
     client.create_collection(
         collection_name=COLLECTION_NAME, vectors_config=vectors_config, timeout=10
     )
+
+
+def test_grpc_options_reused_across_clients():
+    options = {"grpc.keepalive_time_ms": 30000}
+    client = QdrantClient(grpc_options=options, check_compatibility=False)
+    try:
+        assert client.init_options["grpc_options"] == {"grpc.keepalive_time_ms": 30000}
+        async_client = AsyncQdrantClient(**client.init_options)
+        try:
+            assert options == {"grpc.keepalive_time_ms": 30000}
+            for remote in (client._client, async_client._client):
+                assert remote._grpc_options["grpc.keepalive_time_ms"] == 30000
+                assert "grpc.primary_user_agent" in remote._grpc_options
+        finally:
+            asyncio.run(async_client.close())
+    finally:
+        client.close()
 
 
 def test_grpc_options():

@@ -75,7 +75,7 @@ class QdrantRemote(QdrantBase):
         super().__init__(**kwargs)
         self._prefer_grpc = prefer_grpc
         self._grpc_port = grpc_port
-        self._grpc_options = grpc_options or {}
+        self._grpc_options = grpc_options.copy() if grpc_options else {}
         self._https = https if https is not None else api_key is not None
         self._scheme = "https" if self._https else "http"
 
