@@ -4,7 +4,9 @@ import re
 from functools import lru_cache
 from uuid import UUID
 
+from qdrant_client import grpc
 from qdrant_client.conversions import common_types as types
+from qdrant_client.conversions.conversion import GrpcToRest
 from qdrant_client.http import models
 
 
@@ -64,6 +66,8 @@ def normalize_point_id(
         if validate and not 0 <= point_id < 2**64:
             raise ValueError(f"Point id {point_id} is not an unsigned 64-bit integer")
         return point_id
+    if isinstance(point_id, grpc.PointId):
+        return normalize_point_id(GrpcToRest.convert_point_id(point_id), validate=validate)
     raise TypeError(f"Incompatible point id type: {type(point_id)}")
 
 
