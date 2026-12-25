@@ -4,6 +4,7 @@ import random
 import sqlite3
 import tempfile
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -427,6 +428,100 @@ def test_failed_point_deletion_keeps_unreached_points(
 
     client = QdrantClient(path=str(tmp_path))
     assert visible_ids(client) == [9]
+    client.close()
+
+
+def test_failed_collection_deletion_can_be_retried(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    """A collection whose storage can't be removed must stay listed until a retry removes it.
+
+    Regression: the error was ignored and the collection dropped from `meta.json`, so a new
+    collection with the same name got the deleted points back.
+    """
+    vectors = rest.VectorParams(size=2, distance=rest.Distance.DOT)
+    create_alias = rest.CreateAliasOperation(
+        create_alias=rest.CreateAlias(collection_name="docs", alias_name="live")
+    )
+
+    def fail(*args, **kwargs) -> None:
+        raise PermissionError("injected failure")
+
+    def fail_to_delete(client: QdrantClient) -> None:
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "unlink", fail)
+            with pytest.raises(PermissionError):
+                client.delete_collection("docs")
+        with pytest.raises(ValueError, match="already exists"):
+            client.create_collection("docs", vectors_config=vectors)
+
+    client = QdrantClient(path=str(tmp_path))
+    client.create_collection("docs", vectors_config=vectors)
+    client.upsert("docs", [rest.PointStruct(id=1, vector=[1.0, 0.0])])
+    client.update_collection_aliases([create_alias])
+    fail_to_delete(client)
+    # saves the collections which are still listed
+    client.create_collection("unrelated", vectors_config={})
+    client.close()
+
+    client = QdrantClient(path=str(tmp_path))
+    assert client.count("live").count == 1
+    fail_to_delete(client)
+    assert client.delete_collection("docs")
+    client.create_collection("docs", vectors_config=vectors)
+    client.close()
+
+    client = QdrantClient(path=str(tmp_path))
+    assert client.count("docs").count == 0
+    assert client.get_aliases().aliases == []
+    client.close()
+
+
+def test_deletion_succeeds_when_only_the_folder_is_left(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    """Windows can't remove a folder that is open in another program, but the points are gone."""
+
+    def fail(*args, **kwargs) -> None:
+        raise PermissionError("injected failure")
+
+    client = QdrantClient(path=str(tmp_path))
+    client.create_collection("docs", vectors_config={})
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rmdir", fail)
+        assert client.delete_collection("docs")
+    assert os.listdir(tmp_path / "collection" / "docs") == []
+    client.close()
+
+    client = QdrantClient(path=str(tmp_path))
+    assert client.get_collections().collections == []
+    client.close()
+
+
+def test_collection_is_closed_before_its_storage_is_removed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    """Windows refuses to remove an open file, so deleting any collection would fail there."""
+    client = QdrantClient(path=str(tmp_path))
+    client.create_collection("docs", vectors_config={})
+    storage = client._client.collections["docs"].storage.storage
+    real_unlink = os.unlink
+
+    def unlink(*args, **kwargs) -> None:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            storage.execute("SELECT 1")
+        real_unlink(*args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", unlink)
+    assert client.delete_collection("docs")
+    assert os.listdir(tmp_path / "collection") == []
+    client.close()
+
+
+def test_collection_can_be_deleted_from_another_thread(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    """Some SQLite builds, as on macOS, refuse to close a connection from another thread."""
+    monkeypatch.setattr(sqlite3, "threadsafety", 1)
+    client = QdrantClient(path=str(tmp_path))
+    client.create_collection("docs", vectors_config={})
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        assert executor.submit(client.delete_collection, "docs").result()
+    assert os.listdir(tmp_path / "collection") == []
     client.close()
 
 
