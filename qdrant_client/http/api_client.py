@@ -103,7 +103,8 @@ class ApiClient:
         self.host = host
         self.middleware: MiddlewareT = BaseMiddleware()
         self._client = Client(**kwargs)
-        self._client.event_hooks["request"].append(partial(drop_api_key_on_redirect, URL(host)))
+        if self._client.follow_redirects:
+            self._client.event_hooks["request"].append(partial(drop_api_key_on_redirect, URL(host)))
 
     @overload
     def request(
@@ -179,7 +180,8 @@ class AsyncApiClient:
         self.host = host
         self.middleware: AsyncMiddlewareT = BaseAsyncMiddleware()
         self._async_client = AsyncClient(**kwargs)
-        self._async_client.event_hooks["request"].append(partial(async_drop_api_key_on_redirect, URL(host)))
+        if self._async_client.follow_redirects:
+            self._async_client.event_hooks["request"].append(partial(async_drop_api_key_on_redirect, URL(host)))
 
     @overload
     async def request(
