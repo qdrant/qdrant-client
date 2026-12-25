@@ -75,8 +75,8 @@ from qdrant_client.local.bm25 import (
     document_tokens,
     has_default_tokenization,
 )
-from qdrant_client.local.json_path_parser import JsonPathItem, parse_json_path
-from qdrant_client.local.order_by import to_order_value
+from qdrant_client.local.json_path_parser import JsonPathItem, JsonPathItemType, parse_json_path
+from qdrant_client.local.order_by import to_order_value, value_to_integer
 from qdrant_client.local.payload_filters import (
     calculate_payload_mask,
     check_filter,
@@ -271,8 +271,10 @@ class LocalCollection:
             name: [] for name in self.multivectors_config
         }
         self.payload: list[models.Payload] = []
-        # field name: params of its text index with scoring, the only index local mode uses
+        # field name: params of its text index with scoring
         self.text_indexes: dict[str, models.TextIndexParams] = {}
+        # field name: schema type from create_payload_index, used by facet and order_by
+        self.payload_schema: dict[str, models.PayloadSchemaType] = {}
         self.deleted: types.NumpyArray = np.zeros(0, dtype=bool)
         self._all_vectors_keys = (
             list(self.vectors.keys())
@@ -1367,7 +1369,7 @@ class LocalCollection:
         """Text, k1 and b of a valid text query"""
         if field is None:
             raise QueryError("A text query needs `using` to name the payload field to search")
-        params = self.text_indexes.get(field)
+        params = self.text_indexes.get(self._canonical_payload_path(field))
         if params is None:
             raise QueryError(f"A text query needs a text index with `scoring` on `{field}`")
         if not has_default_tokenization(params):
@@ -1633,6 +1635,39 @@ class LocalCollection:
 
         return models.GroupsResult(groups=groups_result)
 
+    @staticmethod
+    def _to_facet_value(
+        value: Any,
+        schema_type: models.PayloadSchemaType | None,
+        value_types: tuple[type, ...],
+    ) -> types.FacetValue | None:
+        if schema_type is None:
+            if type(value) not in value_types:
+                return None
+
+            # If values are UUIDs, format with hyphens
+            as_uuid = parse_uuid(value)
+            if as_uuid:
+                return str(as_uuid)
+            return value
+
+        if schema_type == models.PayloadSchemaType.KEYWORD:
+            return value if type(value) is str else None
+
+        if schema_type == models.PayloadSchemaType.UUID:
+            if type(value) is not str:
+                return None
+            as_uuid = parse_uuid(value)
+            return str(as_uuid) if as_uuid is not None else None
+
+        if schema_type == models.PayloadSchemaType.INTEGER:
+            return value_to_integer(value)
+
+        if schema_type == models.PayloadSchemaType.BOOL:
+            return value if type(value) is bool else None
+
+        return None
+
     def facet(
         self,
         key: str,
@@ -1649,6 +1684,7 @@ class LocalCollection:
         facet_hits: dict[tuple[int, types.FacetValue], int] = defaultdict(int)
 
         mask = self._payload_and_non_deleted_mask(facet_filter)
+        schema_type = self.payload_schema.get(self._canonical_payload_path(key))
 
         for idx, payload in enumerate(self.payload):
             if not mask[idx]:
@@ -1667,15 +1703,11 @@ class LocalCollection:
 
             # Sanitize to use only valid values
             for v in values:
-                if type(v) not in value_types:
+                facet_value = self._to_facet_value(v, schema_type, value_types)
+                if facet_value is None:
                     continue
 
-                # If values are UUIDs, format with hyphens
-                as_uuid = parse_uuid(v)
-                if as_uuid:
-                    v = str(as_uuid)
-
-                values_set.add((value_types.index(type(v)), v))
+                values_set.add((value_types.index(type(facet_value)), facet_value))
 
             for v in values_set:
                 facet_hits[v] += 1
@@ -2461,7 +2493,9 @@ class LocalCollection:
 
         # Validate the path even when no point passes the filter.
         parse_json_path(order_by.key)
+        canonical_key = self._canonical_payload_path(order_by.key)
         mask = self._payload_and_non_deleted_mask(scroll_filter)
+        schema_type = self.payload_schema.get(canonical_key)
         value_and_ids: list[tuple[OrderValue, ExtendedPointId, int]] = []
 
         for external_id, internal_id in self.ids.items():
@@ -2475,7 +2509,7 @@ class LocalCollection:
 
             # replicate id for each value it has
             for value in payload_values:
-                ordering_value = to_order_value(value)
+                ordering_value = to_order_value(value, schema_type=schema_type)
                 if ordering_value is not None:
                     value_and_ids.append((ordering_value, external_id, internal_id))
 
@@ -3603,15 +3637,81 @@ class LocalCollection:
             else:
                 raise ValueError(f"Unsupported update operation: {type(update_op)}")
 
-    def create_payload_index(self, field_name: str, field_schema: types.PayloadSchemaType) -> None:
+    @staticmethod
+    def _canonical_payload_path(field_name: str) -> str:
+        """Normalize equivalent JSON path spellings (e.g. `x` and `\"x\"`) to one key.
+
+        Unparseable legacy names are kept as-is so opening or cleaning up older storages
+        cannot fail with ValueError.
+        """
+        try:
+            items = parse_json_path(field_name)
+        except ValueError:
+            return field_name
+
+        parts: list[str] = []
+        for item in items:
+            if item.item_type == JsonPathItemType.KEY:
+                assert item.key is not None
+                key = (
+                    item.key
+                    if item.key and all(c.isalnum() or c in "_-" for c in item.key)
+                    else f'"{item.key}"'
+                )
+                parts.append(f".{key}" if parts else key)
+            elif item.item_type == JsonPathItemType.INDEX:
+                parts.append(f"[{item.index}]")
+            elif item.item_type == JsonPathItemType.WILDCARD_INDEX:
+                parts.append("[]")
+        return "".join(parts)
+
+    @staticmethod
+    def _extract_payload_schema(
+        field_name: str,
+        field_schema: types.PayloadSchemaType | str,
+    ) -> tuple[models.PayloadSchemaType, models.TextIndexParams | None]:
+        schema: Any = field_schema
+        if isinstance(schema, dict):
+            schema = models.CreateFieldIndex(
+                field_name=field_name, field_schema=schema
+            ).field_schema
+        elif isinstance(schema, grpc.PayloadIndexParams):
+            schema = GrpcToRest.convert_payload_schema_params(schema)
+        elif isinstance(schema, int) and not isinstance(schema, bool):
+            schema = GrpcToRest.convert_payload_schema_type(schema)
+        elif isinstance(schema, str) and not isinstance(schema, models.PayloadSchemaType):
+            schema = models.PayloadSchemaType(schema)
+
+        if isinstance(schema, models.PayloadSchemaType):
+            return schema, None
+
+        if isinstance(schema, get_args(models.PayloadSchemaParams)):
+            schema_type = models.PayloadSchemaType(schema.type.value)
+            text_index = (
+                deepcopy(schema)
+                if isinstance(schema, models.TextIndexParams) and schema.scoring
+                else None
+            )
+            return schema_type, text_index
+
+        raise ValueError(f"Unsupported payload schema: {field_schema!r}")
+
+    def create_payload_index(
+        self, field_name: str, field_schema: types.PayloadSchemaType | str
+    ) -> None:
         # like on the server, a new index of a field replaces its previous one
-        if isinstance(field_schema, models.TextIndexParams) and field_schema.scoring:
-            self.text_indexes[field_name] = deepcopy(field_schema)
+        canonical_key = self._canonical_payload_path(field_name)
+        schema_type, text_index = self._extract_payload_schema(field_name, field_schema)
+        self.payload_schema[canonical_key] = schema_type
+        if text_index is not None:
+            self.text_indexes[canonical_key] = text_index
         else:
-            self.text_indexes.pop(field_name, None)
+            self.text_indexes.pop(canonical_key, None)
 
     def delete_payload_index(self, field_name: str) -> None:
-        self.text_indexes.pop(field_name, None)
+        canonical_key = self._canonical_payload_path(field_name)
+        self.text_indexes.pop(canonical_key, None)
+        self.payload_schema.pop(canonical_key, None)
 
     def update_sparse_vectors_config(
         self, vector_name: str, new_config: models.SparseVectorParams
