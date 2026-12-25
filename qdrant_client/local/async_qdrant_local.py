@@ -224,6 +224,10 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 raise QueryError("A query is needed to use the score_threshold.")
             if isinstance(query, rest_models.OrderByQuery):
                 raise QueryError("Can't use score_threshold with an order_by query.")
+            if score_threshold != score_threshold:
+                raise QueryError(
+                    f"score_threshold value {score_threshold} is invalid. Must not be NaN."
+                )
         if using and isinstance(
             query, (rest_models.FusionQuery, rest_models.RrfQuery, rest_models.DbsfQuery)
         ):

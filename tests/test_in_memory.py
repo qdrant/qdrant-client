@@ -381,3 +381,61 @@ def test_reupserting_identical_cosine_vector_stores_identical_vectors(qdrant: Qd
     updated = qdrant.retrieve("test_collection", [1], with_vectors=True)[0].vector
 
     assert updated == inserted
+
+
+def test_nan_score_threshold_is_rejected(qdrant: QdrantClient):
+    """A NaN score_threshold must not silently disable (or invert) filtering.
+
+    Every comparison against NaN is False, so before this check a dense query
+    returned all points while a fusion query returned none.
+    """
+    qdrant.create_collection(
+        collection_name="test_collection",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE),
+    )
+    qdrant.upsert(
+        collection_name="test_collection",
+        points=[
+            models.PointStruct(id=1, vector=[1.0, 0.0], payload={"group": "a"}),
+            models.PointStruct(id=2, vector=[0.0, 1.0], payload={"group": "b"}),
+        ],
+    )
+
+    with pytest.raises(ValueError, match="score_threshold value nan is invalid"):
+        qdrant.query_points(
+            collection_name="test_collection",
+            query=[1.0, 0.0],
+            score_threshold=float("nan"),
+        )
+
+    # the same threshold carried by a prefetch has to be rejected as well
+    with pytest.raises(ValueError, match="score_threshold value nan is invalid"):
+        qdrant.query_points(
+            collection_name="test_collection",
+            prefetch=models.Prefetch(
+                query=[1.0, 0.0], limit=10, score_threshold=float("nan")
+            ),
+            query=models.FusionQuery(fusion=models.Fusion.RRF),
+        )
+
+    with pytest.raises(ValueError, match="score_threshold value nan is invalid"):
+        qdrant.query_points_groups(
+            collection_name="test_collection",
+            group_by="group",
+            query=[1.0, 0.0],
+            score_threshold=float("nan"),
+        )
+
+    # infinite thresholds keep their (consistent) meaning and stay accepted
+    assert (
+        qdrant.query_points(
+            collection_name="test_collection",
+            query=[1.0, 0.0],
+            score_threshold=float("-inf"),
+        ).points
+    )
+    assert not qdrant.query_points(
+        collection_name="test_collection",
+        query=[1.0, 0.0],
+        score_threshold=float("inf"),
+    ).points
