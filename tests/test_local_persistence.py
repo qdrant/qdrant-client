@@ -530,6 +530,41 @@ def test_failed_point_write_can_be_retried(monkeypatch: pytest.MonkeyPatch, tmp_
     client.close()
 
 
+def test_delete_vector_name_only_rewrites_points_with_that_vector(tmp_path, mocker):
+    """Each persisted point costs a separate SQLite transaction, even for an unchanged point."""
+    client = QdrantClient(path=str(tmp_path))
+    client.create_collection(
+        "items",
+        vectors_config={
+            "dense": rest.VectorParams(size=2, distance=rest.Distance.DOT),
+            "multi": rest.VectorParams(
+                size=2,
+                distance=rest.Distance.DOT,
+                multivector_config=rest.MultiVectorConfig(
+                    comparator=rest.MultiVectorComparator.MAX_SIM
+                ),
+            ),
+        },
+        sparse_vectors_config={"sparse": rest.SparseVectorParams()},
+    )
+    client.upsert(
+        "items",
+        [
+            rest.PointStruct(id=1, vector={"dense": [1.0, 2.0]}),
+            rest.PointStruct(id=2, vector={"multi": [[1.0, 2.0]]}),
+            rest.PointStruct(
+                id=3, vector={"sparse": rest.SparseVector(indices=[0], values=[1.0])}
+            ),
+        ],
+    )
+    persist = mocker.spy(CollectionPersistence, "persist")
+    for name in ("dense", "multi", "sparse"):
+        client.delete_vector_name("items", name)
+    client.close()
+
+    assert [call.args[1].id for call in persist.call_args_list] == [1, 2, 3]
+
+
 def test_rejected_upsert_is_not_stored(tmp_path):
     """A point that upsert rejects must not reach the storage.
 
