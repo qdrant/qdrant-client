@@ -634,3 +634,22 @@ def test_delete_value_by_key() -> None:
     # a dotted path never matches a literal key containing a dot
     assert delete({"a.b": 1, "a": {"b": 2}}, "a.b") == {"a.b": 1, "a": {}}
     # endregion
+
+
+def test_include_payload_omits_non_matching_scalars_and_lists() -> None:
+    from qdrant_client.local.payload_value_extractor import include_payload
+
+    assert include_payload({"a": "secret_scalar"}, ["a.b"]) == {}
+    assert include_payload({"a": 123}, ["a.b"]) == {}
+    assert include_payload({"a": None}, ["a.b"]) == {}
+    assert include_payload({"a": [1, 2, 3]}, ["a.b"]) == {}
+    assert include_payload({"a": [{"b": 1}]}, ["a.b"]) == {}
+    assert include_payload({"a": "scalar"}, ["a[]"]) == {}
+    assert include_payload({"a": [1, 2, 3]}, ["a[0]"]) == {}
+    assert include_payload({"a": {"b": 2, "c": 3}}, ["a.b"]) == {"a": {"b": 2}}
+    assert include_payload({"a": {"b": None}}, ["a.b"]) == {"a": {"b": None}}
+    assert include_payload({"a": "scalar"}, ["a"]) == {"a": "scalar"}
+    assert include_payload({"a": [{"b": 1}, "scalar"]}, ["a[].b"]) == {"a": [{"b": 1}]}
+    assert include_payload({"a": "scalar", "keep": {"b": 1}}, ["a.b", "keep.b"]) == {
+        "keep": {"b": 1}
+    }
