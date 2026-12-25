@@ -10,6 +10,8 @@ from multiprocessing.sharedctypes import Synchronized as BaseValue
 from queue import Empty, Full
 from typing import Any, Iterable, Type
 
+logger = logging.getLogger(__name__)
+
 # Single item should be processed in less than:
 processing_timeout = 10 * 60  # seconds
 
@@ -50,7 +52,7 @@ def _worker(
     if kwargs is None:
         kwargs = {}
 
-    logging.info(f"Reader worker: {worker_id} PID: {os.getpid()}")
+    logger.info(f"Reader worker: {worker_id} PID: {os.getpid()}")
     try:
         worker = worker_class.start(**kwargs)
 
@@ -65,7 +67,7 @@ def _worker(
         for processed_item in worker.process(input_queue_iterable()):
             output_queue.put(processed_item)
     except Exception as e:  # pylint: disable=broad-except
-        logging.exception(e)
+        logger.exception(e)
         output_queue.put(QueueSignals.error)
     finally:
         # It's important that we close and join the queue here before
@@ -84,7 +86,7 @@ def _worker(
         with num_active_workers.get_lock():
             num_active_workers.value -= 1
 
-        logging.info(f"Reader worker {worker_id} finished")
+        logger.info(f"Reader worker {worker_id} finished")
 
 
 class ParallelWorkerPool:

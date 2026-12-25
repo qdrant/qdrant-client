@@ -140,7 +140,7 @@ class Inspector:
             return False
 
         elif isinstance(model, dict):
-            for key, values in model.items():
+            for values in model.values():
                 values = [values] if not isinstance(values, list) else values
                 if _numbers_or_lists(values):
                     continue

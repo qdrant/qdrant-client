@@ -2860,7 +2860,7 @@ class LocalCollection:
             vectors = point.vector
 
         # dense vectors
-        for vector_name, _named_vectors in self.vectors.items():
+        for vector_name in self.vectors:
             vector = vectors.get(vector_name)
             if vector is not None:
                 self.vectors[vector_name][idx] = self._to_stored_vector(vector, vector_name)
@@ -2869,7 +2869,7 @@ class LocalCollection:
                 self.deleted_per_vector[vector_name][idx] = 1
 
         # sparse vectors
-        for vector_name, _named_vectors in self.sparse_vectors.items():
+        for vector_name in self.sparse_vectors:
             vector = vectors.get(vector_name)
             # we need to drop it even if the vector exists, because idf is computed over each vector value
             # and if the vector has changed - the idf should be recalculated
@@ -2886,7 +2886,7 @@ class LocalCollection:
                 self.deleted_per_vector[vector_name][idx] = 1
 
         # multivectors
-        for vector_name, _named_vector in self.multivectors.items():
+        for vector_name in self.multivectors:
             vector = vectors.get(vector_name)
             if vector is not None:
                 self.multivectors[vector_name][idx] = self._to_stored_vector(vector, vector_name)

@@ -152,7 +152,7 @@ class InspectorEmbed:
 
         elif isinstance(model, dict):
             found_paths = []
-            for key, values in model.items():
+            for values in model.values():
                 values = [values] if not isinstance(values, list) else values
                 for current_model in values:
                     if not isinstance(current_model, BaseModel):
