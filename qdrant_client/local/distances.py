@@ -34,9 +34,9 @@ class RecoQuery:
         self.positive: list[types.NumpyArray] = [np.array(vector) for vector in positive]
         self.negative: list[types.NumpyArray] = [np.array(vector) for vector in negative]
 
-        if np.isnan(self.positive).any():
+        if any(np.isnan(vector).any() for vector in self.positive):
             raise ValueError("Positive vectors must not contain NaN")
-        if np.isnan(self.negative).any():
+        if any(np.isnan(vector).any() for vector in self.negative):
             raise ValueError("Negative vectors must not contain NaN")
 
 
