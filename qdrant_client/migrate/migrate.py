@@ -1,6 +1,7 @@
 from qdrant_client._pydantic_compat import to_dict, model_fields
 from qdrant_client.client_base import QdrantBase
 from qdrant_client.http import models
+from qdrant_client.local.qdrant_local import QdrantLocal
 
 
 def migrate(
@@ -100,6 +101,16 @@ def _recreate_collection(
                 if k in model_fields(models.StrictModeConfig)
             }
         )
+    # Local mode has no HNSW index, optimizer or write-ahead log. It reports placeholder values for
+    # them, which must not override the destination's own defaults.
+    hnsw_config: models.HnswConfigDiff | None = None
+    optimizers_config: models.OptimizersConfigDiff | None = None
+    wal_config: models.WalConfigDiff | None = None
+    if not isinstance(getattr(source_client, "_client", source_client), QdrantLocal):
+        hnsw_config = models.HnswConfigDiff(**to_dict(src_config.hnsw_config))
+        optimizers_config = models.OptimizersConfigDiff(**to_dict(src_config.optimizer_config))
+        wal_config = models.WalConfigDiff(**to_dict(src_config.wal_config))
+
     dest_client.create_collection(
         collection_name,
         vectors_config=src_config.params.vectors,
@@ -108,9 +119,9 @@ def _recreate_collection(
         replication_factor=src_config.params.replication_factor,
         write_consistency_factor=src_config.params.write_consistency_factor,
         on_disk_payload=src_config.params.on_disk_payload,
-        hnsw_config=models.HnswConfigDiff(**to_dict(src_config.hnsw_config)),
-        optimizers_config=models.OptimizersConfigDiff(**to_dict(src_config.optimizer_config)),
-        wal_config=models.WalConfigDiff(**to_dict(src_config.wal_config)),
+        hnsw_config=hnsw_config,
+        optimizers_config=optimizers_config,
+        wal_config=wal_config,
         quantization_config=src_config.quantization_config,
         strict_mode_config=strict_mode_config,
         metadata=src_config.metadata,
