@@ -100,7 +100,9 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 self._scheme = parsed_url.scheme
             self._port = self._port if self._port else port
             url_path = parsed_url.path
-            if self._prefix and url_path and (url_path != "/"):
+            if url_path and (not url_path.strip("/")):
+                url_path = None
+            if self._prefix and url_path:
                 raise ValueError(
                     f"Prefix can be set either in `url` or in `prefix`. url is {url}, prefix is {prefix}"
                 )
