@@ -63,6 +63,11 @@ def client():
             ),
         ],
     )
+    client.create_payload_index(
+        "collection_multiple_vectors",
+        field_name="price",
+        field_schema=models.PayloadSchemaType.FLOAT,
+    )
 
     return client
 

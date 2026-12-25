@@ -28,6 +28,7 @@ from qdrant_client.local.local_collection import (
     QueryError,
     DEFAULT_VECTOR_NAME,
     ignore_mentioned_ids_filter,
+    parse_payload_schema,
     to_jsonable_python,
 )
 from qdrant_client.local.payload_value_setter import merge_payload
@@ -166,6 +167,12 @@ class QdrantLocal(QdrantBase):
                         field_name: rest_models.TextIndexParams(**params)
                         for field_name, params in indexes.items()
                     }
+                if "payload_indexes" in meta:
+                    for collection_name, indexes in meta["payload_indexes"].items():
+                        self.collections[collection_name].payload_indexes = {
+                            field_name: parse_payload_schema(params)
+                            for field_name, params in indexes.items()
+                        }
 
         lock_file_path = os.path.join(self.location, ".lock")
         if not os.path.exists(lock_file_path):
@@ -209,6 +216,18 @@ class QdrantLocal(QdrantBase):
                     }
                     for collection_name, collection in self.collections.items()
                     if collection.text_indexes
+                },
+                "payload_indexes": {
+                    collection_name: {
+                        field_name: (
+                            params.value
+                            if isinstance(params, rest_models.PayloadSchemaType)
+                            else to_dict(params, exclude_none=True)
+                        )
+                        for field_name, params in collection.payload_indexes.items()
+                    }
+                    for collection_name, collection in self.collections.items()
+                    if collection.payload_indexes
                 },
             }
         )
