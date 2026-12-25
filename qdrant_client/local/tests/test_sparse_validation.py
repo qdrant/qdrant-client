@@ -27,3 +27,12 @@ def test_validate_sparse_vector_rejects_invalid(vector: SparseVector, message: s
     # ValueError rather than AssertionError, so the check survives `python -O`
     with pytest.raises(ValueError, match=message):
         validate_sparse_vector(vector)
+
+
+def test_validate_sparse_vector_rejects_infinite_values_only_for_writes() -> None:
+    # the server refuses them in stored vectors, but scores queries that contain them
+    for value in (float("inf"), float("-inf"), 1e39):
+        vector = SparseVector(indices=[0], values=[value])
+        validate_sparse_vector(vector)
+        with pytest.raises(ValueError, match="infinite"):
+            validate_sparse_vector(vector, allow_infinite=False)

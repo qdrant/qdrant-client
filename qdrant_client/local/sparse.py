@@ -20,13 +20,17 @@ def copy_sparse_vector(vector: SparseVector) -> SparseVector:
     return construct(SparseVector, indices=list(vector.indices), values=list(vector.values))
 
 
-def validate_sparse_vector(vector: SparseVector) -> None:
+def validate_sparse_vector(vector: SparseVector, allow_infinite: bool = True) -> None:
     # these validate user input, so they must not be `assert`s: python -O strips those,
     # which would let a malformed vector into the collection
     if len(vector.indices) != len(vector.values):
         raise ValueError("Indices and values must have the same length")
     if np.isnan(vector.values).any():
         raise ValueError("Values must not contain NaN")
+    # the server refuses infinite values in stored vectors but accepts them in queries.
+    # It stores values as float32, so values beyond that range are infinite too
+    if not allow_infinite and np.isinf(np.asarray(vector.values, dtype=np.float32)).any():
+        raise ValueError("Values must not contain infinite values")
     if len(vector.indices) != len(set(vector.indices)):
         raise ValueError("Indices must be unique")
     # the server stores indices as u32

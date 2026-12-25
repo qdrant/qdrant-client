@@ -132,7 +132,7 @@ def to_jsonable_python(x: Any) -> Any:
 
 
 def validate_dense_vector(vector: Any, vector_name: str) -> None:
-    """Reject empty, nested and NaN dense vectors, as the server does at write time."""
+    """Reject empty, nested and non-finite dense vectors, as the server does at write time."""
     if len(vector) == 0:
         raise ValueError(f"Wrong input: Dense vector must not be empty for vector '{vector_name}'")
 
@@ -147,6 +147,10 @@ def validate_dense_vector(vector: Any, vector_name: str) -> None:
 
     if np.isnan(vector_np).any():
         raise ValueError("Vector contains NaN values")
+    # cosine normalisation would silently turn an infinite value into NaN, and values
+    # beyond the float32 range become infinite on conversion
+    if np.isinf(vector_np).any():
+        raise ValueError("Vector contains infinite values")
 
 
 def validate_vector_dimension(got: int, expected: int, vector_name: str) -> None:
@@ -163,7 +167,7 @@ def validate_vector_dimension(got: int, expected: int, vector_name: str) -> None
 
 
 def validate_multivector(vector: Any, vector_name: str) -> None:
-    """Reject empty multivectors, empty sub-vectors and NaN values, as the server does."""
+    """Reject empty multivectors, empty sub-vectors and non-finite values, as the server does."""
     if len(vector) == 0:
         raise ValueError(f"Wrong input: Multivector must not be empty for vector '{vector_name}'")
 
@@ -174,8 +178,11 @@ def validate_multivector(vector: Any, vector_name: str) -> None:
                 f"for vector '{vector_name}'"
             )
 
-    if np.isnan(np.asarray(vector, dtype=np.float32)).any():
+    vector_np = np.asarray(vector, dtype=np.float32)
+    if np.isnan(vector_np).any():
         raise ValueError("Vector contains NaN values")
+    if np.isinf(vector_np).any():
+        raise ValueError("Vector contains infinite values")
 
 
 def _validate_payload_selector(operation: models.SetPayload | models.DeletePayload) -> None:
@@ -3009,7 +3016,7 @@ class LocalCollection:
                 self._validate_vector_kind(vector, vector_name)
                 if isinstance(vector, SparseVector):
                     # validate sparse vector
-                    validate_sparse_vector(vector)
+                    validate_sparse_vector(vector, allow_infinite=False)
                     # sort sparse vector by indices before persistence
                     normalized_vectors[vector_name] = sort_sparse_vector(vector)
                 else:
@@ -3140,7 +3147,7 @@ class LocalCollection:
             self._validate_vector_kind(vector, vector_name)
 
             if isinstance(vector, SparseVector):
-                validate_sparse_vector(vector)
+                validate_sparse_vector(vector, allow_infinite=False)
                 validated.append((vector_name, sort_sparse_vector(vector)))
                 continue
 
