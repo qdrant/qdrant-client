@@ -7,13 +7,22 @@ from qdrant_client.local.distances import (
     DiscoveryQuery,
     RecoQuery,
     calculate_distance,
+    calculate_recommend_best_scores,
+    fast_sigmoid,
+    scaled_fast_sigmoid,
 )
 from qdrant_client.local.multi_distances import (
     MultiDiscoveryQuery,
     MultiRecoQuery,
     calculate_multi_distance,
+    calculate_multi_recommend_best_scores,
 )
-from qdrant_client.local.sparse_distances import calculate_distance_sparse, sparse_avg
+from qdrant_client.local.sparse_distances import (
+    SparseRecoQuery,
+    calculate_distance_sparse,
+    calculate_sparse_recommend_best_scores,
+    sparse_avg,
+)
 
 
 def test_distances() -> None:
@@ -140,3 +149,51 @@ def test_nan_rejected() -> None:
 
     with pytest.raises(ValueError, match="Target vector must not contain NaN"):
         MultiDiscoveryQuery(target=[nan_vector], context=[])
+
+
+def test_fast_sigmoid_handles_infinities_and_nan() -> None:
+    assert fast_sigmoid(np.float32(np.inf)) == np.float32(1.0)
+    assert fast_sigmoid(np.float32(-np.inf)) == np.float32(-1.0)
+    assert np.isnan(fast_sigmoid(np.float32(np.nan)))
+    assert scaled_fast_sigmoid(np.float32(np.inf)) == pytest.approx(1.0)
+    assert scaled_fast_sigmoid(np.float32(-np.inf)) == pytest.approx(0.0)
+    assert np.isnan(scaled_fast_sigmoid(np.float32(np.nan)))
+
+
+@pytest.mark.parametrize(
+    "distance",
+    [
+        models.Distance.DOT,
+        models.Distance.COSINE,
+        models.Distance.EUCLID,
+        models.Distance.MANHATTAN,
+    ],
+)
+def test_recommend_best_scores_empty_examples_are_finite(distance: models.Distance) -> None:
+    vectors = np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32)
+    rq = RecoQuery(positive=[], negative=[], strategy=models.RecommendStrategy.BEST_SCORE)
+    scores = calculate_recommend_best_scores(rq, vectors, distance)
+    assert scores.dtype == np.float32
+    assert np.all(np.isfinite(scores))
+    assert np.allclose(scores, [0.0, 0.0])
+
+
+def test_multi_and_sparse_recommend_best_scores_empty_examples_are_finite() -> None:
+    mrq = MultiRecoQuery(positive=[], negative=[], strategy=models.RecommendStrategy.BEST_SCORE)
+    multi_scores = calculate_multi_recommend_best_scores(
+        mrq,
+        [np.array([[1.0, 0.0]], dtype=np.float32)],
+        models.Distance.DOT,
+    )
+    assert multi_scores.dtype == np.float32
+    assert np.all(np.isfinite(multi_scores))
+    assert np.allclose(multi_scores, [0.0])
+
+    srq = SparseRecoQuery(positive=[], negative=[], strategy=models.RecommendStrategy.BEST_SCORE)
+    sparse_scores = calculate_sparse_recommend_best_scores(
+        srq,
+        [models.SparseVector(indices=[0], values=[1.0])],
+    )
+    assert sparse_scores.dtype == np.float32
+    assert np.all(np.isfinite(sparse_scores))
+    assert np.allclose(sparse_scores, [0.0])
