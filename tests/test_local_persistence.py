@@ -1,7 +1,9 @@
 import os
 import pickle
 import random
+import shutil
 import sqlite3
+import sys
 import tempfile
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -494,6 +496,26 @@ def test_deletion_succeeds_when_only_the_folder_is_left(monkeypatch: pytest.Monk
     client.close()
 
 
+def test_failed_deletion_with_a_storage_that_cannot_be_checked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    """Without access to its folder nothing tells whether the points are gone."""
+
+    def fail(*args, **kwargs) -> None:
+        raise PermissionError("injected failure")
+
+    client = QdrantClient(path=str(tmp_path))
+    client.create_collection("docs", vectors_config={})
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "rmtree", fail)
+        patch.setattr(os, "stat", fail)
+        with pytest.raises(PermissionError):
+            client.delete_collection("docs")
+    assert client.collection_exists("docs")
+    assert client.delete_collection("docs")
+    client.close()
+
+
 def test_collection_is_closed_before_its_storage_is_removed(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ):
@@ -514,6 +536,10 @@ def test_collection_is_closed_before_its_storage_is_removed(
     client.close()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows can't remove the file that the other thread keeps open",
+)
 def test_collection_can_be_deleted_from_another_thread(monkeypatch: pytest.MonkeyPatch, tmp_path):
     """Some SQLite builds, as on macOS, refuse to close a connection from another thread."""
     monkeypatch.setattr(sqlite3, "threadsafety", 1)

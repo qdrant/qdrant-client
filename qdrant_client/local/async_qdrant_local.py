@@ -937,7 +937,11 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             try:
                 shutil.rmtree(collection_path)
             except OSError:
-                if os.path.exists(os.path.join(collection_path, STORAGE_FILE_NAME)):
+                try:
+                    os.stat(os.path.join(collection_path, STORAGE_FILE_NAME))
+                except FileNotFoundError:
+                    pass
+                else:
                     raise
         self.collections.pop(collection_name, None)
         self.aliases = {

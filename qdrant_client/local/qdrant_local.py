@@ -1040,7 +1040,11 @@ class QdrantLocal(QdrantBase):
                 shutil.rmtree(collection_path)
             except OSError:
                 # an empty folder left behind is harmless, stored points are not
-                if os.path.exists(os.path.join(collection_path, STORAGE_FILE_NAME)):
+                try:
+                    os.stat(os.path.join(collection_path, STORAGE_FILE_NAME))
+                except FileNotFoundError:
+                    pass
+                else:
                     raise
         self.collections.pop(collection_name, None)
         self.aliases = {
