@@ -671,6 +671,14 @@ class LocalCollection:
         else:
             requested_names = None
 
+        if requested_names is not None:
+            all_names = set(self.vectors) | set(self.sparse_vectors) | set(self.multivectors)
+            unknown = requested_names - all_names
+            if unknown:
+                raise ValueError(
+                    f"Not existing vector name error: {next(n for n in with_vectors if n not in all_names)}"
+                )
+
         def included(name: str) -> bool:
             if requested_names is not None and name not in requested_names:
                 return False
