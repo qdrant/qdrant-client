@@ -132,7 +132,7 @@ def to_jsonable_python(x: Any) -> Any:
 
 
 def validate_dense_vector(vector: Any, vector_name: str) -> None:
-    """Reject empty, nested and NaN dense vectors, as the server does at write time."""
+    """Reject empty, nested and non-finite dense vectors, as the server does at write time."""
     if len(vector) == 0:
         raise ValueError(f"Wrong input: Dense vector must not be empty for vector '{vector_name}'")
 
@@ -145,8 +145,8 @@ def validate_dense_vector(vector: Any, vector_name: str) -> None:
             f"Wrong input: Dense vector must be one-dimensional for vector '{vector_name}'"
         )
 
-    if np.isnan(vector_np).any():
-        raise ValueError("Vector contains NaN values")
+    if not np.isfinite(vector_np).all():
+        raise ValueError("Vector contains NaN or infinite values")
 
 
 def validate_vector_dimension(got: int, expected: int, vector_name: str) -> None:
@@ -163,7 +163,7 @@ def validate_vector_dimension(got: int, expected: int, vector_name: str) -> None
 
 
 def validate_multivector(vector: Any, vector_name: str) -> None:
-    """Reject empty multivectors, empty sub-vectors and NaN values, as the server does."""
+    """Reject empty multivectors, empty sub-vectors and non-finite values, as the server does."""
     if len(vector) == 0:
         raise ValueError(f"Wrong input: Multivector must not be empty for vector '{vector_name}'")
 
@@ -174,8 +174,44 @@ def validate_multivector(vector: Any, vector_name: str) -> None:
                 f"for vector '{vector_name}'"
             )
 
-    if np.isnan(np.asarray(vector, dtype=np.float32)).any():
-        raise ValueError("Vector contains NaN values")
+    if not np.isfinite(np.asarray(vector, dtype=np.float32)).all():
+        raise ValueError("Vector contains NaN or infinite values")
+
+
+def _validate_query_finite(query: Any) -> None:
+    """Reject a non-finite outer query even when prefetch finds no candidates."""
+    if isinstance(query, models.NearestQuery):
+        query = query.nearest
+    elif isinstance(query, models.RecommendQuery):
+        for vector in (query.recommend.positive or []) + (query.recommend.negative or []):
+            _validate_query_finite(vector)
+        return
+    elif isinstance(query, models.DiscoverQuery):
+        _validate_query_finite(query.discover.target)
+        _validate_query_finite(models.ContextQuery(context=query.discover.context))
+        return
+    elif isinstance(query, models.ContextQuery):
+        pairs = query.context if isinstance(query.context, list) else [query.context]
+        for pair in pairs:
+            _validate_query_finite(pair.positive)
+            _validate_query_finite(pair.negative)
+        return
+    elif isinstance(query, models.RelevanceFeedbackQuery):
+        _validate_query_finite(query.relevance_feedback.target)
+        for item in query.relevance_feedback.feedback:
+            _validate_query_finite(item.example)
+        return
+    if isinstance(query, models.SparseVector):
+        validate_sparse_vector(query)
+    elif isinstance(query, (list, tuple, np.ndarray)):
+        try:
+            # float64, the precision the local scorer uses: a finite value
+            # like 1e40 must not become infinite here and get rejected
+            values: types.NumpyArray = np.asarray(query, dtype=np.float64)
+        except (TypeError, ValueError):
+            raise ValueError("Wrong input: query vector has an invalid shape") from None
+        if values.size and not np.isfinite(values).all():
+            raise ValueError("Vector contains NaN or infinite values")
 
 
 def _validate_payload_selector(operation: models.SetPayload | models.DeletePayload) -> None:
@@ -577,7 +613,7 @@ class LocalCollection:
             )
 
     def _validate_dense_or_multivector(self, vector: Any, vector_name: str) -> None:
-        """Reject vectors the server would refuse on the write path: empty, NaN, wrong size.
+        """Reject vectors the server would refuse on the write path: empty, non-finite, wrong size.
 
         Sparse vectors are validated by `validate_sparse_vector`; an empty sparse vector is
         legitimate, so it is not routed here.
@@ -1167,7 +1203,9 @@ class LocalCollection:
 
             return rescored[offset:]
         else:
-            # Re-score with vector
+            # Re-score with vector; validate first so a non-finite query is
+            # rejected even when prefetch found no candidates
+            _validate_query_finite(query)
             sources_ids = set()
             for source in sources:
                 for point in source:

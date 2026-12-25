@@ -34,10 +34,10 @@ class RecoQuery:
         self.positive: list[types.NumpyArray] = [np.array(vector) for vector in positive]
         self.negative: list[types.NumpyArray] = [np.array(vector) for vector in negative]
 
-        if np.isnan(self.positive).any():
-            raise ValueError("Positive vectors must not contain NaN")
-        if np.isnan(self.negative).any():
-            raise ValueError("Negative vectors must not contain NaN")
+        if not np.isfinite(self.positive).all():
+            raise ValueError("Positive vectors must not contain NaN or infinite values")
+        if not np.isfinite(self.negative).all():
+            raise ValueError("Negative vectors must not contain NaN or infinite values")
 
 
 class ContextPair:
@@ -45,10 +45,10 @@ class ContextPair:
         self.positive: types.NumpyArray = np.array(positive)
         self.negative: types.NumpyArray = np.array(negative)
 
-        if np.isnan(self.positive).any():
-            raise ValueError("Positive vector must not contain NaN")
-        if np.isnan(self.negative).any():
-            raise ValueError("Negative vector must not contain NaN")
+        if not np.isfinite(self.positive).all():
+            raise ValueError("Positive vector must not contain NaN or infinite values")
+        if not np.isfinite(self.negative).all():
+            raise ValueError("Negative vector must not contain NaN or infinite values")
 
 
 class DiscoveryQuery:
@@ -56,8 +56,8 @@ class DiscoveryQuery:
         self.target: types.NumpyArray = np.array(target)
         self.context = context
 
-        if np.isnan(self.target).any():
-            raise ValueError("Target vector must not contain NaN")
+        if not np.isfinite(self.target).all():
+            raise ValueError("Target vector must not contain NaN or infinite values")
 
 
 class ContextQuery:
@@ -69,8 +69,8 @@ class FeedbackItem:
     def __init__(self, vector: list[float], score: float):
         self.vector = np.array(vector)
         self.score = score
-        if np.isnan(self.vector).any():
-            raise ValueError("Feedback vector must not contain NaN")
+        if not np.isfinite(self.vector).all():
+            raise ValueError("Feedback vector must not contain NaN or infinite values")
 
 
 class NaiveFeedbackCoefficients:
@@ -100,11 +100,11 @@ class NaiveFeedbackQuery:
         self.feedback = feedback
         self.coefficients = coefficients
 
-        if np.isnan(self.target).any():
-            raise ValueError("Target vector must not contain NaN")
+        if not np.isfinite(self.target).all():
+            raise ValueError("Target vector must not contain NaN or infinite values")
         for item in self.feedback:
-            if np.isnan(item.vector).any():
-                raise ValueError("Feedback vector must not contain NaN")
+            if not np.isfinite(item.vector).all():
+                raise ValueError("Feedback vector must not contain NaN or infinite values")
 
 
 DenseQueryVector: TypeAlias = DiscoveryQuery | ContextQuery | RecoQuery | NaiveFeedbackQuery
@@ -200,8 +200,8 @@ def manhattan_distance(query: types.NumpyArray, vectors: types.NumpyArray) -> ty
 def calculate_distance(
     query: types.NumpyArray, vectors: types.NumpyArray, distance_type: models.Distance
 ) -> types.NumpyArray:
-    if np.isnan(query).any():
-        raise ValueError("Query vector must not contain NaN")
+    if not np.isfinite(query).all():
+        raise ValueError("Query vector must not contain NaN or infinite values")
 
     if distance_type == models.Distance.COSINE:
         return cosine_similarity(query, vectors)
@@ -221,8 +221,8 @@ def calculate_distance_core(
     """
     Calculate same internal distances as in core, rather than the final displayed distance
     """
-    if np.isnan(query).any():
-        raise ValueError("Query vector must not contain NaN")
+    if not np.isfinite(query).all():
+        raise ValueError("Query vector must not contain NaN or infinite values")
 
     if distance_type == models.Distance.EUCLID:
         return -np.square(vectors - query, dtype=np.float32).sum(axis=1, dtype=np.float32)

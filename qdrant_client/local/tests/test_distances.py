@@ -114,8 +114,9 @@ def test_cosine_accepts_integer_dtype_query() -> None:
     assert np.allclose(result, [1.0, 0.6], atol=0.0001)
 
 
-def test_nan_rejected() -> None:
-    nan_vector = [1.0, float("nan"), 3.0]
+@pytest.mark.parametrize("bad_value", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_rejected(bad_value: float) -> None:
+    nan_vector = [1.0, bad_value, 3.0]
     vectors = np.array([[1.0, 2.0, 3.0]])
 
     with pytest.raises(ValueError, match="Query vector must not contain NaN"):

@@ -32,7 +32,7 @@ def test_rejected_add_keeps_internal_arrays_aligned() -> None:
     )
     collection.upsert([models.PointStruct(id=1, vector={"d": GOOD_VECTOR})])
 
-    with pytest.raises(ValueError, match="Vector contains NaN values"):
+    with pytest.raises(ValueError, match="Vector contains NaN or infinite values"):
         collection.upsert([models.PointStruct(id=2, vector={"d": NAN_VECTOR})])
 
     assert_internally_consistent(collection)
@@ -58,7 +58,7 @@ def test_rejected_multivector_add_keeps_internal_arrays_aligned() -> None:
     )
     collection.upsert([models.PointStruct(id=1, vector={"m": [GOOD_VECTOR]})])
 
-    with pytest.raises(ValueError, match="Vector contains NaN values"):
+    with pytest.raises(ValueError, match="Vector contains NaN or infinite values"):
         collection.upsert([models.PointStruct(id=2, vector={"m": [NAN_VECTOR]})])
 
     assert_internally_consistent(collection)
@@ -172,3 +172,95 @@ def test_wrong_vector_dimension_is_rejected_before_writing(vectors_config, good,
         collection.update_vectors([models.PointVectors(id=1, vector=bad)])
 
     assert collection._get_vectors(idx=0, with_vectors=True) == good
+
+
+@pytest.mark.parametrize("bad_value", [float("inf"), float("-inf")])
+def test_infinite_dense_vector_rejected(bad_value: float) -> None:
+    # an infinite cosine vector used to be stored as NaNs after normalization
+    collection = LocalCollection(
+        models.CreateCollection(
+            vectors={"d": models.VectorParams(size=3, distance=models.Distance.COSINE)}
+        )
+    )
+    with pytest.raises(ValueError, match="Vector contains NaN or infinite values"):
+        collection.upsert([models.PointStruct(id=1, vector={"d": [bad_value, 2.0, 3.0]})])
+    assert_internally_consistent(collection)
+    assert len(collection.search(query_vector=("d", GOOD_VECTOR), limit=10)) == 0
+
+    multivector_collection = LocalCollection(
+        models.CreateCollection(
+            vectors={
+                "m": models.VectorParams(
+                    size=3,
+                    distance=models.Distance.DOT,
+                    multivector_config=models.MultiVectorConfig(
+                        comparator=models.MultiVectorComparator.MAX_SIM
+                    ),
+                )
+            }
+        )
+    )
+    with pytest.raises(ValueError, match="Vector contains NaN or infinite values"):
+        multivector_collection.upsert(
+            [models.PointStruct(id=1, vector={"m": [[bad_value, 2.0, 3.0]]})]
+        )
+
+
+def test_non_finite_outer_query_rejected_when_prefetch_empty() -> None:
+    # the empty-candidate shortcut used to return [] without validating the query
+    collection = LocalCollection(
+        models.CreateCollection(
+            vectors={"d": models.VectorParams(size=3, distance=models.Distance.COSINE)}
+        )
+    )
+    collection.upsert([models.PointStruct(id=1, vector={"d": GOOD_VECTOR})])
+    empty_prefetch = models.Prefetch(
+        query=GOOD_VECTOR,
+        using="d",
+        filter=models.Filter(
+            must=[models.FieldCondition(key="x", match=models.MatchValue(value="nope"))]
+        ),
+    )
+    with pytest.raises(ValueError, match="Vector contains NaN or infinite values"):
+        collection.query_points(
+            query=[float("inf"), 2.0, 3.0], using="d", prefetch=empty_prefetch, limit=5
+        )
+    # a valid query still gets the empty result
+    result = collection.query_points(query=GOOD_VECTOR, using="d", prefetch=empty_prefetch, limit=5)
+    assert result.points == []
+    # a large but finite query is valid too: it must not overflow to
+    # infinity in the validation check
+    result = collection.query_points(
+        query=[1e40, 2.0, 3.0], using="d", prefetch=empty_prefetch, limit=5
+    )
+    assert result.points == []
+    # a ragged query is rejected instead of silently returning []
+    with pytest.raises(ValueError, match="query vector has an invalid shape"):
+        collection.query_points(
+            query=[[float("inf")], [1.0, 2.0]], using="d", prefetch=empty_prefetch, limit=5
+        )
+    # structured outer queries are validated too, not just plain vectors
+    bad_vector = [float("inf"), 2.0, 3.0]
+    structured_queries = [
+        models.RecommendQuery(recommend=models.RecommendInput(positive=[bad_vector])),
+        models.DiscoverQuery(
+            discover=models.DiscoverInput(target=bad_vector, context=[])
+        ),
+        models.ContextQuery(
+            context=models.ContextPair(positive=bad_vector, negative=GOOD_VECTOR)
+        ),
+        models.RelevanceFeedbackQuery(
+            relevance_feedback=models.RelevanceFeedbackInput(
+                target=GOOD_VECTOR,
+                feedback=[models.FeedbackItem(example=bad_vector, score=1.0)],
+                strategy=models.NaiveFeedbackStrategy(
+                    naive=models.NaiveFeedbackStrategyParams(a=0.5, b=1.0, c=0.7)
+                ),
+            )
+        ),
+    ]
+    for structured_query in structured_queries:
+        with pytest.raises(ValueError, match="Vector contains NaN or infinite values"):
+            collection.query_points(
+                query=structured_query, using="d", prefetch=empty_prefetch, limit=5
+            )
