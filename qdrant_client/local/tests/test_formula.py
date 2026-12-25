@@ -55,7 +55,9 @@ def test_evaluate_variable_rejects_negative_score_index() -> None:
 
 
 def _pow(
-    base: models.Expression, exponent: models.Expression, payload: models.Payload | None = None
+    base: models.Expression,
+    exponent: models.Expression,
+    payload: models.Payload | None = None,
 ) -> float:
     expression = models.PowExpression(pow=models.PowParams(base=base, exponent=exponent))
     return evaluate_expression(expression, 1, [], payload or {}, {}, {})
@@ -107,7 +109,9 @@ def test_try_extract_payload_value() -> None:
 
 
 @pytest.mark.parametrize(
-    "total,index,reported", [(0, 0, "total"), (2, 5, "index")], ids=["zero_total", "big_index"]
+    "total,index,reported",
+    [(0, 0, "total"), (2, 5, "index")],
+    ids=["zero_total", "big_index"],
 )
 @pytest.mark.parametrize("nested", [False, True], ids=["condition", "filter"])
 def test_formula_rejects_invalid_slice(
@@ -136,3 +140,45 @@ def test_formula_rejects_invalid_slice(
             prefetch=models.Prefetch(query=[1.0, 1.0]),
             query=models.FormulaQuery(formula=models.SumExpression(sum=["$score", condition])),
         )
+
+
+@pytest.mark.parametrize(
+    "expression,payload",
+    [
+        (models.SqrtExpression(sqrt=math.inf), {}),
+        (models.SqrtExpression(sqrt="x"), {"x": 10**400}),
+        (models.ExpExpression(exp=math.inf), {}),
+        (models.ExpExpression(exp=math.nan), {}),
+        (models.ExpExpression(exp=1000.0), {}),
+        (models.Log10Expression(log10=math.inf), {}),
+        (models.LnExpression(ln=math.inf), {}),
+        (
+            models.DivExpression(
+                div=models.DivParams(left=1.0, right=models.ExpExpression(exp=math.inf))
+            ),
+            {},
+        ),
+        (
+            models.DivExpression(
+                div=models.DivParams(left=1.0, right=models.LnExpression(ln=math.inf))
+            ),
+            {},
+        ),
+    ],
+    ids=[
+        "sqrt_inf",
+        "sqrt_huge_int",
+        "exp_inf",
+        "exp_nan",
+        "exp_overflow",
+        "log10_inf",
+        "ln_inf",
+        "div_by_exp_inf",
+        "div_by_ln_inf",
+    ],
+)
+def test_math_expressions_reject_non_finite_results(
+    expression: models.Expression, payload: models.Payload
+) -> None:
+    with pytest.raises(ValueError, match="non-finite"):
+        evaluate_expression(expression, 1, [], payload, {}, {})
