@@ -252,6 +252,9 @@ def calculate_sparse_context_scores(
 def calculate_sparse_recommend_best_scores(
     query: SparseRecoQuery, vectors: list[SparseVector]
 ) -> types.NumpyArray:
+    if not query.positive and not query.negative:
+        return np.zeros(len(vectors), dtype=np.float32)
+
     def get_best_scores(examples: list[SparseVector]) -> types.NumpyArray:
         vector_count = len(vectors)
 
