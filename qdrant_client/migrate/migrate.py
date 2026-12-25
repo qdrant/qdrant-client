@@ -32,6 +32,15 @@ def migrate(
     ):
         raise ValueError("Migration of collections with custom shards is not supported yet")
 
+    # Recreating collections cannot resolve a name reserved by an alias.
+    if collection_names:
+        aliases = {alias.alias_name for alias in dest_client.get_aliases().aliases}
+        conflicts = aliases.intersection(collection_names)
+        if conflicts:
+            raise ValueError(
+                f"Collection names conflict with destination aliases: {sorted(conflicts)}"
+            )
+
     collisions = _find_collisions(dest_client, collection_names)
     absent_dest_collections = set(collection_names) - set(collisions)
 
