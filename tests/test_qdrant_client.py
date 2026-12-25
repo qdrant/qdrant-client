@@ -266,6 +266,27 @@ def test_client_init():
     assert client.init_options["verify"] is ssl_context
 
 
+def test_user_agent_header_stripped_from_rest_and_grpc():
+    from qdrant_client import AsyncQdrantClient
+
+    for client_cls in (QdrantClient, AsyncQdrantClient):
+        client = client_cls(
+            url="http://localhost:6333",
+            headers={
+                "user-agent": "custom-lower",
+                "User-Agent": "custom-mixed",
+                "X-Custom": "keep",
+            },
+            check_compatibility=False,
+        )
+        remote = client._client
+        assert remote._rest_headers["X-Custom"] == "keep"
+        assert remote._rest_headers["User-Agent"].startswith("python-client/")
+        assert [k for k in remote._rest_headers if k.lower() == "user-agent"] == ["User-Agent"]
+        assert [k for k, _ in remote._grpc_headers if k.lower() == "user-agent"] == []
+        assert ("X-Custom", "keep") in remote._grpc_headers
+
+
 @pytest.mark.parametrize("prefer_grpc", [False, True])
 @pytest.mark.parametrize("parallel", [1, 2])
 def test_point_upload(prefer_grpc, parallel):

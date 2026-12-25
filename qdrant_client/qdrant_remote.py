@@ -206,6 +206,11 @@ class QdrantRemote(QdrantBase):
                 for key, value in self._rest_headers.items()
                 if key.lower() != "user-agent"
             }
+            self._grpc_headers = [
+                (key, value)
+                for key, value in self._grpc_headers
+                if key.lower() != "user-agent"
+            ]
 
         if grpc_options is not None and "grpc.primary_user_agent" in grpc_options:
             show_warning_once(
