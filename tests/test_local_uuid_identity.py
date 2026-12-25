@@ -313,3 +313,27 @@ async def test_async_client_shares_uuid_identity():
         assert (await client.count("points")).count == 0
     finally:
         await client.close()
+
+
+def test_facet_keeps_noncanonical_uuid_like_strings():
+    """Facet values that only look UUID-like must not be canonicalised."""
+    values = [
+        "11112222-33334444-55556666-77778888",
+        "1111-2222-3333-4444-5555-6666-7777-8888",
+        "11112222333344445555666677778888",
+    ]
+    with closing(QdrantClient(":memory:")) as client:
+        client.create_collection("points", vectors_config={})
+        client.upsert(
+            "points",
+            [
+                models.PointStruct(id=idx, vector={}, payload={"sku": value})
+                for idx, value in enumerate(values, start=1)
+            ],
+        )
+        hits = client.facet("points", key="sku").hits
+    assert {(hit.value, hit.count) for hit in hits} == {
+        (values[0], 1),
+        (values[1], 1),
+        ("11112222-3333-4444-5555-666677778888", 1),
+    }
