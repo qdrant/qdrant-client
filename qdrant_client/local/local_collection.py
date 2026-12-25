@@ -1140,7 +1140,7 @@ class LocalCollection:
                     isinstance(query, models.FusionQuery) and query.fusion == models.Fusion.RRF
                 ):
                     score_threshold = float(np.float32(score_threshold))
-                fused = [p for p in fused if p.score >= score_threshold]
+                fused = [p for p in fused if p.score > score_threshold]
 
             # Fetch payload and vectors
             ids = [point.id for point in fused]
@@ -1166,7 +1166,7 @@ class LocalCollection:
             rescored = [
                 point
                 for point in rescored
-                if score_threshold is None or point.score >= score_threshold
+                if score_threshold is None or point.score > score_threshold
             ]
 
             return rescored[offset:]

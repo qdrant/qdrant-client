@@ -45,6 +45,12 @@ class QdrantClient(QdrantFastembedMixin):
 
         - :class:`qdrant_client.async_qdrant_client`
 
+    .. note::
+        Don't share a client between processes. If your application forks (e.g. `multiprocessing` with
+        the `fork` start method), create a new client in each child process. A client used before the fork
+        shares its connections with the child, so requests can fail, hang, or return a response to
+        another process's request.
+
     Args:
         location:
             If `":memory:"` - use in-memory Qdrant instance.
@@ -78,7 +84,8 @@ class QdrantClient(QdrantFastembedMixin):
         cloud_inference: If `true` - do inference of `models.Document` and other models in Qdrant Cloud. Default: `False`.
         local_inference_batch_size: inference batch size used by fastembed when using local inference with `models.Document` and other models.
         pool_size: connection pool size, Default: None. Default value for gRPC connection pool is 3, rest default is
-            inherited from `httpx` (default: 100)
+            inherited from `httpx` (default: 100). REST ignores it for `localhost` and `127.0.0.1`, where connections
+            are not limited or reused by default, pass `limits` instead to change that.
         headers: Custom headers to send with every request.
         **kwargs: Additional arguments passed directly into REST client initialization
     """
