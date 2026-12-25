@@ -56,6 +56,13 @@ def distribution_based_score_fusion(
         if len(response) == 1:
             return [0.5]
 
+        # Check for identical scores before computing the variance: the mean
+        # of identical floats is not always exact (e.g. three 0.7 scores give
+        # 0.6999999999999998), so the resulting tiny variance would bypass a
+        # zero-variance check and normalize the tied scores away from 0.5.
+        if all(point.score == response[0].score for point in response):
+            return [0.5] * len(response)
+
         mean = sum(point.score for point in response) / len(response)
         variance = sum((point.score - mean) ** 2 for point in response) / (len(response) - 1)
         if variance == 0:
