@@ -815,10 +815,17 @@ class LocalCollection:
                     f"expected dim: {expected_dim}, got {vector.shape[-1]}"
                 )
 
+        mask = self._payload_and_non_deleted_mask(query_filter, vector_name=name)
+        candidate_indices = None
         if isinstance(query_vector, np.ndarray):
             if len(query_vector.shape) == 1:
                 scores = calculate_distance(query_vector, vectors, distance)
             else:
+                # MaxSim scores each document separately. Restrict it to the filter
+                # or prefetch candidates and map their scores back to collection rows.
+                if not mask.all():
+                    candidate_indices = np.flatnonzero(mask)
+                    vectors = [vectors[i] for i in candidate_indices]
                 scores = calculate_multi_distance(query_vector, vectors, distance)
         elif isinstance(query_vector, RecoQuery):
             if query_vector.strategy == models.RecommendStrategy.BEST_SCORE:
@@ -894,8 +901,6 @@ class LocalCollection:
         else:
             raise (ValueError(f"Unsupported query vector type {type(query_vector)}"))
 
-        mask = self._payload_and_non_deleted_mask(query_filter, vector_name=name)
-
         # Custom scoring queries (recommend, discovery, context, feedback) produce
         # bigger-is-better scores whatever the distance is, and score_threshold follows the
         # order of the scores, not the one of the distance (as in the server).
@@ -921,14 +926,15 @@ class LocalCollection:
             order = np.argsort(scores)
 
         offset = offset if offset is not None else 0
-        for idx in order:
+        for score_idx in order:
             if len(result) >= limit + offset:
                 break
 
+            idx = candidate_indices[score_idx] if candidate_indices is not None else score_idx
             if not mask[idx]:
                 continue
 
-            score = scores[idx]
+            score = scores[score_idx]
             # skip undefined scores from sparse vectors
             if sparse_scoring and score == -np.inf:
                 continue
