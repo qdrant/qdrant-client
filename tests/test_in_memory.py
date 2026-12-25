@@ -56,6 +56,45 @@ def test_dense_in_memory_key_filter_returns_results(qdrant: QdrantClient):
     assert [r.id for r in search_result] == [4, 2]
 
 
+@pytest.mark.parametrize(
+    ("condition", "expected_ids"),
+    [
+        pytest.param(
+            models.FieldCondition(key="number", range=models.Range(lte=2**53)),
+            [1, 2, 3, 6],
+            id="inclusive-bound",
+        ),
+        pytest.param(
+            models.FieldCondition(key="number", range=models.Range(gt=2**53)),
+            [4],
+            id="exclusive-bound",
+        ),
+        pytest.param(
+            models.FieldCondition(key="number", match=models.MatchValue(value=2**53 + 1)),
+            [3],
+            id="exact-match-keeps-integer-precision",
+        ),
+    ],
+)
+def test_local_numeric_filter_precision(
+    qdrant: QdrantClient, condition: models.FieldCondition, expected_ids: list[int]
+) -> None:
+    qdrant.create_collection("numbers", vectors_config={})
+    boundary = 2**53
+    values = [boundary - 1, boundary, boundary + 1, boundary + 2, True, float(boundary)]
+    qdrant.upsert(
+        "numbers",
+        [
+            models.PointStruct(id=index, vector={}, payload={"number": value})
+            for index, value in enumerate(values, start=1)
+        ],
+    )
+
+    points, _ = qdrant.scroll("numbers", scroll_filter=models.Filter(must=[condition]))
+
+    assert [point.id for point in points] == expected_ids
+
+
 def test_sparse_in_memory_key_filter_returns_results(qdrant: QdrantClient):
     qdrant.create_collection(
         collection_name="test_collection",
