@@ -80,6 +80,27 @@ from qdrant_client.local.order_by import datetime_to_microseconds, to_order_valu
             "2021-01-01 00:00:00-03:00",
             datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone(timedelta(hours=-3))),
         ),
+        # core's timezone-aware parse reads UTC in any case and with or without a space,
+        # and ignores whitespace after the timezone
+        ("2021-01-01 00:00:00 utc", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        ("2021-01-01T00:00:00 Utc", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        ("2021-01-01 00:00:00UTC", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        (" 2021-01-01 00:00:00 UTC\t", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        ("2021-01-01T00:00:00Z ", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        ("2021-01-01T00:00:00z\n", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        (
+            "2021-01-01T00:00:00.5+01:00 ",
+            datetime(2021, 1, 1, 0, 0, 0, 500000, tzinfo=timezone(timedelta(hours=1))),
+        ),
+        # and any whitespace between the time and the timezone
+        ("2021-01-01 00:00:00  +00:00", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        ("2021-01-01T00:00:00\t+00:00", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        ("2021-01-01 00:00:00 Z", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        ("2021-01-01 00:00:00  Z ", datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        (
+            "2021-01-01 00:00:00  +01",
+            datetime(2021, 1, 1, 0, 0, 0, tzinfo=timezone(timedelta(hours=1))),
+        ),
     ],
 )
 def test_parse_dates(date_str: str, expected: datetime):
@@ -92,6 +113,10 @@ def test_parse_dates(date_str: str, expected: datetime):
         # an hour on its own is not an accepted format in core, but the
         # hour-only offset fallback used to complete it into one
         "2021-01-01 00",
+        # core takes no trailing whitespace after a datetime without a timezone
+        "2021-01-01T00:00:00 ",
+        "2021-01-01 ",
+        "2021-01-01 00:00:00 GMT",
         "not a date",
         "",
     ],

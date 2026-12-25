@@ -1,4 +1,10 @@
+import re
 from datetime import datetime, timezone
+
+# a time, any whitespace, then a "Z" or a numeric offset at the very end of the string.
+# Matched against a string with trailing whitespace already stripped; every attempt has to
+# start at a digit followed by ":", so a long whitespace run is not rescanned
+_TIME_THEN_ZONE = re.compile(r"(\d:\d{2}(?:\.\d+)?)\s*([zZ]|[+-]\d{2}(?::?\d{2})?)$")
 
 # These are the formats accepted by qdrant core
 available_formats = [
@@ -26,12 +32,21 @@ def normalize(date_str: str) -> str:
 
     Core skips whitespace ahead of the date, takes a lowercase "z", spells UTC out the way
     chrono's Display does, and keeps up to nanoseconds where "%f" stops at microseconds.
+    Its timezone-aware parse also reads "UTC" in any case, allows any whitespace (or none)
+    between the time and the timezone, and ignores whitespace after the timezone; datetimes
+    without a timezone still may not end in whitespace.
     """
     date_str = date_str.lstrip()
 
-    if date_str.endswith(" UTC"):
-        date_str = date_str[: -len(" UTC")] + "+00:00"
-    elif date_str.endswith("z"):
+    stripped = date_str.rstrip()
+    if stripped[-3:].lower() == "utc":
+        date_str = stripped[:-3].rstrip() + "+00:00"
+    else:
+        zone = _TIME_THEN_ZONE.search(stripped)
+        if zone is not None:
+            date_str = stripped[: zone.start()] + zone.group(1) + zone.group(2)
+
+    if date_str.endswith("z"):
         date_str = date_str[:-1] + "Z"
 
     # microseconds are as fine as datetime gets, so a fraction longer than 6 digits is cut
