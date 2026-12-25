@@ -1,7 +1,7 @@
 import json
 import math
 import uuid
-from collections import OrderedDict, defaultdict
+from collections import defaultdict
 from typing import (
     Any,
     Mapping,
@@ -1465,6 +1465,44 @@ class LocalCollection:
         # dedup keeping the payload order: set() orders str values by the hash seed
         return list(dict.fromkeys(values))
 
+    def _group_points(
+        self,
+        points: Sequence[models.ScoredPoint],
+        group_by: str,
+        limit: int,
+        group_size: int,
+        with_payload: types.WithPayloadInterface,
+    ) -> list[models.PointGroup]:
+        # Results are ranked: the first occurrence of each group fixes its position.
+        # Later points can still fill an existing group, even after reaching the limit.
+        groups: dict[models.GroupId, models.PointGroup] = {}
+        full_groups = 0
+        for point in points:
+            if not isinstance(point.payload, dict):
+                continue
+
+            group_values = self._group_ids(point.payload, group_by)
+            if not group_values:
+                continue
+
+            point.payload = self._process_payload(point.payload, with_payload)
+            for value in group_values:
+                if value not in groups:
+                    if len(groups) >= limit:
+                        continue
+                    groups[value] = models.PointGroup(id=value, hits=[])
+
+                hits = groups[value].hits
+                if len(hits) < group_size:
+                    hits.append(point)
+                    if len(hits) == group_size:
+                        full_groups += 1
+
+            if full_groups == limit:
+                break
+
+        return list(groups.values())
+
     def query_groups(
         self,
         group_by: str,
@@ -1517,28 +1555,9 @@ class LocalCollection:
             search_params=search_params,
         )
 
-        groups = OrderedDict()
-
-        for point in points.points:
-            if not isinstance(point.payload, dict):
-                continue
-
-            group_values = self._group_ids(point.payload, group_by)
-            if group_values is None:
-                continue
-
-            point.payload = self._process_payload(point.payload, with_payload)
-
-            for group_value in group_values:
-                if group_value not in groups:
-                    groups[group_value] = models.PointGroup(id=group_value, hits=[])
-
-                if len(groups[group_value].hits) >= group_size:
-                    continue
-
-                groups[group_value].hits.append(point)
-
-        groups_result: list[models.PointGroup] = list(groups.values())[:limit]
+        groups_result = self._group_points(
+            points.points, group_by, limit, group_size, with_payload
+        )
 
         if isinstance(with_lookup, str):
             with_lookup = models.WithLookup(
@@ -1590,28 +1609,7 @@ class LocalCollection:
             score_threshold=score_threshold,
         )
 
-        groups = OrderedDict()
-
-        for point in points:
-            if not isinstance(point.payload, dict):
-                continue
-
-            group_values = self._group_ids(point.payload, group_by)
-            if group_values is None:
-                continue
-
-            point.payload = self._process_payload(point.payload, with_payload)
-
-            for group_value in group_values:
-                if group_value not in groups:
-                    groups[group_value] = models.PointGroup(id=group_value, hits=[])
-
-                if len(groups[group_value].hits) >= group_size:
-                    continue
-
-                groups[group_value].hits.append(point)
-
-        groups_result: list[models.PointGroup] = list(groups.values())[:limit]
+        groups_result = self._group_points(points, group_by, limit, group_size, with_payload)
 
         if isinstance(with_lookup, str):
             with_lookup = models.WithLookup(
