@@ -88,7 +88,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             raise ValueError(f"Only one of (url, host) can be set. url is {url}, host is {host}")
         if host is not None and (host.startswith("http://") or host.startswith("https://")):
             raise ValueError(
-                f"`host` param is not expected to contain protocol (http:// or https://). Try to use `url` parameter instead."
+                "`host` param is not expected to contain protocol (http:// or https://). Try to use `url` parameter instead."
             )
         elif url:
             if url.startswith("localhost"):
@@ -337,7 +337,7 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                     channel_pool.append(channel)
                 self._grpc_channel_pool = channel_pool
         except Exception as e:
-            raise RuntimeError(f"Error initializing the grpc connection(s): {e}")
+            raise RuntimeError(f"Error initializing the grpc connection(s): {e}") from e
 
     def _init_grpc_points_client(self) -> None:
         self._init_grpc_channel()
