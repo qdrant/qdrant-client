@@ -15,7 +15,7 @@ from qdrant_client.uploader.grpc_uploader import (
     upload_batch_grpc,
 )
 from qdrant_client.uploader.rest_uploader import RestBatchUploader, batch_to_points, upload_batch
-from qdrant_client.uploader.uploader import BaseUploader
+from qdrant_client.uploader.uploader import BaseUploader, iter_batch
 
 
 @pytest.mark.parametrize("prefer_grpc", [False, True])
@@ -179,3 +179,30 @@ def test_grpc_uploader_rejects_unknown_named_vectors(value: Any) -> None:
     # used to be skipped, uploading the point without the vector
     with pytest.raises(ValueError, match="invalid VectorStruct model: vector 'dense'"):
         convert_vector_struct({"dense": value, "sparse": sparse})
+
+
+@pytest.mark.parametrize("batch_size", [0, -1])
+def test_iter_batch_rejects_non_positive_batch_size(batch_size: int) -> None:
+    with pytest.raises(ValueError, match="batch_size"):
+        iter_batch([1, 2, 3], batch_size)
+
+
+@pytest.mark.parametrize("batch_size", [0, -1])
+def test_upload_rejects_non_positive_batch_size(batch_size: int) -> None:
+    # nothing listens on this port, the check has to fire before any request
+    client = QdrantClient(url="http://localhost:1", check_compatibility=False)
+
+    with pytest.raises(ValueError, match="batch_size"):
+        client.upload_points(
+            "test_collection",
+            [models.PointStruct(id=1, vector=[0.1])],
+            batch_size=batch_size,
+            parallel=2,
+        )
+
+    with pytest.raises(ValueError, match="batch_size"):
+        client.upload_collection(
+            "test_collection",
+            np.array([[0.1, 0.2]]),
+            batch_size=batch_size,
+        )

@@ -10,11 +10,7 @@ from qdrant_client.http.models import ExtendedPointId
 from qdrant_client.parallel_processor import Worker
 
 
-def iter_batch(iterable: Iterable | Generator, size: int) -> Iterable:
-    """
-    >>> list(iter_batch([1,2,3,4,5], 3))
-    [[1, 2, 3], [4, 5]]
-    """
+def _iter_batch(iterable: Iterable | Generator, size: int) -> Iterable:
     source_iter = iter(iterable)
     while source_iter:
         b = list(islice(source_iter, size))
@@ -23,9 +19,29 @@ def iter_batch(iterable: Iterable | Generator, size: int) -> Iterable:
         yield b
 
 
+def iter_batch(iterable: Iterable | Generator, size: int) -> Iterable:
+    """
+    >>> list(iter_batch([1,2,3,4,5], 3))
+    [[1, 2, 3], [4, 5]]
+    """
+    if size < 1:
+        raise ValueError(f"batch_size must be at least 1, got {size}")
+    return _iter_batch(iterable, size)
+
+
 class BaseUploader(Worker, ABC):
     @classmethod
     def iterate_records_batches(
+        cls,
+        records: Iterable[Record | types.PointStruct],
+        batch_size: int,
+    ) -> Iterable:
+        if batch_size < 1:
+            raise ValueError(f"batch_size must be at least 1, got {batch_size}")
+        return cls._iterate_records_batches(records, batch_size)
+
+    @classmethod
+    def _iterate_records_batches(
         cls,
         records: Iterable[Record | types.PointStruct],
         batch_size: int,
@@ -43,6 +59,18 @@ class BaseUploader(Worker, ABC):
 
     @classmethod
     def iterate_batches(
+        cls,
+        vectors: dict[str, types.NumpyArray] | types.NumpyArray | Iterable[types.VectorStruct],
+        payload: Iterable[dict] | None,
+        ids: Iterable[ExtendedPointId] | None,
+        batch_size: int,
+    ) -> Iterable:
+        if batch_size < 1:
+            raise ValueError(f"batch_size must be at least 1, got {batch_size}")
+        return cls._iterate_batches(vectors, payload, ids, batch_size)
+
+    @classmethod
+    def _iterate_batches(
         cls,
         vectors: dict[str, types.NumpyArray] | types.NumpyArray | Iterable[types.VectorStruct],
         payload: Iterable[dict] | None,
