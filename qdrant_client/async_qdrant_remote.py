@@ -91,7 +91,10 @@ class AsyncQdrantRemote(AsyncQdrantBase):
                 f"`host` param is not expected to contain protocol (http:// or https://). Try to use `url` parameter instead."
             )
         elif url:
-            if url.startswith("localhost"):
+            scheme_sep = url.find("://")
+            path_sep = url.find("/")
+            has_scheme = scheme_sep != -1 and (path_sep == -1 or scheme_sep < path_sep)
+            if not has_scheme and (not url.startswith("//")):
                 url = f"//{url}"
             parsed_url: Url = parse_url(url)
             self._host, self._port = (parsed_url.host, parsed_url.port)

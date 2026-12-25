@@ -100,9 +100,13 @@ class QdrantRemote(QdrantBase):
             )
 
         elif url:
-            if url.startswith("localhost"):
-                # Handle for a special case when url is localhost:port
-                # Which is not parsed correctly by urllib
+            # urllib3.parse_url reads a single-label host:port such as "qdrant:6333"
+            # as scheme="qdrant" and path="6333". Prefix "//" when the scheme is
+            # omitted so the host is parsed as the authority.
+            scheme_sep = url.find("://")
+            path_sep = url.find("/")
+            has_scheme = scheme_sep != -1 and (path_sep == -1 or scheme_sep < path_sep)
+            if not has_scheme and not url.startswith("//"):
                 url = f"//{url}"
 
             parsed_url: Url = parse_url(url)
