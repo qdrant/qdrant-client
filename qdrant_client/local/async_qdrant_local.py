@@ -14,6 +14,7 @@ import itertools
 import json
 import os
 import shutil
+import sqlite3
 import uuid
 from copy import deepcopy
 from io import TextIOWrapper
@@ -33,6 +34,7 @@ from qdrant_client.local.local_collection import (
     to_jsonable_python,
 )
 from qdrant_client.local.payload_value_setter import merge_payload
+from qdrant_client.local.persistence import STORAGE_FILE_NAME
 
 META_INFO_FILENAME = "meta.json"
 INVALID_NAME_CHARS = ("<", ">", ":", '"', "/", "\\", "|", "?", "*", "\x00", "\x1f")
@@ -925,16 +927,28 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         if self.closed:
             raise RuntimeError("QdrantLocal instance is closed. Please create a new instance.")
         existed = collection_name in self.collections
-        _collection = self.collections.pop(collection_name, None)
-        del _collection
+        collection_path = self._collection_path(collection_name)
+        if collection_path is not None:
+            if existed:
+                try:
+                    self.collections[collection_name].close()
+                except sqlite3.ProgrammingError:
+                    pass
+            try:
+                shutil.rmtree(collection_path)
+            except OSError:
+                try:
+                    os.stat(os.path.join(collection_path, STORAGE_FILE_NAME))
+                except FileNotFoundError:
+                    pass
+                else:
+                    raise
+        self.collections.pop(collection_name, None)
         self.aliases = {
             alias_name: name
             for alias_name, name in self.aliases.items()
             if name != collection_name
         }
-        collection_path = self._collection_path(collection_name)
-        if collection_path is not None:
-            shutil.rmtree(collection_path, ignore_errors=True)
         self._save()
         return existed
 
