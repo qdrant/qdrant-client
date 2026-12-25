@@ -1,3 +1,4 @@
+import json
 import os
 import pickle
 import random
@@ -14,6 +15,7 @@ import pytest
 from qdrant_client import QdrantClient
 import qdrant_client.http.models as rest
 from qdrant_client._pydantic_compat import construct
+from qdrant_client.local import qdrant_local
 from qdrant_client.local.persistence import CollectionPersistence
 from tests.fixtures.points import generate_random_sparse_vector_list
 
@@ -647,6 +649,60 @@ def test_stored_point_cannot_run_code(tmp_path):
     with pytest.raises(pickle.UnpicklingError, match="mkdir"):
         QdrantClient(path=str(path))
     assert not marker.exists()
+
+
+def test_refused_client_leaves_the_storage_alone(tmp_path):
+    """A client refused because the folder is in use must not open its collections first.
+
+    Regression: the lock was taken last, and opening a collection removes outdated copies of
+    points, here from the storage of the client that is using the folder.
+    """
+    collection_dir = tmp_path / "collection" / "points"
+    point = rest.PointStruct(id=1, vector=[1.0, 0.0])
+    with closing(QdrantClient(path=str(tmp_path))) as client:
+        client.create_collection(
+            "points", vectors_config=rest.VectorParams(size=2, distance=rest.Distance.DOT)
+        )
+        client.upsert("points", [point])
+        # a copy of the same point under another key
+        insert_raw_point(collection_dir, 2, pickle.dumps(point))
+
+        with pytest.raises(RuntimeError, match="already accessed by another instance"):
+            QdrantClient(path=str(tmp_path))
+        with closing(sqlite3.connect(collection_dir / "storage.sqlite")) as storage:
+            assert storage.execute("SELECT COUNT(*) FROM points").fetchone() == (2,)
+
+
+def test_failed_load_releases_the_lock(tmp_path):
+    """A storage that failed to load must be free again, even while the exception is kept."""
+    QdrantClient(path=str(tmp_path)).close()
+    meta_path = tmp_path / "meta.json"
+    meta = meta_path.read_text()
+    meta_path.write_text("{")
+    with pytest.raises(json.JSONDecodeError) as error:
+        QdrantClient(path=str(tmp_path))
+
+    meta_path.write_text(meta)
+    QdrantClient(path=str(tmp_path)).close()
+    assert error.tb is not None  # its frames refer to the client that failed to load
+
+
+def test_failed_first_save_leaves_no_meta_file(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    """Regression: an empty `meta.json` was left behind, and no client could open the folder."""
+
+    def open_on_full_disk(path, mode="r"):
+        file = open(path, mode)
+        if "meta.json" in path and mode == "w":
+            file.close()
+            return open(path)  # not writable, so writing raises an OSError
+        return file
+
+    with monkeypatch.context() as patch:
+        patch.setattr(qdrant_local, "open", open_on_full_disk, raising=False)
+        with pytest.raises(OSError):
+            QdrantClient(path=str(tmp_path))
+
+    QdrantClient(path=str(tmp_path)).close()
 
 
 @pytest.mark.parametrize("protocol", [3, pickle.HIGHEST_PROTOCOL])
