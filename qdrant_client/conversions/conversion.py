@@ -4443,6 +4443,9 @@ class RestToGrpc:
             return grpc.Query(dbsf=grpc.Dbsf(weights=model.dbsf.weights))
 
         if isinstance(model, rest.RrfQuery):
+            # A repeated field cannot distinguish an empty list from omitted weights.
+            if model.rrf.weights == []:
+                raise ValueError("RRF weights must not be empty")
             rrf = grpc.Rrf()
             if model.rrf.k is not None:
                 rrf.k = model.rrf.k
