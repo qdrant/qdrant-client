@@ -964,3 +964,36 @@ def test_convert_collection_info_points_count_presence():
     round_tripped = RestToGrpc.convert_collection_info(GrpcToRest.convert_collection_info(zero))
     assert round_tripped.HasField("points_count")
     assert round_tripped.points_count == 0
+
+
+def test_convert_collection_config_wal_config_presence():
+    from qdrant_client import grpc
+    from qdrant_client.conversions.conversion import GrpcToRest, RestToGrpc
+
+    absent = grpc.CollectionConfig(
+        params=grpc.CollectionParams(shard_number=1),
+        hnsw_config=grpc.HnswConfigDiff(m=16, ef_construct=100, full_scan_threshold=10000),
+        optimizer_config=grpc.OptimizersConfigDiff(default_segment_number=2),
+    )
+    assert not absent.HasField("wal_config")
+
+    rest_absent = GrpcToRest.convert_collection_config(absent)
+    assert rest_absent.wal_config is None
+
+    round_tripped_absent = RestToGrpc.convert_collection_config(rest_absent)
+    assert not round_tripped_absent.HasField("wal_config")
+
+    present = grpc.CollectionConfig()
+    present.CopyFrom(absent)
+    present.wal_config.CopyFrom(grpc.WalConfigDiff(wal_capacity_mb=32, wal_segments_ahead=0))
+    assert present.HasField("wal_config")
+
+    rest_present = GrpcToRest.convert_collection_config(present)
+    assert rest_present.wal_config is not None
+    assert rest_present.wal_config.wal_capacity_mb == 32
+    assert rest_present.wal_config.wal_segments_ahead == 0
+
+    round_tripped_present = RestToGrpc.convert_collection_config(rest_present)
+    assert round_tripped_present.HasField("wal_config")
+    assert round_tripped_present.wal_config.wal_capacity_mb == 32
+    assert round_tripped_present.wal_config.wal_segments_ahead == 0

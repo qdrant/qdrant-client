@@ -1,4 +1,5 @@
 from copy import deepcopy
+from typing import Any
 
 import pytest
 
@@ -575,3 +576,35 @@ def test_recreate_collection(remote_client: QdrantClient):
     assert_recreated_unchanged(
         collection_before_migrate, remote_client.get_collection(collection_name)
     )
+
+
+def test_migrate_collection_without_wal_config(
+    local_client: QdrantClient,
+    second_local_client: QdrantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    collection_name = "no_wal_collection"
+    local_client.create_collection(
+        collection_name,
+        vectors_config=models.VectorParams(size=4, distance=models.Distance.COSINE),
+    )
+    local_client.upsert(
+        collection_name,
+        points=[models.PointStruct(id=1, vector=[0.1, 0.2, 0.3, 0.4], payload={"k": "v"})],
+    )
+
+    original_get_collection = local_client._client.get_collection
+
+    def get_collection_without_wal(collection_name: str, **kwargs: Any) -> models.CollectionInfo:
+        info = original_get_collection(collection_name=collection_name, **kwargs)
+        info.config.wal_config = None
+        return info
+
+    monkeypatch.setattr(local_client._client, "get_collection", get_collection_without_wal)
+
+    local_client.migrate(second_local_client, collection_names=[collection_name])
+
+    records, _ = second_local_client.scroll(collection_name, with_vectors=True)
+    assert len(records) == 1
+    assert records[0].id == 1
+    assert records[0].payload == {"k": "v"}
