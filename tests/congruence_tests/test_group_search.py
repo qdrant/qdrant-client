@@ -399,6 +399,14 @@ def test_group_search_value_types():
         models.PointStruct(id=9, vector=[9.0, 0.0], payload={"a": [2, True]}),
         models.PointStruct(id=10, vector=[10.0, 0.0], payload={"a": [3, None]}),
         models.PointStruct(id=11, vector=[11.0, 0.0], payload={"a": [4, 5]}),
+        models.PointStruct(id=12, vector=[12.0, 0.0], payload={"a": -(2**63) - 1}),
+        models.PointStruct(id=13, vector=[13.0, 0.0], payload={"a": -(2**63)}),
+        models.PointStruct(id=14, vector=[14.0, 0.0], payload={"a": 2**63 - 1}),
+        models.PointStruct(id=15, vector=[15.0, 0.0], payload={"a": 2**63}),
+        models.PointStruct(id=16, vector=[16.0, 0.0], payload={"a": 2**64 - 1}),
+        models.PointStruct(id=17, vector=[17.0, 0.0], payload={"a": 2**64}),
+        models.PointStruct(id=18, vector=[18.0, 0.0], payload={"a": [6, 2**64]}),
+        models.PointStruct(id=19, vector=[19.0, 0.0], payload={"a": [7, -(2**63) - 1]}),
     ]
     # bools (1, 3), a float (6), a null (7) and a missing key (8) form no group. Points 9 and
     # 10 are dropped as a whole, values 2 and 3 included, because one unsupported value in the
@@ -411,6 +419,11 @@ def test_group_search_value_types():
         (int, 4, (11,)),
         (int, 5, (11,)),
         (str, "1", (5,)),
+        # Integer group ids must fit either i64 or u64, including both endpoints.
+        (int, -(2**63), (13,)),
+        (int, 2**63 - 1, (14,)),
+        (int, 2**63, (15,)),
+        (int, 2**64 - 1, (16,)),
     }
 
     vectors_config = models.VectorParams(size=2, distance=models.Distance.DOT)
