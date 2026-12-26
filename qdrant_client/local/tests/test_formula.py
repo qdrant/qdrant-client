@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from qdrant_client import QdrantClient
+from qdrant_client.local.local_collection import LocalCollection
 from qdrant_client.http import models
 from qdrant_client.hybrid.formula import (
     evaluate_expression,
@@ -136,3 +137,72 @@ def test_formula_rejects_invalid_slice(
             prefetch=models.Prefetch(query=[1.0, 1.0]),
             query=models.FormulaQuery(formula=models.SumExpression(sum=["$score", condition])),
         )
+
+
+@pytest.mark.parametrize(
+    "offset, threshold, expected",
+    [
+        (0, None, [(1, 2.0), (7, 1.0)]),
+        (1, None, [(7, 1.0), (3, 1.0)]),
+        (3, None, [(9, 1.0)]),
+        (4, None, []),
+        (0, 1.0, [(1, 2.0)]),
+        (1, 1.0, []),
+        (1, 2.0, []),
+    ],
+)
+def test_formula_rerank_keeps_prefetch_order_and_projects_only_selected_vectors(
+    monkeypatch: pytest.MonkeyPatch,
+    offset: int,
+    threshold: float | None,
+    expected: list[tuple[int, float]],
+) -> None:
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        "chunks", vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT)
+    )
+    client.upsert(
+        "chunks",
+        points=[
+            models.PointStruct(
+                id=i,
+                vector=[float(x), float(y)],
+                payload={"boost": boost, "source": {"line": i}},
+            )
+            for i, x, y, boost in [(7, 4, 1, 1), (3, 3, 2, 1), (9, 2, 3, 1), (1, 1, 4, 2)]
+        ],
+    )
+
+    # Count vector conversions, ignoring the prefetch reads that request no vectors.
+    projected: list[models.ExtendedPointId] = []
+    get_vectors = LocalCollection._get_vectors
+
+    def track_vectors(
+        self: LocalCollection, idx: int, with_vectors: models.WithVector | None = False
+    ) -> models.VectorStruct | None:
+        if with_vectors:
+            projected.append(self.ids_inv[idx])
+        return get_vectors(self, idx, with_vectors)
+
+    monkeypatch.setattr(LocalCollection, "_get_vectors", track_vectors)
+    hits = client.query_points(
+        "chunks",
+        prefetch=[
+            models.Prefetch(query=[1.0, 0.0], limit=3),
+            models.Prefetch(query=[0.0, 1.0], limit=3),
+        ],
+        query=models.FormulaQuery(formula="boost"),
+        limit=2,
+        offset=offset,
+        score_threshold=threshold,
+        with_payload=["source"],
+        with_vectors=True,
+    ).points
+    # The last candidate wins. Tied points keep their prefetch order across pages.
+    assert [(hit.id, hit.score) for hit in hits] == expected
+    assert projected == [point_id for point_id, _ in expected]
+    if offset == 0:
+        assert hits[0].vector == [1.0, 4.0]
+        assert hits[0].payload == {"source": {"line": 1}}
+        hits[0].payload["source"]["line"] = 99
+        assert client.retrieve("chunks", [1])[0].payload == {"boost": 2, "source": {"line": 1}}

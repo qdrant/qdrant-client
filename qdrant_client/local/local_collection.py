@@ -1,3 +1,4 @@
+import heapq
 import json
 import math
 import uuid
@@ -1150,22 +1151,15 @@ class LocalCollection:
             return fused[offset:]
 
         elif isinstance(query, models.FormulaQuery):
-            # Re-score with formula
-            rescored = self._rescore_with_formula(
+            return self._rescore_with_formula(
                 query=query,
                 prefetches_results=sources,
-                limit=limit + offset,
+                limit=limit,
+                offset=offset,
+                score_threshold=score_threshold,
                 with_payload=with_payload,
                 with_vectors=with_vectors,
             )
-
-            rescored = [
-                point
-                for point in rescored
-                if score_threshold is None or point.score > score_threshold
-            ]
-
-            return rescored[offset:]
         else:
             # Re-score with vector
             sources_ids = set()
@@ -2720,6 +2714,8 @@ class LocalCollection:
         query: models.FormulaQuery,
         prefetches_results: list[list[models.ScoredPoint]],
         limit: int,
+        offset: int,
+        score_threshold: float | None,
         with_payload: types.WithPayloadInterface,
         with_vectors: types.WithVector,
     ) -> list[models.ScoredPoint]:
@@ -2737,11 +2733,11 @@ class LocalCollection:
             point.id for prefetch in prefetches_results for point in prefetch
         )
 
-        # Evaluate formula for each point
-        rescored: list[models.ScoredPoint] = []
+        # Score every candidate, but only copy the requested payloads and vectors for the top hits.
+        rescored: list[tuple[float, ExtendedPointId]] = []
         for point_id in points_to_rescore:
             internal_id = self.ids[point_id]
-            payload = self._get_payload(internal_id, True) or {}
+            payload = self._get_payload(internal_id, True, return_copy=False) or {}
             has_vector = self._calculate_has_vector(internal_id)
             score = evaluate_expression(
                 expression=query.formula,
@@ -2757,19 +2753,26 @@ class LocalCollection:
                 score_f32 = np.float32(score)
                 if not np.isfinite(score_f32):
                     raise_non_finite_error(f"{score} as f32 = {score_f32}")
-            point = construct(
-                models.ScoredPoint,
-                id=point_id,
-                score=float(score_f32),
-                version=0,
-                payload=self._get_payload(internal_id, with_payload),
-                vector=self._get_vectors(internal_id, with_vectors),
+            score = float(score_f32)
+            if score_threshold is None or score > score_threshold:
+                rescored.append((score, point_id))
+
+        # Key only on score so equal scores retain the first-seen prefetch order.
+        top = heapq.nlargest(limit + offset, rescored, key=lambda item: item[0])
+        results = []
+        for score, point_id in top[offset:]:
+            internal_id = self.ids[point_id]
+            results.append(
+                construct(
+                    models.ScoredPoint,
+                    id=point_id,
+                    score=score,
+                    version=0,
+                    payload=self._get_payload(internal_id, with_payload),
+                    vector=self._get_vectors(internal_id, with_vectors),
+                )
             )
-            rescored.append(point)
-
-        rescored.sort(key=lambda x: x.score, reverse=True)
-
-        return rescored[:limit]
+        return results
 
     def _relevance_feedback(
         self,
