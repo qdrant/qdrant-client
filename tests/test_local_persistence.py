@@ -598,6 +598,27 @@ def test_reopened_collection_holds_the_same_vectors(tmp_path):
     client.close()
 
 
+def test_load_yields_points_before_finishing_the_sqlite_scan(tmp_path):
+    with closing(CollectionPersistence(str(tmp_path))) as persistence:
+        for point_id in range(3):
+            persistence.persist(rest.PointStruct(id=point_id, vector={}))
+
+        points = iter(persistence.load())
+        assert next(points).id == 2
+
+        # With fetchall(), SQLite has already finished by the first yield.
+        steps = 0
+
+        def count_step() -> int:
+            nonlocal steps
+            steps += 1
+            return 0
+
+        persistence.storage.set_progress_handler(count_step, 1)
+        assert [point.id for point in points] == [1, 0]
+        assert steps > 0
+
+
 def test_collection_metadata_is_stored_as_json(tmp_path):
     """Datetimes in metadata used to break saving `meta.json`, the server stores them as strings."""
     client = QdrantClient(path=str(tmp_path))

@@ -181,7 +181,7 @@ class CollectionPersistence:
         self._legacy_keys = {}
         loaded = set()
         outdated = []
-        for rowid, key, value in cursor.fetchall():
+        for rowid, key, value in cursor:
             try:
                 point = load_point(value)
             except pickle.UnpicklingError as e:
