@@ -20,6 +20,8 @@ from qdrant_client.local.sparse import (
     validate_sparse_vector,
 )
 
+_MAX_FEEDBACK_SCORES_PER_BATCH = 1_000_000
+
 
 class SparseRecoQuery:
     def __init__(
@@ -309,12 +311,15 @@ def calculate_sparse_naive_feedback_scores(
     coefficients = query.coefficients
     scores = coefficients.a * calculate_distance_sparse(query.target, vectors, empty_is_zero=True)
 
-    if len(query.feedback) < 2:
+    # With a zero confidence margin, tied ratings would skip every pair in every batch.
+    if len(query.feedback) < 2 or all(
+        item.score == query.feedback[0].score for item in query.feedback
+    ):
         return scores
 
     # Reuse each example's similarities across pairs, keeping at most ~4 MB of float32
     # scores per batch. Keep the pair order so rounding stays the same.
-    batch_size = max(1, 1_000_000 // len(query.feedback))
+    batch_size = max(1, _MAX_FEEDBACK_SCORES_PER_BATCH // len(query.feedback))
     for start in range(0, len(vectors), batch_size):
         batch = vectors[start : start + batch_size]
         batch_scores = scores[start : start + batch_size]
