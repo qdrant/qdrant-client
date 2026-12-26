@@ -946,14 +946,15 @@ class LocalCollection:
         ):
             return None
 
-        candidates = np.flatnonzero(mask)
-        if count >= candidates.size // 8:
+        # Without a filter or deleted points every score is a candidate, so there is nothing to copy.
+        candidates = None if mask.all() else np.flatnonzero(mask)
+        candidate_scores = scores if candidates is None else scores[candidates]
+        if count >= candidate_scores.size // 8:
             return None
-        candidate_scores = scores[candidates]
 
         # Keep one extra candidate to detect a tie at the selection boundary.
         if descending:
-            boundary = candidates.size - count - 1
+            boundary = candidate_scores.size - count - 1
             selected = np.argpartition(candidate_scores, boundary)[boundary:]
         else:
             selected = np.argpartition(candidate_scores, count)[: count + 1]
@@ -966,7 +967,8 @@ class LocalCollection:
             return None
         if descending:
             order = order[::-1]
-        return candidates[selected[order[:-1]]]
+        top = selected[order[:-1]]
+        return top if candidates is None else candidates[top]
 
     def query_points(
         self,
