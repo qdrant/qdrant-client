@@ -15,7 +15,11 @@ def test_text_query_breaks_equal_score_ties_by_point_order() -> None:
         models.PointStruct(
             id=idx,
             vector={},
-            payload={"body": " ".join(term for term, n in zip(terms, counts) for _ in range(n))},
+            payload={
+                "body": " ".join(
+                    term for term, n in zip(terms, counts) for _ in range(n)
+                )
+            },
         )
         for idx, counts in enumerate([(1, 2, 3), (2, 3, 1), (3, 1, 2)] * 2)
     ]
@@ -31,6 +35,10 @@ def test_text_query_breaks_equal_score_ties_by_point_order() -> None:
         hits = client.query_points("docs", query=query, using="body").points
         assert len({hit.score for hit in hits}) == 1
         assert [hit.id for hit in hits] == list(range(6))
+
+
+def test_bm25_scores_for_a_document_without_tokens() -> None:
+    assert bm25_scores({1: []}, "hello", k1=1.5, b=0.75) == {}
 
 
 def test_bm25_keeps_the_whole_corpus_for_length_and_idf() -> None:
