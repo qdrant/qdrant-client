@@ -24,7 +24,7 @@ def geo_distance(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
     dlon = lon2 - lon1
     dlat = lat2 - lat1
     a = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
-    c = 2 * asin(sqrt(a))
+    c = 2 * asin(sqrt(min(1.0, a)))
 
     return MEAN_EARTH_RADIUS * c
 
@@ -65,6 +65,8 @@ def boolean_point_in_polygon(
 def in_ring(
     pt: tuple[float, float], ring: list[tuple[float, float]], ignore_boundary: bool
 ) -> bool:
+    if not ring:
+        return False
     is_inside = False
     if ring[0][0] == ring[len(ring) - 1][0] and ring[0][1] == ring[len(ring) - 1][1]:
         ring = ring[0 : len(ring) - 1]
