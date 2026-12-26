@@ -45,6 +45,12 @@ class QdrantClient(QdrantFastembedMixin):
 
         - :class:`qdrant_client.async_qdrant_client`
 
+    .. note::
+        Don't share a client between processes. If your application forks (e.g. `multiprocessing` with
+        the `fork` start method), create a new client in each child process. A client used before the fork
+        shares its connections with the child, so requests can fail, hang, or return a response to
+        another process's request.
+
     Args:
         location:
             If `":memory:"` - use in-memory Qdrant instance.
@@ -78,7 +84,8 @@ class QdrantClient(QdrantFastembedMixin):
         cloud_inference: If `true` - do inference of `models.Document` and other models in Qdrant Cloud. Default: `False`.
         local_inference_batch_size: inference batch size used by fastembed when using local inference with `models.Document` and other models.
         pool_size: connection pool size, Default: None. Default value for gRPC connection pool is 3, rest default is
-            inherited from `httpx` (default: 100)
+            inherited from `httpx` (default: 100). REST ignores it for `localhost` and `127.0.0.1`, where connections
+            are not limited or reused by default, pass `limits` instead to change that.
         headers: Custom headers to send with every request.
         **kwargs: Additional arguments passed directly into REST client initialization
     """
@@ -231,6 +238,7 @@ class QdrantClient(QdrantFastembedMixin):
         requests: Sequence[types.QueryRequest],
         consistency: types.ReadConsistency | None = None,
         timeout: int | None = None,
+        on_error: types.BatchErrorMode | None = None,
         **kwargs: Any,
     ) -> list[types.QueryResponse]:
         """Perform any search, recommend, discovery, context search operations in batch, and mitigate network overhead
@@ -247,6 +255,8 @@ class QdrantClient(QdrantFastembedMixin):
                 - 'all' - query all replicas, and return values present in all replicas
             timeout:
                 Overrides global timeout for this search. Unit is seconds.
+            on_error: Use "fail_query" to return query-specific errors in each response's error field.
+                By default ("fail_batch"), one error fails the whole batch.
 
         Returns:
             List of query responses
@@ -266,6 +276,7 @@ class QdrantClient(QdrantFastembedMixin):
             requests=requests,
             consistency=consistency,
             timeout=timeout,
+            on_error=on_error,
             **kwargs,
         )
 
@@ -295,6 +306,7 @@ class QdrantClient(QdrantFastembedMixin):
         consistency: types.ReadConsistency | None = None,
         shard_key_selector: types.ShardKeySelector | None = None,
         timeout: int | None = None,
+        with_prefetch_scores: bool | None = None,
         **kwargs: Any,
     ) -> types.QueryResponse:
         """Universal endpoint to run any available operation, such as search, recommendation, discovery, context search.
@@ -333,6 +345,9 @@ class QdrantClient(QdrantFastembedMixin):
                 - If `False` - Do not attach vector.
                 - If List of string - include only specified fields
                 - Default: `False`
+            with_prefetch_scores:
+                Include the original scores in each hit's `prefetch` field, in request order.
+                Missing hits are None. Unscored hits have a None score.
             score_threshold:
                 Define a minimal score threshold for the result.
                 If defined, less similar results will not be returned.
@@ -439,6 +454,7 @@ class QdrantClient(QdrantFastembedMixin):
             consistency=consistency,
             shard_key_selector=shard_key_selector,
             timeout=timeout,
+            with_prefetch_scores=with_prefetch_scores,
             **kwargs,
         )
 
@@ -1623,6 +1639,7 @@ class QdrantClient(QdrantFastembedMixin):
         sparse_vectors_config: Mapping[str, types.SparseVectorParams] | None = None,
         strict_mode_config: types.StrictModeConfig | None = None,
         metadata: types.Payload | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         """Update parameters of the collection
@@ -1640,6 +1657,10 @@ class QdrantClient(QdrantFastembedMixin):
             sparse_vectors_config: Override for sparse vector-specific configuration
             strict_mode_config: Override for strict mode configuration
             metadata: Arbitrary JSON-like metadata for the collection, will be merged with already stored metadata
+            rescoring_strategy:
+                How a search that rescores quantized results splits the rescoring across segments:
+                "by_segment", "by_shard" or "auto" (the server's recommended strategy).
+                Takes effect on the next search, nothing is rebuilt.
         Returns:
             Operation result
         """
@@ -1664,6 +1685,7 @@ class QdrantClient(QdrantFastembedMixin):
             sparse_vectors_config=sparse_vectors_config,
             strict_mode_config=strict_mode_config,
             metadata=metadata,
+            rescoring_strategy=rescoring_strategy,
             **kwargs,
         )
 
@@ -1706,6 +1728,7 @@ class QdrantClient(QdrantFastembedMixin):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         """Create empty collection with given parameters
@@ -1759,6 +1782,9 @@ class QdrantClient(QdrantFastembedMixin):
             id_tracker:
                 Configuration of the point id tracker, e.g. the memory placement of the mapping
                 of point ids in indexed segments.
+            rescoring_strategy:
+                How a search that rescores quantized results splits the rescoring across segments:
+                "by_segment", "by_shard" or "auto" (default, the server's recommended strategy).
 
         Returns:
             Operation result
@@ -1783,6 +1809,7 @@ class QdrantClient(QdrantFastembedMixin):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
             **kwargs,
         )
 
@@ -1807,6 +1834,7 @@ class QdrantClient(QdrantFastembedMixin):
         metadata: types.Payload | None = None,
         payload: types.PayloadStorageParams | None = None,
         id_tracker: types.IdTrackerParams | None = None,
+        rescoring_strategy: types.RescoringStrategy | None = None,
         **kwargs: Any,
     ) -> bool:
         """Delete and create empty collection with given parameters
@@ -1860,6 +1888,9 @@ class QdrantClient(QdrantFastembedMixin):
             id_tracker:
                 Configuration of the point id tracker, e.g. the memory placement of the mapping
                 of point ids in indexed segments.
+            rescoring_strategy:
+                How a search that rescores quantized results splits the rescoring across segments:
+                "by_segment", "by_shard" or "auto" (default, the server's recommended strategy).
 
         Returns:
             Operation result
@@ -1891,6 +1922,7 @@ class QdrantClient(QdrantFastembedMixin):
             metadata=metadata,
             payload=payload,
             id_tracker=id_tracker,
+            rescoring_strategy=rescoring_strategy,
             **kwargs,
         )
 
@@ -2654,6 +2686,19 @@ class QdrantClient(QdrantFastembedMixin):
         Returns: types.ClusterStatus
         """
         return self._client.cluster_status()
+
+    def get_shared_indexing(self) -> types.SharedIndexingStatus:
+        """Return whether shared indexing is configured on this peer and enabled."""
+        return self._client.get_shared_indexing()
+
+    def update_shared_indexing(self, enabled: bool, wait: bool | None = None) -> bool:
+        """Enable or disable shared indexing for new index builds across the cluster.
+
+        Args:
+            enabled: Whether to send new builds to the configured indexing service.
+            wait: Wait for consensus confirmation on this peer before returning.
+        """
+        return self._client.update_shared_indexing(enabled=enabled, wait=wait)
 
     def recover_current_peer(self) -> bool:
         """Attempts to restore or synchronize the node's current state with that of its peers.

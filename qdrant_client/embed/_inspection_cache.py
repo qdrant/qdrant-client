@@ -28,6 +28,8 @@ CACHE_STR_PATH = {
     "DatetimeIndexParams": [],
     "DatetimeKeyExpression": [],
     "DatetimeRange": [],
+    "Dbsf": [],
+    "DbsfQuery": [],
     "DecayParamsExpression": [],
     "DeleteAlias": [],
     "DeleteAliasOperation": [],
@@ -244,6 +246,7 @@ CACHE_STR_PATH = {
     "SearchParams": [],
     "SetPayload": [],
     "SetPayloadOperation": [],
+    "SetSharedIndexing": [],
     "ShardKeyWithFallback": [],
     "ShardSnapshotRecover": [],
     "Slice": [],
@@ -1842,7 +1845,7 @@ DEFS = {
     },
     "Document": {
         "additionalProperties": False,
-        "description": "WARN: Work-in-progress, unimplemented  Text document for embedding. Requires inference infrastructure, unimplemented.",
+        "description": "Text document to be embedded into a vector by the specified model.  The `qdrant/bm25` model is computed by Qdrant itself and works everywhere. Other models require Qdrant Cloud Inference.",
         "properties": {
             "text": {
                 "description": "Text of the document. This field will be used as input for the embedding model.",
@@ -1861,7 +1864,7 @@ DEFS = {
                     {"type": "null"},
                 ],
                 "default": None,
-                "description": "Additional options for the model, will be passed to the inference service as-is. See model cards for available options.",
+                "description": "Additional options for the model. For the `qdrant/bm25` model, these are the BM25 parameters. For other models, they are passed to the inference service as-is; see model cards for available options.",
                 "title": "Options",
             },
         },
@@ -1871,7 +1874,7 @@ DEFS = {
     },
     "Image": {
         "additionalProperties": False,
-        "description": "WARN: Work-in-progress, unimplemented  Image object for embedding. Requires inference infrastructure, unimplemented.",
+        "description": "Image to be embedded into a vector by the specified model.  Requires Qdrant Cloud Inference.",
         "properties": {
             "image": {
                 "description": "Image data: base64 encoded image or an URL",
@@ -1895,7 +1898,7 @@ DEFS = {
     },
     "InferenceObject": {
         "additionalProperties": False,
-        "description": "WARN: Work-in-progress, unimplemented  Custom object for embedding. Requires inference infrastructure, unimplemented.",
+        "description": "Custom object to be embedded into a vector by the specified model.  Requires Qdrant Cloud Inference.",
         "properties": {
             "object": {
                 "description": "Arbitrary data, used as input for the embedding model. Used if the model requires more than one input or a custom input.",
@@ -2359,7 +2362,7 @@ DEFS = {
             "ef_construct": {
                 "anyOf": [{"type": "integer"}, {"type": "null"}],
                 "default": None,
-                "description": "Number of neighbours to consider during the index building. Larger the value - more accurate the search, more time required to build the index.",
+                "description": "Number of neighbours to consider during the index building. Larger the value - more accurate the search, more time required to build the index. If unset, derived from `indexing_effort`: 64 for `low`, 100 for `medium`, 200 for `high`, 400 for `xhigh`.",
                 "title": "Ef Construct",
             },
             "full_scan_threshold": {
@@ -2397,9 +2400,31 @@ DEFS = {
                 "description": "Store copies of original and quantized vectors within the HNSW index file. Default: false. Enabling this option will trade the search speed for disk usage by reducing amount of random seeks during the search. Requires quantized vectors to be enabled. Multi-vectors are not supported.",
                 "title": "Inline Storage",
             },
+            "indexing_algorithm": {
+                "anyOf": [{"$ref": "#/$defs/IndexingAlgorithm"}, {"type": "null"}],
+                "default": None,
+                "description": "Algorithm that builds the graph. Default: `auto`.",
+            },
+            "indexing_effort": {
+                "anyOf": [{"$ref": "#/$defs/IndexingEffort"}, {"type": "null"}],
+                "default": None,
+                "description": "How much work the graph build may spend on quality. Sets the parameters of graphs built by PiPNN, and the default `ef_construct` of graphs built by HNSW. Default: `medium`.",
+            },
         },
         "title": "HnswConfigDiff",
         "type": "object",
+    },
+    "IndexingAlgorithm": {
+        "description": "Algorithm that builds the HNSW graph. Searches work the same way on graphs built by any of them.  * `auto` - Pick per segment: PiPNN for the main graph of large segments with vectors it supports, HNSW otherwise. Default.  * `hnsw` - Insert the points one by one into the graph. `ef_construct` controls the quality.",
+        "enum": ["auto", "hnsw"],
+        "title": "IndexingAlgorithm",
+        "type": "string",
+    },
+    "IndexingEffort": {
+        "description": "How much work the graph build may spend on quality. Higher efforts take longer to build and give more accurate searches.  Sets the parameters of graphs built by PiPNN, and the default `ef_construct` of graphs built by HNSW. An `ef_construct` set explicitly takes precedence.",
+        "enum": ["low", "medium", "high", "xhigh"],
+        "title": "IndexingEffort",
+        "type": "string",
     },
     "MaxOptimizationThreadsSetting": {
         "enum": ["auto"],
@@ -2517,6 +2542,12 @@ DEFS = {
         "required": ["compression"],
         "title": "ProductQuantizationConfig",
         "type": "object",
+    },
+    "RescoringStrategy": {
+        "description": "How a search that rescores quantized results with the original vectors splits the rescoring work across the segments of a shard.  Transitional setting: it lets existing collections keep their search results while new collections use `by_shard`. It is expected to be deprecated in a future release.  * `auto` - Not chosen by the user: the strategy recommended by this Qdrant version. `by_shard`, except that a segment whose original vectors are kept in RAM (not `memory: cold`) rescores by itself its probabilistic share of `oversampling * limit`, when the search is sampled over several segments. Default for new collections. Not shown in collection info.  * `by_segment` - Each segment returns up to `limit` points, raised to `hnsw_ef`, and rescores `oversampling` times that many candidates. A shard with many segments reads many more original vectors than `oversampling * limit`. Collections created before this setting existed use it.  * `by_shard` - `oversampling` applies to the shard: segments return their best candidates by quantized score, the shard keeps the best `oversampling * limit` of them and rescores only those with the original vectors.",
+        "enum": ["auto", "by_segment", "by_shard"],
+        "title": "RescoringStrategy",
+        "type": "string",
     },
     "ScalarQuantization": {
         "additionalProperties": False,
@@ -3347,6 +3378,20 @@ DEFS = {
         "title": "CreateShardingKey",
         "type": "object",
     },
+    "Dbsf": {
+        "additionalProperties": False,
+        "description": "Parameters for Distribution-Based Score Fusion",
+        "properties": {
+            "weights": {
+                "anyOf": [{"items": {"type": "number"}, "type": "array"}, {"type": "null"}],
+                "default": None,
+                "description": "Weights for each prefetch source. Normalized scores of each prefetch are multiplied by its weight before being summed. Higher weight gives more influence on the final ranking. If not specified, all prefetches are weighted equally. The number of weights should match the number of prefetches. Weights must be non-negative.",
+                "title": "Weights",
+            }
+        },
+        "title": "Dbsf",
+        "type": "object",
+    },
     "DeletePayload": {
         "additionalProperties": False,
         "description": "This data structure is used in API interface and applied across multiple shards",
@@ -3766,7 +3811,15 @@ DEFS = {
             },
             "payloads": {
                 "anyOf": [
-                    {"items": {"additionalProperties": True, "type": "object"}, "type": "array"},
+                    {
+                        "items": {
+                            "anyOf": [
+                                {"additionalProperties": True, "type": "object"},
+                                {"type": "null"},
+                            ]
+                        },
+                        "type": "array",
+                    },
                     {"type": "null"},
                 ],
                 "default": None,
@@ -3875,6 +3928,13 @@ DEFS = {
         },
         "required": ["context"],
         "title": "ContextQuery",
+        "type": "object",
+    },
+    "DbsfQuery": {
+        "additionalProperties": False,
+        "properties": {"dbsf": {"$ref": "#/$defs/Dbsf", "description": ""}},
+        "required": ["dbsf"],
+        "title": "DbsfQuery",
         "type": "object",
     },
     "DiscoverQuery": {
@@ -4099,6 +4159,7 @@ DEFS = {
                     {"$ref": "#/$defs/OrderByQuery"},
                     {"$ref": "#/$defs/FusionQuery"},
                     {"$ref": "#/$defs/RrfQuery"},
+                    {"$ref": "#/$defs/DbsfQuery"},
                     {"$ref": "#/$defs/FormulaQuery"},
                     {"$ref": "#/$defs/SampleQuery"},
                     {"$ref": "#/$defs/RelevanceFeedbackQuery"},
@@ -4444,6 +4505,12 @@ DEFS = {
         "title": "WithLookup",
         "type": "object",
     },
+    "BatchErrorMode": {
+        "description": "Defines how an error in one of the queries of a batch affects the whole batch  * `fail_batch` - default, an error in any query fails the whole batch request * `fail_query` - an error caused by a query itself (e.g. a referenced point is not found) fails only that query. Its result is returned with empty `points` and the `error` field set, other queries are executed normally. Errors not related to a specific query (e.g. timeout, unavailable shards, strict mode) still fail the whole batch.",
+        "enum": ["fail_batch", "fail_query"],
+        "title": "BatchErrorMode",
+        "type": "string",
+    },
     "QueryRequest": {
         "additionalProperties": False,
         "properties": {
@@ -4490,6 +4557,7 @@ DEFS = {
                     {"$ref": "#/$defs/OrderByQuery"},
                     {"$ref": "#/$defs/FusionQuery"},
                     {"$ref": "#/$defs/RrfQuery"},
+                    {"$ref": "#/$defs/DbsfQuery"},
                     {"$ref": "#/$defs/FormulaQuery"},
                     {"$ref": "#/$defs/SampleQuery"},
                     {"$ref": "#/$defs/RelevanceFeedbackQuery"},
@@ -4560,6 +4628,12 @@ DEFS = {
                 "anyOf": [{"$ref": "#/$defs/LookupLocation"}, {"type": "null"}],
                 "default": None,
                 "description": "The location to use for IDs lookup, if not specified - use the current collection and the &#x27;using&#x27; vector Note: the other collection vectors should have the same vector size as the &#x27;using&#x27; vector in the current collection",
+            },
+            "with_prefetch_scores": {
+                "anyOf": [{"type": "boolean"}, {"type": "null"}],
+                "default": None,
+                "description": "Options for returning the score of each point in every prefetch of the request. Default is false. The scores are returned in the `prefetch` field of each point, in the same shape as the request&#x27;s `prefetch`.",
+                "title": "With Prefetch Scores",
             },
         },
         "title": "QueryRequest",

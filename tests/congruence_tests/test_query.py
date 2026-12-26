@@ -9,6 +9,7 @@ from qdrant_client.client_base import QdrantBase
 from qdrant_client.http.exceptions import UnexpectedResponse
 from qdrant_client.http.models import models, GroupsResult
 from tests.congruence_tests.test_common import (
+    NUM_VECTORS,
     COLLECTION_NAME,
     code_vector_size,
     compare_client_results,
@@ -502,6 +503,40 @@ class TestSimpleSearcher:
             limit=10,
         )
 
+    def dense_query_dbsf_query(self, client: QdrantBase) -> models.QueryResponse:
+        return client.query_points(
+            collection_name=COLLECTION_NAME,
+            prefetch=[
+                models.Prefetch(query=self.dense_vector_query_text, using="text"),
+                models.Prefetch(query=self.dense_vector_query_code, using="code"),
+            ],
+            query=models.DbsfQuery(dbsf=models.Dbsf()),
+            with_payload=True,
+            limit=10,
+        )
+
+    def dense_query_weighted_dbsf(self, client: QdrantBase) -> models.QueryResponse:
+        # small prefetch limits leave points found by only one prefetch,
+        # the nested prefetch adds a nested prefetch score
+        return client.query_points(
+            collection_name=COLLECTION_NAME,
+            prefetch=[
+                models.Prefetch(
+                    query=self.dense_vector_query_code,
+                    using="code",
+                    limit=5,
+                    prefetch=models.Prefetch(
+                        query=self.dense_vector_query_text, using="text", limit=20
+                    ),
+                ),
+                models.Prefetch(query=self.dense_vector_query_image, using="image", limit=5),
+            ],
+            query=models.DbsfQuery(dbsf=models.Dbsf(weights=[2.0, 0.5])),
+            with_prefetch_scores=True,
+            with_payload=True,
+            limit=10,
+        )
+
     def dense_query_rrf_score_threshold(self, client: QdrantBase) -> list[models.ScoredPoint]:
         return client.query_points(
             collection_name=COLLECTION_NAME,
@@ -526,7 +561,12 @@ class TestSimpleSearcher:
                     using="text",
                 )
             ],
-            query=models.FormulaQuery(formula=models.MultExpression(mult=["$score", 1.0])),
+            # 2.0 for the matching points, 1.0 for the others
+            query=models.FormulaQuery(
+                formula=models.SumExpression(
+                    sum=[1.0, models.HasIdCondition(has_id=list(range(NUM_VECTORS // 2)))]
+                )
+            ),
             with_payload=True,
             limit=10,
             score_threshold=1.0,
@@ -2036,11 +2076,43 @@ def test_dense_query_fusion():
     for client in (http_client, grpc_client):
         remote_points = searcher.dense_query_weighted_rrf(client).points
         assert [p.id for p in remote_points] == [p.id for p in local_points]
+
+
+def test_score_equal_to_threshold_is_dropped():
+    major, minor, patch, dev = read_version()
+    if not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 21, 1):
+        pytest.skip("Fusion and formula queries keep scores equal to the threshold before 1.21.1")
+
+    fixture_points = generate_fixtures()
+
+    searcher = TestSimpleSearcher()
+
+    local_client, http_client, grpc_client = init_clients(fixture_points)
+
     compare_clients_results(
         local_client, http_client, grpc_client, searcher.dense_query_rrf_score_threshold
     )
     compare_clients_results(
         local_client, http_client, grpc_client, searcher.dense_query_formula_score_threshold
+    )
+
+
+def test_dense_query_dbsf_with_prefetch_scores():
+    major, minor, patch, dev = read_version()
+    if not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 20, 5):
+        pytest.skip("Dbsf queries and prefetch scores are not in qdrant 1.20.4")
+
+    fixture_points = generate_fixtures()
+
+    searcher = TestSimpleSearcher()
+
+    local_client, http_client, grpc_client = init_clients(fixture_points)
+
+    compare_clients_results(
+        local_client, http_client, grpc_client, searcher.dense_query_dbsf_query
+    )
+    compare_clients_results(
+        local_client, http_client, grpc_client, searcher.dense_query_weighted_dbsf
     )
 
 
@@ -2418,6 +2490,28 @@ def test_query_invalid_rrf_k():
         grpc_client.query_points(
             collection_name=COLLECTION_NAME, query=query_vector, using="text", prefetch=nested
         )
+
+
+def test_query_invalid_dbsf_weights():
+    major, minor, patch, dev = read_version()
+    if not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 20, 5):
+        pytest.skip("Dbsf queries are not in qdrant 1.20.4")
+
+    fixture_points = generate_fixtures(5)
+
+    local_client, http_client, grpc_client = init_clients(fixture_points)
+
+    prefetch = [
+        models.Prefetch(query=np.random.random(text_vector_size).tolist(), using="text"),
+        models.Prefetch(query=np.random.random(code_vector_size).tolist(), using="code"),
+    ]
+    # one non-negative weight per prefetch; the grpc client rejects empty weights itself,
+    # since grpc can't tell them from no weights
+    for weights in ([], [1.0], [-1.0, 1.0]):
+        query = models.DbsfQuery(dbsf=models.Dbsf(weights=weights))
+        for client in (local_client, http_client, grpc_client):
+            with pytest.raises((ValueError, UnexpectedResponse, RpcError)):
+                client.query_points(COLLECTION_NAME, query=query, prefetch=prefetch)
 
 
 def test_query_invalid_mmr_candidates_limit():
@@ -3483,6 +3577,11 @@ def test_multivec_relevance_feedback_queries():
     compare_clients_results(
         local_client, http_client, grpc_client, searcher.multivec_relevance_feedback_query_text
     )
+    # euclid scores of ~20 are added and subtracted, so rounding shows when the result is near zero
     compare_clients_results(
-        local_client, http_client, grpc_client, searcher.multivec_relevance_feedback_query_code
+        local_client,
+        http_client,
+        grpc_client,
+        searcher.multivec_relevance_feedback_query_code,
+        abs_tol=1e-4,
     )
