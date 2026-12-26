@@ -11,7 +11,9 @@ from qdrant_client.local.distances import (
     NAIVE_FEEDBACK_CONFIDENCE_MARGIN,
     NaiveFeedbackCoefficients,
     fast_sigmoid,
+    max_recommend_scores,
     scaled_fast_sigmoid,
+    sum_recommend_scores,
 )
 from qdrant_client.local.sparse import (
     empty_sparse_vector,
@@ -253,20 +255,13 @@ def calculate_sparse_recommend_best_scores(
     query: SparseRecoQuery, vectors: list[SparseVector]
 ) -> types.NumpyArray:
     def get_best_scores(examples: list[SparseVector]) -> types.NumpyArray:
-        vector_count = len(vectors)
-
-        # Get scores to all examples
-        scores: list[types.NumpyArray] = []
-        for example in examples:
-            score = calculate_distance_sparse(example, vectors, empty_is_zero=True)
-            scores.append(score)
-
-        # Keep only max for each vector
-        if len(scores) == 0:
-            scores.append(np.full(vector_count, -np.inf))
-        best_scores = np.array(scores, dtype=np.float32).max(axis=0)
-
-        return best_scores
+        return max_recommend_scores(
+            (
+                calculate_distance_sparse(example, vectors, empty_is_zero=True)
+                for example in examples
+            ),
+            len(vectors),
+        )
 
     pos = get_best_scores(query.positive)
     neg = get_best_scores(query.negative)
@@ -284,18 +279,13 @@ def calculate_sparse_recommend_sum_scores(
     query: SparseRecoQuery, vectors: list[SparseVector]
 ) -> types.NumpyArray:
     def get_sum_scores(examples: list[SparseVector]) -> types.NumpyArray:
-        vector_count = len(vectors)
-
-        scores: list[types.NumpyArray] = []
-        for example in examples:
-            score = calculate_distance_sparse(example, vectors, empty_is_zero=True)
-            scores.append(score)
-
-        if len(scores) == 0:
-            scores.append(np.zeros(vector_count))
-
-        sum_scores = np.array(scores, dtype=np.float32).sum(axis=0)
-        return sum_scores
+        return sum_recommend_scores(
+            (
+                calculate_distance_sparse(example, vectors, empty_is_zero=True)
+                for example in examples
+            ),
+            len(vectors),
+        )
 
     pos = get_sum_scores(query.positive)
     neg = get_sum_scores(query.negative)

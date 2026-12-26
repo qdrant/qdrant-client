@@ -3,16 +3,18 @@ from typing import Any, TypeAlias
 
 import numpy as np
 
-from qdrant_client.http import models
 from qdrant_client.conversions import common_types as types
+from qdrant_client.http import models
 from qdrant_client.local.distances import (
-    calculate_distance,
-    scaled_fast_sigmoid,
     EPSILON,
     NAIVE_FEEDBACK_CONFIDENCE_MARGIN,
     FeedbackItem,
     NaiveFeedbackCoefficients,
+    calculate_distance,
     fast_sigmoid,
+    max_recommend_scores,
+    scaled_fast_sigmoid,
+    sum_recommend_scores,
 )
 
 
@@ -139,20 +141,13 @@ def calculate_multi_recommend_best_scores(
     query: MultiRecoQuery, matrices: list[types.NumpyArray], distance_type: models.Distance
 ) -> types.NumpyArray:
     def get_best_scores(examples: list[types.NumpyArray]) -> types.NumpyArray:
-        matrix_count = len(matrices)
-
-        # Get scores to all examples
-        scores: list[types.NumpyArray] = []
-        for example in examples:
-            score = calculate_multi_distance_core(example, matrices, distance_type)
-            scores.append(score)
-
-        # Keep only max for each vector
-        if len(scores) == 0:
-            scores.append(np.full(matrix_count, -np.inf))
-        best_scores = np.array(scores, dtype=np.float32).max(axis=0)
-
-        return best_scores
+        return max_recommend_scores(
+            (
+                calculate_multi_distance_core(example, matrices, distance_type)
+                for example in examples
+            ),
+            len(matrices),
+        )
 
     pos = get_best_scores(query.positive)
     neg = get_best_scores(query.negative)
@@ -170,18 +165,13 @@ def calculate_multi_recommend_sum_scores(
     query: MultiRecoQuery, matrices: list[types.NumpyArray], distance_type: models.Distance
 ) -> types.NumpyArray:
     def get_sum_scores(examples: list[types.NumpyArray]) -> types.NumpyArray:
-        matrix_count = len(matrices)
-
-        scores: list[types.NumpyArray] = []
-        for example in examples:
-            score = calculate_multi_distance_core(example, matrices, distance_type)
-            scores.append(score)
-
-        if len(scores) == 0:
-            scores.append(np.zeros(matrix_count))
-
-        sum_scores = np.array(scores, dtype=np.float32).sum(axis=0)
-        return sum_scores
+        return sum_recommend_scores(
+            (
+                calculate_multi_distance_core(example, matrices, distance_type)
+                for example in examples
+            ),
+            len(matrices),
+        )
 
     pos = get_sum_scores(query.positive)
     neg = get_sum_scores(query.negative)
