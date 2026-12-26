@@ -140,3 +140,12 @@ def test_nan_rejected() -> None:
 
     with pytest.raises(ValueError, match="Target vector must not contain NaN"):
         MultiDiscoveryQuery(target=[nan_vector], context=[])
+
+
+def test_calculate_multi_distance_handles_empty_matrices() -> None:
+    query = np.array([[1.0, 0.0]], dtype=np.float32)
+    docs = [np.empty((0, 2), dtype=np.float32), np.array([[1.0, 0.0]], dtype=np.float32)]
+    res = calculate_multi_distance(query, docs, models.Distance.COSINE)
+    assert np.allclose(res, [0.0, 1.0])
+    empty_q = np.empty((0, 2), dtype=np.float32)
+    assert np.allclose(calculate_multi_distance(empty_q, docs, models.Distance.DOT), [0.0, 0.0])
