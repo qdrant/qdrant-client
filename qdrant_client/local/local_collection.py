@@ -921,6 +921,8 @@ class LocalCollection:
             order = np.argsort(scores)
 
         offset = offset if offset is not None else 0
+        # Keep selector validation on the original path.
+        skip_early = isinstance(with_payload, bool) and isinstance(with_vectors, bool)
         for idx in order:
             if len(result) >= limit + offset:
                 break
@@ -941,6 +943,10 @@ class LocalCollection:
                 else:
                     if score >= score_threshold:
                         break
+
+            if skip_early and offset > 0:
+                offset -= 1
+                continue
 
             scored_point = construct(
                 models.ScoredPoint,

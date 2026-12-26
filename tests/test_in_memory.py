@@ -2,7 +2,8 @@ import math
 
 import pytest
 
-from qdrant_client import QdrantClient, models
+from qdrant_client import AsyncQdrantClient, QdrantClient, models
+from qdrant_client.local.local_collection import LocalCollection
 
 
 @pytest.fixture
@@ -381,3 +382,169 @@ def test_reupserting_identical_cosine_vector_stores_identical_vectors(qdrant: Qd
     updated = qdrant.retrieve("test_collection", [1], with_vectors=True)[0].vector
 
     assert updated == inserted
+
+
+@pytest.mark.parametrize("offset", [0, 3, 5, 6, 12])
+@pytest.mark.parametrize("filtered", [False, True])
+def test_plain_search_skips_discarded_hits_before_loading_payload_and_vectors(
+    qdrant: QdrantClient, mocker, offset: int, filtered: bool
+):
+    qdrant.create_collection(
+        "docs", vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT)
+    )
+    qdrant.upsert(
+        "docs",
+        points=[
+            models.PointStruct(id=i, vector=[float(i), 1.0], payload={"n": i, "ok": i % 2 == 0})
+            for i in range(12)
+        ],
+    )
+    condition = (
+        models.Filter(must=[models.FieldCondition(key="ok", match=models.MatchValue(value=True))])
+        if filtered
+        else None
+    )
+    params = {
+        "collection_name": "docs",
+        "query": [1.0, 0.0],
+        "with_payload": True,
+        "with_vectors": True,
+        "query_filter": condition,
+        "score_threshold": 0.5,
+    }
+    reference = qdrant.query_points(**params, limit=12).points
+    wanted = reference[offset : offset + 2]
+
+    vectors_spy = mocker.spy(LocalCollection, "_get_vectors")
+    payload_spy = mocker.spy(LocalCollection, "_get_payload")
+
+    actual = qdrant.query_points(**params, limit=2, offset=offset).points
+
+    assert actual == wanted
+    assert vectors_spy.call_count == len(wanted)
+    assert payload_spy.call_count == len(wanted)
+
+
+@pytest.mark.asyncio
+async def test_async_plain_search_skips_discarded_hits(mocker):
+    client = AsyncQdrantClient(":memory:")
+    try:
+        await client.create_collection(
+            "docs", vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT)
+        )
+        await client.upsert(
+            "docs",
+            points=[
+                models.PointStruct(id=i, vector=[float(i), 1.0], payload={"n": i})
+                for i in range(10)
+            ],
+        )
+        reference = (
+            await client.query_points(
+                "docs", query=[1.0, 0.0], with_payload=True, with_vectors=True, limit=10
+            )
+        ).points
+
+        vectors_spy = mocker.spy(LocalCollection, "_get_vectors")
+        payload_spy = mocker.spy(LocalCollection, "_get_payload")
+
+        actual = (
+            await client.query_points(
+                "docs",
+                query=[1.0, 0.0],
+                with_payload=True,
+                with_vectors=True,
+                limit=2,
+                offset=6,
+            )
+        ).points
+
+        assert actual == reference[6:8]
+        assert vectors_spy.call_count == 2
+        assert payload_spy.call_count == 2
+    finally:
+        await client.close()
+
+
+def test_plain_search_early_skip_edge_cases_and_selector_validation(qdrant: QdrantClient, mocker):
+    # Ascending Euclidean distance with a strict threshold tie and offset.
+    qdrant.create_collection(
+        "euclid", vectors_config=models.VectorParams(size=1, distance=models.Distance.EUCLID)
+    )
+    qdrant.upsert(
+        "euclid",
+        points=[models.PointStruct(id=i, vector=[float(i)], payload={"i": i}) for i in range(6)],
+    )
+    reference_euclid = qdrant.query_points(
+        "euclid",
+        query=[0.0],
+        with_payload=True,
+        with_vectors=True,
+        score_threshold=4.0,
+        limit=10,
+    ).points
+    vectors_spy = mocker.spy(LocalCollection, "_get_vectors")
+    payload_spy = mocker.spy(LocalCollection, "_get_payload")
+    actual_euclid = qdrant.query_points(
+        "euclid",
+        query=[0.0],
+        with_payload=True,
+        with_vectors=True,
+        score_threshold=4.0,
+        limit=2,
+        offset=2,
+    ).points
+    assert actual_euclid == reference_euclid[2:4]
+    assert [p.id for p in actual_euclid] == [2, 3]
+    assert vectors_spy.call_count == 2
+    assert payload_spy.call_count == 2
+
+    # Sparse scoring skips unmatched (-inf) points without consuming offset slots.
+    qdrant.create_collection(
+        "sparse",
+        vectors_config={},
+        sparse_vectors_config={"text": models.SparseVectorParams()},
+    )
+    qdrant.upsert(
+        "sparse",
+        points=[
+            models.PointStruct(
+                id=1,
+                vector={"text": models.SparseVector(indices=[9], values=[10.0])},
+                payload={"k": 1},
+            ),
+            models.PointStruct(
+                id=2,
+                vector={"text": models.SparseVector(indices=[1], values=[5.0])},
+                payload={"k": 2},
+            ),
+            models.PointStruct(
+                id=3,
+                vector={"text": models.SparseVector(indices=[1], values=[3.0])},
+                payload={"k": 3},
+            ),
+            models.PointStruct(
+                id=4,
+                vector={"text": models.SparseVector(indices=[1], values=[1.0])},
+                payload={"k": 4},
+            ),
+        ],
+    )
+    vectors_spy.reset_mock()
+    payload_spy.reset_mock()
+    sparse_page = qdrant.query_points(
+        "sparse",
+        using="text",
+        query=models.SparseVector(indices=[1], values=[1.0]),
+        with_payload=True,
+        with_vectors=True,
+        limit=1,
+        offset=1,
+    ).points
+    assert [p.id for p in sparse_page] == [3]
+    assert vectors_spy.call_count == 1
+    assert payload_spy.call_count == 1
+
+    # Non-Boolean selectors stay on the original path so unknown vector names still error even past offset.
+    with pytest.raises(ValueError, match="missing"):
+        qdrant.query_points("euclid", query=[0.0], limit=2, offset=10, with_vectors=["missing"])
