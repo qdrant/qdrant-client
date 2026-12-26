@@ -11,7 +11,7 @@ from decimal import Decimal
 import numpy as np
 import pytest
 
-from qdrant_client import QdrantClient
+from qdrant_client import AsyncQdrantClient, QdrantClient
 import qdrant_client.http.models as rest
 from qdrant_client._pydantic_compat import construct
 from qdrant_client.local.persistence import CollectionPersistence
@@ -87,14 +87,27 @@ def ingest_sparse_vector_data(
     return client
 
 
-def test_prevent_parallel_access():
-    with tempfile.TemporaryDirectory() as tmpdir:
-        _client = QdrantClient(path=tmpdir)
+@pytest.mark.parametrize("client_type", [QdrantClient, AsyncQdrantClient])
+def test_prevent_parallel_access(tmp_path, client_type):
+    with closing(QdrantClient(path=str(tmp_path))) as client:
+        client.create_collection(default_collection_name, vectors_config={})
+        storage = client._client.collections[default_collection_name].storage.storage
+        storage.execute("BEGIN EXCLUSIVE")
+        with pytest.raises(RuntimeError, match="already accessed by another instance"):
+            client_type(path=str(tmp_path))
 
-        with pytest.raises(Exception) as e:
-            _client2 = QdrantClient(path=tmpdir)
 
-        assert "already accessed by another instance" in str(e)
+@pytest.mark.parametrize("client_type", [QdrantClient, AsyncQdrantClient])
+def test_failed_load_releases_lock(tmp_path, client_type):
+    meta = tmp_path / "meta.json"
+    meta.touch()
+    # Keep the failed constructor alive through its traceback while retrying.
+    with pytest.raises(ValueError) as _error:
+        client_type(path=str(tmp_path))
+
+    meta.unlink()
+    with closing(QdrantClient(path=str(tmp_path))) as client:
+        assert client.get_collections().collections == []
 
 
 def test_local_dense_persistence():
