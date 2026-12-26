@@ -26,10 +26,23 @@ def _drop_user_agent(extra_headers: dict[str, str]) -> dict[str, str]:
     return {key: value for key, value in extra_headers.items() if key.lower() != "user-agent"}
 
 
+def _merge_headers(current: dict[str, str], extra_headers: dict[str, str]) -> dict[str, str]:
+    merged: dict[str, str] = {}
+    by_lower: dict[str, str] = {}
+    for source in (current, extra_headers):
+        for key, value in source.items():
+            lower_key = key.lower()
+            if lower_key in by_lower:
+                del merged[by_lower[lower_key]]
+            by_lower[lower_key] = key
+            merged[key] = value
+    return merged
+
+
 @contextmanager
 def headers(extra_headers: dict[str, str]) -> Iterator[None]:
     current = _context_headers.get()
-    merged = {**current, **_drop_user_agent(extra_headers)}
+    merged = _merge_headers(current, _drop_user_agent(extra_headers))
     token = _context_headers.set(merged)
     try:
         yield
@@ -40,7 +53,7 @@ def headers(extra_headers: dict[str, str]) -> Iterator[None]:
 @asynccontextmanager
 async def async_headers(extra_headers: dict[str, str]) -> AsyncIterator[None]:
     current = _context_headers.get()
-    merged = {**current, **_drop_user_agent(extra_headers)}
+    merged = _merge_headers(current, _drop_user_agent(extra_headers))
     token = _context_headers.set(merged)
     try:
         yield
