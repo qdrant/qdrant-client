@@ -58,6 +58,12 @@ def _has_custom_shards(source_client: QdrantBase, collection_name: str) -> bool:
 def _select_source_collections(
     source_client: QdrantBase, collection_names: list[str] | None = None
 ) -> list[str]:
+    if isinstance(collection_names, str):
+        raise TypeError(
+            "collection_names must be a list of strings, got a string. "
+            f"Did you mean [{collection_names!r}]?"
+        )
+
     source_collections = source_client.get_collections().collections
     source_collection_names = [collection.name for collection in source_collections]
 
