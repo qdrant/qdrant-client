@@ -224,22 +224,16 @@ def test_sparse_cache_thread_handoff_is_atomic(monkeypatch: pytest.MonkeyPatch) 
 
     cache_score_entered = threading.Event()
     handoff_attempted = threading.Event()
-    disable_completed = threading.Event()
+    contention_probed = threading.Event()
+    contention_observed = []
     original_score = SparsePostingCache.score
-    original_disable = collection._disable_sparse_posting_caches
-
-    def signal_disable():
-        original_disable()
-        disable_completed.set()
-
-    monkeypatch.setattr(collection, "_disable_sparse_posting_caches", signal_disable)
 
     def blocked_score(self, query, dirty_rows=None):
         cache_score_entered.set()
         assert handoff_attempted.wait(timeout=5)
-        # Without a shared lock, the handoff disables the cache before this
-        # scoring call returns. With the lock, it waits until scoring completes.
-        disable_completed.wait(timeout=0.05)
+        # Keep scoring open until the worker probes whether this call holds
+        # the cache lock.
+        assert contention_probed.wait(timeout=5)
         return original_score(self, query, dirty_rows)
 
     monkeypatch.setattr(SparsePostingCache, "score", blocked_score)
@@ -250,6 +244,11 @@ def test_sparse_cache_thread_handoff_is_atomic(monkeypatch: pytest.MonkeyPatch) 
         handoff_started.wait(timeout=5)
         assert cache_score_entered.wait(timeout=5)
         handoff_attempted.set()
+        acquired = collection._sparse_cache_lock.acquire(blocking=False)
+        if acquired:
+            collection._sparse_cache_lock.release()
+        contention_observed.append(not acquired)
+        contention_probed.set()
         worker_result.append(
             collection._score_sparse_with_postings("s", query, collection.sparse_vectors["s"])
         )
@@ -266,6 +265,7 @@ def test_sparse_cache_thread_handoff_is_atomic(monkeypatch: pytest.MonkeyPatch) 
     finally:
         worker.join(timeout=5)
     assert not worker.is_alive()
+    assert contention_observed == [True]
     assert owner_scores is not None
     assert worker_result == [None]
     assert collection._sparse_cache_disabled
