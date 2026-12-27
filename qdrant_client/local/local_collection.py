@@ -2590,6 +2590,13 @@ class LocalCollection:
         diversity = mmr.diversity if mmr.diversity is not None else 0.5
         lambda_ = 1.0 - diversity
 
+        if (
+            isinstance(query_vector, SparseVector)
+            and using in self.sparse_vectors
+            and self.config.sparse_vectors[using].modifier == models.Modifier.IDF
+        ):
+            query_vector = self._rescore_idf(query_vector, using, idf_corpus)
+
         return self._mmr(search_results, query_vector, using, lambda_, limit + offset)[offset:]
 
     def _mmr(
