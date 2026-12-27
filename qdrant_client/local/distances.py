@@ -23,6 +23,16 @@ _DENSE_DISTANCE_MAX_WIDTH = 768
 
 
 def _use_chunked_public_distance(query: types.NumpyArray, vectors: types.NumpyArray) -> bool:
+    # NumPy invokes call, print and log handlers once per ufunc invocation.
+    # Chunking would repeat those notifications for each block instead of
+    # preserving the original whole-array expression's aggregation. Warnings
+    # still use Python's warning filters, and raise stops at the first block.
+    error_modes = np.geterr()
+    if any(
+        error_modes[category] in ("call", "print", "log")
+        for category in ("over", "under", "invalid")
+    ):
+        return False
     return (
         type(query) is np.ndarray
         and type(vectors) is np.ndarray

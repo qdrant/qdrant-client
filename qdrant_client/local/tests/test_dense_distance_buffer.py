@@ -1,3 +1,5 @@
+from typing import Literal
+
 import numpy as np
 import pytest
 
@@ -34,9 +36,11 @@ def test_large_public_distance_buffer_matches_numpy_and_preserves_inputs() -> No
     np.testing.assert_array_equal(query, query_before)
 
 
-def test_chunked_distance_bounds_subtract_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
-    vectors = np.ones((8193, 128), dtype=np.float32)
-    query = np.zeros(128, dtype=np.float64)
+def test_chunked_distance_bounds_subtract_workspace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    vectors: np.ndarray = np.ones((8193, 128), dtype=np.float32)
+    query: np.ndarray = np.zeros(128, dtype=np.float64)
     workspace_bytes: list[int] = []
     original_subtract = np.subtract
 
@@ -59,8 +63,8 @@ def test_chunked_distance_bounds_subtract_workspace(monkeypatch: pytest.MonkeyPa
 
 
 def test_large_public_distance_buffer_handles_permuted_ties_and_zero_query() -> None:
-    query = np.zeros(128, dtype=np.float64)
-    base = np.linspace(1e-6, 1e6, 128, dtype=np.float32)
+    query: np.ndarray = np.zeros(128, dtype=np.float64)
+    base: np.ndarray = np.linspace(1e-6, 1e6, 128, dtype=np.float32)
     vectors = np.tile(base, (8193, 1))
     vectors[1::2] = vectors[1::2, ::-1]
 
@@ -119,8 +123,8 @@ def test_public_distance_fallback_shapes_match_numpy(
             np.testing.assert_array_equal(actual, expected)
 
     # 2D queries and small workloads continue through the existing expressions.
-    small_vectors = np.arange(12, dtype=np.float32).reshape(3, 4)
-    small_query = np.arange(8, dtype=np.float64).reshape(2, 4)
+    small_vectors: np.ndarray = np.arange(12, dtype=np.float32).reshape(3, 4)
+    small_query: np.ndarray = np.arange(8, dtype=np.float64).reshape(2, 4)
     for metric, euclidean in (
         (models.Distance.EUCLID, True),
         (models.Distance.MANHATTAN, False),
@@ -141,21 +145,31 @@ def test_opt_in_nytro_without_extension_falls_back_to_numpy(
     from qdrant_client.local import _nytro_distance
 
     monkeypatch.setenv("QDRANT_LOCAL_NYTRO_DISTANCE", "1")
-    monkeypatch.setattr(_nytro_distance, "_load_native", lambda: None)
+    load_calls = 0
+
+    def missing_extension() -> None:
+        nonlocal load_calls
+        load_calls += 1
+
+    monkeypatch.setattr(_nytro_distance, "_load_native", missing_extension)
     rng = np.random.default_rng(2704)
     vectors = rng.standard_normal((8193, 128)).astype(np.float32)
     query = rng.standard_normal(128).astype(np.float64)
 
-    for metric, euclidean in (
-        (models.Distance.EUCLID, True),
-        (models.Distance.MANHATTAN, False),
-    ):
-        actual = distances.calculate_distance(query, vectors, metric)
-        expected = _reference(query, vectors, euclidean=euclidean)
-        np.testing.assert_array_equal(actual, expected)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        for metric, euclidean in (
+            (models.Distance.EUCLID, True),
+            (models.Distance.MANHATTAN, False),
+        ):
+            actual = distances.calculate_distance(query, vectors, metric)
+            expected = _reference(query, vectors, euclidean=euclidean)
+            np.testing.assert_array_equal(actual, expected)
+    assert load_calls == 2
 
 
-def test_nytro_adapter_reuses_full_blocks_and_numpy_tail(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_nytro_adapter_reuses_full_blocks_and_numpy_tail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from qdrant_client.local import _nytro_distance
 
     calls: list[int] = []
@@ -187,12 +201,12 @@ def test_nytro_adapter_reuses_full_blocks_and_numpy_tail(monkeypatch: pytest.Mon
 
 
 @pytest.mark.parametrize(
-    ("euclidean", "query_value", "vector_value", "error_policy"),
+    ("euclidean", "query_value", "vector_value", "error_category"),
     [
-        (True, 1e154, 0.0, {"over": "raise"}),
-        (True, 1e-200, 0.0, {"under": "raise"}),
-        (True, float("inf"), float("inf"), {"invalid": "raise"}),
-        (False, 1e307, 0.0, {"over": "raise"}),
+        (True, 1e154, 0.0, "over"),
+        (True, 1e-200, 0.0, "under"),
+        (True, float("inf"), float("inf"), "invalid"),
+        (False, 1e307, 0.0, "over"),
     ],
 )
 def test_nytro_adapter_preserves_numpy_fp_errors(
@@ -200,36 +214,91 @@ def test_nytro_adapter_preserves_numpy_fp_errors(
     euclidean: bool,
     query_value: float,
     vector_value: float,
-    error_policy: dict[str, str],
+    error_category: Literal["over", "under", "invalid"],
 ) -> None:
     from qdrant_client.local import _nytro_distance
 
     monkeypatch.setenv("QDRANT_LOCAL_NYTRO_DISTANCE", "1")
-    monkeypatch.setattr(
-        _nytro_distance,
-        "_load_native",
-        lambda: (lambda *_args: 65536, lambda *_args: 65536),
-    )
-    query = np.full(128, query_value, dtype=np.float64)
-    vectors = np.full((8192, 128), vector_value, dtype=np.float32)
+    load_calls = 0
+
+    def load_native() -> tuple[object, object]:
+        nonlocal load_calls
+        load_calls += 1
+        return (lambda *_args: 65536, lambda *_args: 65536)
+
+    monkeypatch.setattr(_nytro_distance, "_load_native", load_native)
+    query: np.ndarray = np.full(128, query_value, dtype=np.float64)
+    vectors: np.ndarray = np.full((8192, 128), vector_value, dtype=np.float32)
     metric = models.Distance.EUCLID if euclidean else models.Distance.MANHATTAN
+    error_policy: dict[str, Literal["ignore", "raise"]] = {
+        "over": "raise" if error_category == "over" else "ignore",
+        "under": "raise" if error_category == "under" else "ignore",
+        "invalid": "raise" if error_category == "invalid" else "ignore",
+    }
 
-    assert _nytro_distance.score(query, vectors, euclidean=euclidean) is None
-    with np.errstate(**error_policy), pytest.raises(FloatingPointError):
-        distances.calculate_distance(query, vectors, metric)
+    with (
+        np.errstate(over="ignore", under="ignore", invalid="ignore"),
+        np.errstate(
+            over=error_policy["over"],
+            under=error_policy["under"],
+            invalid=error_policy["invalid"],
+        ),
+    ):
+        assert _nytro_distance.score(query, vectors, euclidean=euclidean) is None
+        with pytest.raises(FloatingPointError):
+            distances.calculate_distance(query, vectors, metric)
+    assert load_calls == 0
 
 
-def test_nytro_adapter_preserves_numpy_fp_warnings(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_nytro_adapter_preserves_numpy_fp_warnings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from qdrant_client.local import _nytro_distance
 
     monkeypatch.setenv("QDRANT_LOCAL_NYTRO_DISTANCE", "1")
-    monkeypatch.setattr(
-        _nytro_distance,
-        "_load_native",
-        lambda: (_ for _ in ()).throw(AssertionError("unsafe error mode reached native code")),
-    )
-    query = np.full(128, 1e154, dtype=np.float64)
-    vectors = np.zeros((8192, 128), dtype=np.float32)
+    load_calls = 0
 
-    with np.errstate(over="warn"), pytest.warns(RuntimeWarning, match="overflow"):
+    def load_native() -> None:
+        nonlocal load_calls
+        load_calls += 1
+        raise AssertionError("unsafe error mode reached native code")
+
+    monkeypatch.setattr(_nytro_distance, "_load_native", load_native)
+    query: np.ndarray = np.full(128, 1e154, dtype=np.float64)
+    vectors: np.ndarray = np.zeros((8192, 128), dtype=np.float32)
+
+    with (
+        np.errstate(over="ignore", under="ignore", invalid="ignore"),
+        np.errstate(over="warn"),
+        pytest.warns(RuntimeWarning, match="overflow"),
+    ):
         distances.calculate_distance(query, vectors, models.Distance.EUCLID)
+    assert load_calls == 0
+
+
+@pytest.mark.parametrize(
+    ("euclidean", "query_value"),
+    [(False, 1e307), (True, 1e154)],
+)
+def test_chunked_public_distance_preserves_overflow_callback_count(
+    monkeypatch: pytest.MonkeyPatch, euclidean: bool, query_value: float
+) -> None:
+    monkeypatch.delenv("QDRANT_LOCAL_NYTRO_DISTANCE", raising=False)
+    query: np.ndarray = np.full(128, query_value, dtype=np.float64)
+    vectors: np.ndarray = np.zeros((8192, 128), dtype=np.float32)
+    calls: list[tuple[str, int]] = []
+
+    def handle_error(error: str, flag: int) -> None:
+        calls.append((error, flag))
+
+    metric = models.Distance.EUCLID if euclidean else models.Distance.MANHATTAN
+    previous_handler = np.geterrcall()
+    try:
+        np.seterrcall(handle_error)
+        with np.errstate(over="call", under="ignore", invalid="ignore"):
+            distances.calculate_distance(query, vectors, metric)
+    finally:
+        np.seterrcall(previous_handler)
+
+    assert len(calls) == 1
+    assert calls[0][0] == "overflow"
