@@ -2,6 +2,7 @@ import json
 import math
 import uuid
 from collections import OrderedDict, defaultdict
+from collections.abc import Iterable
 from typing import (
     Any,
     Mapping,
@@ -370,8 +371,30 @@ class LocalCollection:
         # ((n - df + 0.5) / (df + 0.5) + 1.).ln()
         return math.log((n - df + 0.5) / (df + 0.5) + 1)
 
+    @staticmethod
+    def _sparse_query_indices(query: SparseQueryVector) -> Iterable[int]:
+        """Terms needed by any component of this query, including negative examples."""
+        if isinstance(query, SparseVector):
+            yield from query.indices
+        elif isinstance(query, SparseRecoQuery):
+            for vector in query.positive + query.negative:
+                yield from vector.indices
+        elif isinstance(query, SparseNaiveFeedbackQuery):
+            yield from query.target.indices
+            for item in query.feedback:
+                yield from item.vector.indices
+        else:
+            if isinstance(query, SparseDiscoveryQuery):
+                yield from query.target.indices
+                pairs = query.context
+            else:
+                pairs = query.context_pairs
+            for pair in pairs:
+                yield from pair.positive.indices
+                yield from pair.negative.indices
+
     def _corpus_document_frequencies(
-        self, vector_name: str, indices: Sequence[int], mask: np.ndarray
+        self, vector_name: str, indices: Iterable[int], mask: np.ndarray
     ) -> dict[int, int]:
         """Document frequency of each of `indices` among the points selected by `mask`."""
         wanted = {int(idx) for idx in indices}
@@ -389,13 +412,13 @@ class LocalCollection:
 
     def _rescore_idf(
         self,
-        vector: SparseVector,
+        query: SparseQueryVector,
         vector_name: str,
         idf_corpus: types.Filter | None = None,
-    ) -> SparseVector:
+    ) -> SparseQueryVector:
         idf_store = self.sparse_vectors_idf.get(vector_name)
         if idf_store is None:
-            return vector
+            return query
 
         # IDF statistics only take into account points which actually have this sparse vector,
         # points missing it are not part of the corpus. `idf_corpus` narrows it down further.
@@ -408,19 +431,25 @@ class LocalCollection:
         mask = self._payload_and_non_deleted_mask(idf_corpus, vector_name=vector_name)
         num_docs = int(np.count_nonzero(mask))
 
+        # All examples share one corpus. Count their terms in a single pass over its points.
         document_frequencies: Mapping[int, int] = (
             idf_store
             if idf_corpus is None
-            else self._corpus_document_frequencies(vector_name, vector.indices, mask)
+            else self._corpus_document_frequencies(
+                vector_name, self._sparse_query_indices(query), mask
+            )
         )
 
-        new_values = []
-        for idx, value in zip(vector.indices, vector.values):
-            document_frequency = document_frequencies.get(idx, 0)
-            idf = self._compute_idf(document_frequency, num_docs)
-            new_values.append(value * idf)
+        def rescore(vector: SparseVector) -> SparseVector:
+            values = [
+                value * self._compute_idf(document_frequencies.get(idx, 0), num_docs)
+                for idx, value in zip(vector.indices, vector.values)
+            ]
+            return SparseVector(indices=vector.indices, values=values)
 
-        return SparseVector(indices=vector.indices, values=new_values)
+        if isinstance(query, SparseVector):
+            return rescore(query)
+        return query.transform_sparse(rescore)
 
     def load_vectors(self) -> None:
         if self.storage is not None:
@@ -765,15 +794,16 @@ class LocalCollection:
         name, query_vector = self._resolve_query_vector_name(query_vector)
         result: list[models.ScoredPoint] = []
         sparse_scoring = False
-        rescore_idf = False
 
         # early exit if the named vector does not exist
-        if isinstance(query_vector, get_args(SparseQueryVector)):
+        if isinstance(query_vector, SparseQueryVector):
             if name not in self.sparse_vectors:
                 raise ValueError(f"Sparse vector {name} is not found in the collection")
             vectors = self.sparse_vectors[name]
+            if isinstance(query_vector, SparseVector):
+                validate_sparse_vector(query_vector)
             if self.config.sparse_vectors[name].modifier == models.Modifier.IDF:
-                rescore_idf = True
+                query_vector = self._rescore_idf(query_vector, name, idf_corpus)
             distance = Distance.DOT
             sparse_scoring = True
         elif isinstance(query_vector, get_args(MultiQueryVector)) or (
@@ -831,10 +861,6 @@ class LocalCollection:
                     f"BEST_SCORE or SUM_SCORES, got: {query_vector.strategy}"
                 )
         elif isinstance(query_vector, SparseRecoQuery):
-            if rescore_idf:
-                query_vector = query_vector.transform_sparse(
-                    lambda x: self._rescore_idf(x, name, idf_corpus)
-                )
             if query_vector.strategy == models.RecommendStrategy.BEST_SCORE:
                 scores = calculate_sparse_recommend_best_scores(query_vector, vectors)
             elif query_vector.strategy == models.RecommendStrategy.SUM_SCORES:
@@ -857,37 +883,22 @@ class LocalCollection:
         elif isinstance(query_vector, DiscoveryQuery):
             scores = calculate_discovery_scores(query_vector, vectors, distance)
         elif isinstance(query_vector, SparseDiscoveryQuery):
-            if rescore_idf:
-                query_vector = query_vector.transform_sparse(
-                    lambda x: self._rescore_idf(x, name, idf_corpus)
-                )
             scores = calculate_sparse_discovery_scores(query_vector, vectors)
         elif isinstance(query_vector, MultiDiscoveryQuery):
             scores = calculate_multi_discovery_scores(query_vector, vectors, distance)
         elif isinstance(query_vector, ContextQuery):
             scores = calculate_context_scores(query_vector, vectors, distance)
         elif isinstance(query_vector, SparseContextQuery):
-            if rescore_idf:
-                query_vector = query_vector.transform_sparse(
-                    lambda x: self._rescore_idf(x, name, idf_corpus)
-                )
             scores = calculate_sparse_context_scores(query_vector, vectors)
         elif isinstance(query_vector, MultiContextQuery):
             scores = calculate_multi_context_scores(query_vector, vectors, distance)
         elif isinstance(query_vector, SparseVector):
-            validate_sparse_vector(query_vector)
-            if rescore_idf:
-                query_vector = self._rescore_idf(query_vector, name, idf_corpus)
             # sparse vector query must be sorted by indices for dot product to work with persisted vectors
             query_vector = sort_sparse_vector(query_vector)
             scores = calculate_distance_sparse(query_vector, vectors)
         elif isinstance(query_vector, NaiveFeedbackQuery):
             scores = calculate_naive_feedback_query(query_vector, vectors, distance)
         elif isinstance(query_vector, SparseNaiveFeedbackQuery):
-            if rescore_idf:
-                query_vector = query_vector.transform_sparse(
-                    lambda x: self._rescore_idf(x, name, idf_corpus)
-                )
             scores = calculate_sparse_naive_feedback_scores(query_vector, vectors)
         elif isinstance(query_vector, MultiNaiveFeedbackQuery):
             scores = calculate_multi_naive_feedback_scores(query_vector, vectors, distance)
