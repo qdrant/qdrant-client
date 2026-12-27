@@ -177,9 +177,59 @@ def test_nytro_adapter_reuses_full_blocks_and_numpy_tail(monkeypatch: pytest.Mon
     vectors = rng.standard_normal((8193, 128)).astype(np.float32)
     query = rng.standard_normal(128).astype(np.float64)
 
-    for euclidean in (True, False):
-        actual = _nytro_distance.score(query, vectors, euclidean=euclidean)
-        assert actual is not None
-        expected = _reference(query, vectors, euclidean=euclidean)
-        np.testing.assert_array_equal(actual, expected)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        for euclidean in (True, False):
+            actual = _nytro_distance.score(query, vectors, euclidean=euclidean)
+            assert actual is not None
+            expected = _reference(query, vectors, euclidean=euclidean)
+            np.testing.assert_array_equal(actual, expected)
     assert calls == [65536] * 32
+
+
+@pytest.mark.parametrize(
+    ("euclidean", "query_value", "vector_value", "error_policy"),
+    [
+        (True, 1e154, 0.0, {"over": "raise"}),
+        (True, 1e-200, 0.0, {"under": "raise"}),
+        (True, float("inf"), float("inf"), {"invalid": "raise"}),
+        (False, 1e307, 0.0, {"over": "raise"}),
+    ],
+)
+def test_nytro_adapter_preserves_numpy_fp_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    euclidean: bool,
+    query_value: float,
+    vector_value: float,
+    error_policy: dict[str, str],
+) -> None:
+    from qdrant_client.local import _nytro_distance
+
+    monkeypatch.setenv("QDRANT_LOCAL_NYTRO_DISTANCE", "1")
+    monkeypatch.setattr(
+        _nytro_distance,
+        "_load_native",
+        lambda: (lambda *_args: 65536, lambda *_args: 65536),
+    )
+    query = np.full(128, query_value, dtype=np.float64)
+    vectors = np.full((8192, 128), vector_value, dtype=np.float32)
+    metric = models.Distance.EUCLID if euclidean else models.Distance.MANHATTAN
+
+    assert _nytro_distance.score(query, vectors, euclidean=euclidean) is None
+    with np.errstate(**error_policy), pytest.raises(FloatingPointError):
+        distances.calculate_distance(query, vectors, metric)
+
+
+def test_nytro_adapter_preserves_numpy_fp_warnings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qdrant_client.local import _nytro_distance
+
+    monkeypatch.setenv("QDRANT_LOCAL_NYTRO_DISTANCE", "1")
+    monkeypatch.setattr(
+        _nytro_distance,
+        "_load_native",
+        lambda: (_ for _ in ()).throw(AssertionError("unsafe error mode reached native code")),
+    )
+    query = np.full(128, 1e154, dtype=np.float64)
+    vectors = np.zeros((8192, 128), dtype=np.float32)
+
+    with np.errstate(over="warn"), pytest.warns(RuntimeWarning, match="overflow"):
+        distances.calculate_distance(query, vectors, models.Distance.EUCLID)

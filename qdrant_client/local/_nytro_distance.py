@@ -44,13 +44,21 @@ def score(query: np.ndarray, vectors: np.ndarray, *, euclidean: bool) -> np.ndar
     ):
         return None
 
+    error_modes = np.geterr()
+    if (
+        error_modes["over"] != "ignore"
+        or error_modes["under"] != "ignore"
+        or error_modes["invalid"] != "ignore"
+    ):
+        return None
+
     kernels = _load_native()
     if kernels is None:
         return None
 
     kernel = kernels[1] if euclidean else kernels[0]
     distances = np.empty(vectors.shape[0], dtype=np.float64)
-    differences = np.empty(_ELEMENTS_PER_CALL, dtype=np.float64)
+    differences: np.ndarray = np.empty(_ELEMENTS_PER_CALL, dtype=np.float64)
     full_rows = vectors.shape[0] - vectors.shape[0] % _ROWS_PER_CALL
     for start in range(0, full_rows, _ROWS_PER_CALL):
         block = vectors[start : start + _ROWS_PER_CALL]
