@@ -12,6 +12,7 @@ import pytest
 import qdrant_client.embed.embedder
 from qdrant_client import QdrantClient, models
 from qdrant_client.client_base import QdrantBase
+from qdrant_client.embed.model_embedder import ModelEmbedder
 from qdrant_client.fastembed_common import (
     TextEmbedding,
     SparseTextEmbedding,
@@ -1842,3 +1843,21 @@ def test_embed_models_batch_state_reset(cached_embeddings):
     )
     next(abandoned)
     assert list(model_embedder.embed_models_batch([document])) == expected
+
+
+def test_embed_models_batch_interleaved_calls():
+    # threads can share a client, so another batch can start before the first one is finished
+    model_embedder = ModelEmbedder()
+    # core bm25 documents are returned as documents, so the test doesn't need a model
+    batches = [
+        model_embedder.embed_models_batch(
+            [models.Document(text=text, model="Qdrant/bm25") for text in batch_texts]
+        )
+        for batch_texts in ("abc", "def")
+    ]
+
+    assert [[document.text for document in pair] for pair in zip(*batches)] == [
+        ["a", "d"],
+        ["b", "e"],
+        ["c", "f"],
+    ]
