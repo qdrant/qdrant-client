@@ -12,6 +12,56 @@ EPSILON = 1.1920929e-7  # https://doc.rust-lang.org/std/f32/constant.EPSILON.htm
 
 NAIVE_FEEDBACK_CONFIDENCE_MARGIN = 0.0
 
+# Bound the temporary difference matrix used by large, single-query public
+# Manhattan and Euclidean distances. This is deliberately a conservative
+# policy; the original NumPy expressions remain the fallback for other inputs.
+_DENSE_DISTANCE_BUFFER_BYTES = 512 * 1024
+_DENSE_DISTANCE_MIN_ELEMENTS = 1_048_576
+_DENSE_DISTANCE_MIN_WIDTH = 128
+_DENSE_DISTANCE_MAX_WIDTH = 768
+
+
+def _use_chunked_public_distance(query: types.NumpyArray, vectors: types.NumpyArray) -> bool:
+    return (
+        type(query) is np.ndarray
+        and type(vectors) is np.ndarray
+        and query.ndim == 1
+        and vectors.ndim == 2
+        and query.dtype == np.float64
+        and vectors.dtype == np.float32
+        and query.flags.c_contiguous
+        and vectors.flags.c_contiguous
+        and _DENSE_DISTANCE_MIN_WIDTH <= query.shape[0] <= _DENSE_DISTANCE_MAX_WIDTH
+        and vectors.shape[1] == query.shape[0]
+        and vectors.size >= _DENSE_DISTANCE_MIN_ELEMENTS
+    )
+
+
+def _chunked_public_distance(
+    query: types.NumpyArray, vectors: types.NumpyArray, *, euclidean: bool
+) -> types.NumpyArray:
+    """Evaluate public L1/L2 in row chunks with the original float64 arithmetic."""
+    width = query.shape[0]
+    rows_per_chunk = max(
+        1, _DENSE_DISTANCE_BUFFER_BYTES // (np.dtype(np.float64).itemsize * width)
+    )
+    scratch = np.empty((min(rows_per_chunk, vectors.shape[0]), width), dtype=np.float64)
+    distances = np.empty(vectors.shape[0], dtype=np.float64)
+
+    for start in range(0, vectors.shape[0], rows_per_chunk):
+        stop = min(start + rows_per_chunk, vectors.shape[0])
+        block = scratch[: stop - start]
+        np.subtract(vectors[start:stop], query, out=block)
+        if euclidean:
+            np.square(block, out=block)
+        else:
+            np.abs(block, out=block)
+        np.sum(block, axis=-1, out=distances[start:stop])
+
+    if euclidean:
+        np.sqrt(distances, out=distances)
+    return distances
+
 
 class DistanceOrder(str, Enum):
     BIGGER_IS_BETTER = "bigger_is_better"
@@ -177,6 +227,8 @@ def euclidean_distance(query: types.NumpyArray, vectors: types.NumpyArray) -> ty
         distances
     """
     if len(query.shape) == 1:
+        if _use_chunked_public_distance(query, vectors):
+            return _chunked_public_distance(query, vectors, euclidean=True)
         return np.linalg.norm(vectors - query, axis=-1)
     else:
         return np.linalg.norm(vectors - query[:, np.newaxis], axis=-1)
@@ -192,6 +244,8 @@ def manhattan_distance(query: types.NumpyArray, vectors: types.NumpyArray) -> ty
         distances
     """
     if len(query.shape) == 1:
+        if _use_chunked_public_distance(query, vectors):
+            return _chunked_public_distance(query, vectors, euclidean=False)
         return np.sum(np.abs(vectors - query), axis=-1)
     else:
         return np.sum(np.abs(vectors - query[:, np.newaxis]), axis=-1)
