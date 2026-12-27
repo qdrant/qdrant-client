@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from itertools import chain
 
 import numpy as np
+import numpy.typing as npt
 
 from qdrant_client.http.models import SparseVector
 
@@ -33,14 +34,14 @@ class SparsePostingCache:
         if minimum_bytes > max_bytes or posting_count > np.iinfo(np.intp).max:
             return None
         if posting_count == 0:
-            terms = np.empty(0, dtype=np.uint32)
-            offsets = np.zeros(1, dtype=np.int64)
-            rows = np.empty(0, dtype=np.int32)
-            values = np.empty(0, dtype=np.float64)
+            terms: npt.NDArray[np.uint32] = np.empty(0, dtype=np.uint32)
+            offsets: npt.NDArray[np.int64] = np.zeros(1, dtype=np.int64)
+            rows: npt.NDArray[np.int32] = np.empty(0, dtype=np.int32)
+            values: npt.NDArray[np.float64] = np.empty(0, dtype=np.float64)
             nbytes = int(terms.nbytes + offsets.nbytes + rows.nbytes + values.nbytes)
             return cls(terms, offsets, rows, values, len(vectors), nbytes)
 
-        keys = np.fromiter(
+        keys: npt.NDArray[np.uint32] = np.fromiter(
             chain.from_iterable(vector.indices for vector in vectors),
             dtype=np.uint32,
             count=posting_count,
@@ -59,7 +60,7 @@ class SparsePostingCache:
         keys = keys[order]
         rows = rows[order]
         values = values[order]
-        starts = np.flatnonzero(keys[1:] != keys[:-1]) + 1
+        starts: npt.NDArray[np.intp] = np.flatnonzero(keys[1:] != keys[:-1]) + 1
         ordered_terms = keys[np.r_[0, starts]] if posting_count else np.empty(0, dtype=np.uint32)
         offsets = np.r_[0, starts, posting_count].astype(np.int64, copy=False)
         rows = np.ascontiguousarray(rows)
@@ -73,8 +74,8 @@ class SparsePostingCache:
         self, query: SparseVector, dirty_rows: list[int] | None = None
     ) -> tuple[np.ndarray, np.ndarray]:
         """Return float32 scores and an overlap mask, preserving query accumulation order."""
-        scores = np.zeros(self.row_count, dtype=np.float64)
-        hits = np.zeros(self.row_count, dtype=bool)
+        scores: npt.NDArray[np.float64] = np.zeros(self.row_count, dtype=np.float64)
+        hits: npt.NDArray[np.bool_] = np.zeros(self.row_count, dtype=bool)
         for term, query_value in zip(query.indices, query.values):
             term_pos = int(np.searchsorted(self.terms, np.uint32(term)))
             if term_pos == len(self.terms) or self.terms[term_pos] != term:
