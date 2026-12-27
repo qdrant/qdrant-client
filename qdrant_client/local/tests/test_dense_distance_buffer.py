@@ -88,17 +88,25 @@ def test_chunked_public_distance_handles_eligible_odd_width() -> None:
         np.testing.assert_array_equal(actual, expected)
 
 
-def test_public_distance_fallback_shapes_match_numpy() -> None:
+def test_public_distance_fallback_shapes_match_numpy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     rng = np.random.default_rng(2703)
-    small_vectors = rng.standard_normal((8192, 128)).astype(np.float32)
+    below_threshold_vectors = rng.standard_normal((8191, 128)).astype(np.float32)
+    large_vectors = rng.standard_normal((8192, 128)).astype(np.float32)
     non_contiguous_vectors = rng.standard_normal((8192, 256)).astype(np.float32)[:, ::2]
     wide_vectors = rng.standard_normal((1366, 769)).astype(np.float32)
     query = rng.standard_normal(128).astype(np.float64)
 
+    def fail_if_chunked(query: np.ndarray, vectors: np.ndarray, *, euclidean: bool) -> np.ndarray:
+        raise AssertionError("fallback input reached the chunked distance path")
+
+    monkeypatch.setattr(distances, "_chunked_public_distance", fail_if_chunked)
     for candidate_query, vectors in (
-        (query.astype(np.float32), small_vectors),
+        (query.astype(np.float32), large_vectors),
         (query, non_contiguous_vectors),
         (rng.standard_normal(769).astype(np.float64), wide_vectors),
+        (query, below_threshold_vectors),
         (query, np.empty((0, 128), dtype=np.float32)),
         (query, rng.standard_normal((1, 128)).astype(np.float32)),
     ):
