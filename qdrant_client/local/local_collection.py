@@ -304,10 +304,13 @@ class LocalCollection:
         self._sparse_posting_caches: dict[str, SparsePostingCache] = {}
         self._sparse_cache_dirty: dict[str, set[int]] = {}
         self._sparse_cache_generation: dict[str, int] = defaultdict(int)
-        self._sparse_cache_unbuildable: dict[str, tuple[int, int]] = {}
+        self._sparse_cache_unbuildable: dict[str, tuple[int, int, int]] = {}
         self._sparse_cache_bytes = 0
         self._sparse_cache_owner_thread = threading.get_ident()
         self._sparse_cache_disabled = self._sparse_cache_budget == 0
+        # This lock protects only the optional sparse posting cache. LocalCollection
+        # itself is not generally thread-safe.
+        self._sparse_cache_lock = threading.RLock()
         if location is not None:
             self.storage = CollectionPersistence(location, force_disable_check_same_thread)
         try:
@@ -317,110 +320,115 @@ class LocalCollection:
             raise
 
     def _disable_sparse_posting_caches(self) -> None:
-        self._sparse_posting_caches.clear()
-        self._sparse_cache_dirty.clear()
-        self._sparse_cache_bytes = 0
-        self._sparse_cache_disabled = True
+        with self._sparse_cache_lock:
+            self._sparse_posting_caches.clear()
+            self._sparse_cache_dirty.clear()
+            self._sparse_cache_unbuildable.clear()
+            self._sparse_cache_generation.clear()
+            self._sparse_cache_bytes = 0
+            self._sparse_cache_disabled = True
 
     def _check_sparse_cache_thread(self) -> bool:
-        if self._sparse_cache_disabled:
-            return False
-        if threading.get_ident() != self._sparse_cache_owner_thread:
-            # LocalCollection mutation and query state are not generally synchronized.
-            # Do not let a snapshot race another thread's writes.
-            self._disable_sparse_posting_caches()
-            return False
-        return True
+        with self._sparse_cache_lock:
+            if self._sparse_cache_disabled:
+                return False
+            if threading.get_ident() != self._sparse_cache_owner_thread:
+                # LocalCollection mutation and query state are not generally synchronized.
+                # Do not let a snapshot race another thread's writes.
+                self._disable_sparse_posting_caches()
+                return False
+            return True
 
     def _discard_sparse_posting_cache(self, vector_name: str) -> None:
-        if not self._check_sparse_cache_thread():
-            return
-        cache = self._sparse_posting_caches.pop(vector_name, None)
-        if cache is not None:
-            self._sparse_cache_bytes -= cache.nbytes
-        self._sparse_cache_dirty.pop(vector_name, None)
-        self._sparse_cache_unbuildable.clear()
-        self._sparse_cache_generation[vector_name] += 1
+        with self._sparse_cache_lock:
+            if not self._check_sparse_cache_thread():
+                return
+            cache = self._sparse_posting_caches.pop(vector_name, None)
+            if cache is not None:
+                self._sparse_cache_bytes -= cache.nbytes
+            self._sparse_cache_dirty.pop(vector_name, None)
+            self._sparse_cache_unbuildable.pop(vector_name, None)
+            self._sparse_cache_generation[vector_name] += 1
 
     def _mark_sparse_posting_dirty(self, vector_name: str, idx: int) -> None:
-        if not self._check_sparse_cache_thread():
-            return
-        self._sparse_cache_generation[vector_name] += 1
-        cache = self._sparse_posting_caches.get(vector_name)
-        if cache is not None:
-            dirty = self._sparse_cache_dirty.setdefault(vector_name, set())
-            dirty.add(idx)
-            dirty_limit = min(4096, max(128, cache.row_count // 3))
-            if len(dirty) > dirty_limit:
-                self._discard_sparse_posting_cache(vector_name)
+        with self._sparse_cache_lock:
+            if not self._check_sparse_cache_thread():
+                return
+            self._sparse_cache_generation[vector_name] += 1
+            cache = self._sparse_posting_caches.get(vector_name)
+            if cache is not None:
+                dirty = self._sparse_cache_dirty.setdefault(vector_name, set())
+                dirty.add(idx)
+                dirty_limit = min(4096, max(128, cache.row_count // 3))
+                if len(dirty) > dirty_limit:
+                    self._discard_sparse_posting_cache(vector_name)
 
     def _invalidate_sparse_posting_caches(self) -> None:
-        if not self._check_sparse_cache_thread():
-            return
-        for vector_name in tuple(self.sparse_vectors):
-            self._discard_sparse_posting_cache(vector_name)
+        with self._sparse_cache_lock:
+            if not self._check_sparse_cache_thread():
+                return
+            for vector_name in tuple(self.sparse_vectors):
+                self._discard_sparse_posting_cache(vector_name)
 
     def _score_sparse_with_postings(
         self, vector_name: str, query: SparseVector, vectors: list[SparseVector]
     ) -> types.NumpyArray | None:
-        if not self._check_sparse_cache_thread():
-            return None
-        generation = self._sparse_cache_generation[vector_name]
-        if self._sparse_cache_unbuildable.get(vector_name) == (generation, len(vectors)):
-            return None
-        if not np.isfinite(query.values).all():
-            return None
-        cache = self._sparse_posting_caches.get(vector_name)
-        if cache is None:
-            try:
-                cache = SparsePostingCache.build(
-                    vectors, self._sparse_cache_budget - self._sparse_cache_bytes
-                )
-            except MemoryError:
-                cache = None
-            if (
-                cache is None
-                or self._sparse_cache_disabled
-                or generation != self._sparse_cache_generation[vector_name]
-            ):
-                self._sparse_cache_unbuildable[vector_name] = (generation, len(vectors))
+        with self._sparse_cache_lock:
+            if not self._check_sparse_cache_thread():
                 return None
-            self._sparse_posting_caches[vector_name] = cache
-            self._sparse_cache_bytes += cache.nbytes
-            self._sparse_cache_dirty[vector_name] = set()
-            if (
-                self._sparse_cache_disabled
-                or generation != self._sparse_cache_generation[vector_name]
-                or self._sparse_posting_caches.get(vector_name) is not cache
+            generation = self._sparse_cache_generation[vector_name]
+            available_bytes = self._sparse_cache_budget - self._sparse_cache_bytes
+            if self._sparse_cache_unbuildable.get(vector_name) == (
+                generation,
+                len(vectors),
+                available_bytes,
             ):
+                return None
+            if not np.isfinite(query.values).all():
+                return None
+            cache = self._sparse_posting_caches.get(vector_name)
+            if cache is None:
+                try:
+                    cache = SparsePostingCache.build(vectors, available_bytes)
+                except MemoryError:
+                    cache = None
+                if cache is None:
+                    self._sparse_cache_unbuildable[vector_name] = (
+                        generation,
+                        len(vectors),
+                        available_bytes,
+                    )
+                    return None
+                self._sparse_posting_caches[vector_name] = cache
+                self._sparse_cache_bytes += cache.nbytes
+                self._sparse_cache_dirty[vector_name] = set()
+                self._sparse_cache_unbuildable.pop(vector_name, None)
+            elif cache.row_count != len(vectors):
                 self._discard_sparse_posting_cache(vector_name)
                 return None
-        elif cache.row_count != len(vectors):
-            self._discard_sparse_posting_cache(vector_name)
-            return None
 
-        dirty = self._sparse_cache_dirty.get(vector_name, set())
-        generation = self._sparse_cache_generation[vector_name]
-        slots = sorted(idx for idx in dirty if 0 <= idx < len(vectors))
-        scores, _hits = cache.score(query, slots)
-        if (
-            self._sparse_cache_disabled
-            or generation != self._sparse_cache_generation[vector_name]
-            or self._sparse_posting_caches.get(vector_name) is not cache
-        ):
-            return None
-        if dirty:
-            if slots:
-                rescored = calculate_distance_sparse(query, [vectors[idx] for idx in slots])
-                scores[slots] = rescored
-            # A failed rescore leaves the set intact for the next attempt.
+            dirty = self._sparse_cache_dirty.get(vector_name, set())
+            generation = self._sparse_cache_generation[vector_name]
+            slots = sorted(idx for idx in dirty if 0 <= idx < len(vectors))
+            scores, _hits = cache.score(query, slots)
             if (
                 self._sparse_cache_disabled
                 or generation != self._sparse_cache_generation[vector_name]
                 or self._sparse_posting_caches.get(vector_name) is not cache
             ):
                 return None
-        return scores
+            if dirty:
+                if slots:
+                    rescored = calculate_distance_sparse(query, [vectors[idx] for idx in slots])
+                    scores[slots] = rescored
+                # A failed rescore leaves the set intact for the next attempt.
+                if (
+                    self._sparse_cache_disabled
+                    or generation != self._sparse_cache_generation[vector_name]
+                    or self._sparse_posting_caches.get(vector_name) is not cache
+                ):
+                    return None
+            return scores
 
     @staticmethod
     def _resolve_vectors_config(
@@ -444,6 +452,7 @@ class LocalCollection:
         return vectors_config, multivectors_config
 
     def close(self) -> None:
+        self._disable_sparse_posting_caches()
         if self.storage is not None:
             self.storage.close()
 
@@ -3865,6 +3874,10 @@ class LocalCollection:
 
         self._all_vectors_keys.remove(vector_name)
         self.deleted_per_vector.pop(vector_name, None)
+        with self._sparse_cache_lock:
+            self._sparse_cache_generation.pop(vector_name, None)
+            self._sparse_cache_dirty.pop(vector_name, None)
+            self._sparse_cache_unbuildable.pop(vector_name, None)
 
         if vector_name in self.vectors:
             del self.vectors[vector_name]

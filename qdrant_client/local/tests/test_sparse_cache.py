@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 import pytest
 
@@ -22,9 +24,15 @@ def _point(point_id: int, indices: list[int], values: list[float]) -> models.Poi
     )
 
 
-def _query(client: QdrantClient, name: str, query: models.SparseVector, offset: int = 1):
+def _query(
+    client: QdrantClient,
+    name: str,
+    query: models.SparseVector,
+    offset: int = 1,
+    using: str = "s",
+):
     return client.query_points(
-        name, query=query, using="s", limit=20, offset=offset, with_payload=False
+        name, query=query, using=using, limit=20, offset=offset, with_payload=False
     ).points
 
 
@@ -202,3 +210,160 @@ def test_sparse_cache_build_memory_error_falls_back(monkeypatch: pytest.MonkeyPa
     assert len(result) == 1
     assert result[0].score == 6.0
     client.close()
+
+
+def test_sparse_cache_thread_handoff_is_atomic(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QDRANT_LOCAL_SPARSE_CACHE_BYTES", "1048576")
+    client = QdrantClient(":memory:")
+    _create(client, "c")
+    client.upsert("c", [_point(i, [i % 3], [float(i + 1)]) for i in range(40)])
+    collection = client._client._get_collection("c")
+    query = models.SparseVector(indices=[1], values=[2.0])
+    assert _query(client, "c", query, offset=0)
+    assert "s" in collection._sparse_posting_caches
+
+    cache_score_entered = threading.Event()
+    handoff_attempted = threading.Event()
+    disable_completed = threading.Event()
+    original_score = SparsePostingCache.score
+    original_disable = collection._disable_sparse_posting_caches
+
+    def signal_disable():
+        original_disable()
+        disable_completed.set()
+
+    monkeypatch.setattr(collection, "_disable_sparse_posting_caches", signal_disable)
+
+    def blocked_score(self, query, dirty_rows=None):
+        cache_score_entered.set()
+        assert handoff_attempted.wait(timeout=5)
+        # Without a shared lock, the handoff disables the cache before this
+        # scoring call returns. With the lock, it waits until scoring completes.
+        disable_completed.wait(timeout=0.05)
+        return original_score(self, query, dirty_rows)
+
+    monkeypatch.setattr(SparsePostingCache, "score", blocked_score)
+    handoff_started = threading.Barrier(2)
+    worker_result = []
+
+    def handoff_query():
+        handoff_started.wait(timeout=5)
+        assert cache_score_entered.wait(timeout=5)
+        handoff_attempted.set()
+        worker_result.append(
+            collection._score_sparse_with_postings("s", query, collection.sparse_vectors["s"])
+        )
+
+    worker = threading.Thread(target=handoff_query)
+    worker.start()
+    handoff_started.wait(timeout=5)
+    # The owning thread reaches the blocked scoring call first. The worker then
+    # attempts the cross-thread handoff while scoring holds the cache lock.
+    try:
+        owner_scores = collection._score_sparse_with_postings(
+            "s", query, collection.sparse_vectors["s"]
+        )
+    finally:
+        worker.join(timeout=5)
+    assert not worker.is_alive()
+    assert owner_scores is not None
+    assert worker_result == [None]
+    assert collection._sparse_cache_disabled
+    client.close()
+
+
+def test_sparse_cache_budget_retry_preserves_other_vector_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QDRANT_LOCAL_SPARSE_CACHE_BYTES", "60")
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        "c",
+        vectors_config={},
+        sparse_vectors_config={
+            "a": models.SparseVectorParams(),
+            "b": models.SparseVectorParams(),
+        },
+    )
+    client.upsert(
+        "c",
+        [
+            models.PointStruct(
+                id=1,
+                vector={
+                    "a": models.SparseVector(indices=[1], values=[1.0]),
+                    "b": models.SparseVector(indices=[2], values=[2.0]),
+                },
+            )
+        ],
+    )
+    collection = client._client._get_collection("c")
+    query_a = models.SparseVector(indices=[1], values=[1.0])
+    query_b = models.SparseVector(indices=[2], values=[1.0])
+
+    assert _query(client, "c", query_a, offset=0, using="a")
+    assert collection._sparse_cache_bytes == 32
+    assert _query(client, "c", query_b, offset=0, using="b")
+    assert "b" in collection._sparse_cache_unbuildable
+    assert "b" not in collection._sparse_posting_caches
+
+    collection._discard_sparse_posting_cache("a")
+    assert "b" in collection._sparse_cache_unbuildable
+    assert _query(client, "c", query_b, offset=0, using="b")
+    assert "b" in collection._sparse_posting_caches
+    assert "b" not in collection._sparse_cache_unbuildable
+    assert collection._sparse_cache_bytes == 32
+    client.close()
+
+
+def test_sparse_cache_metadata_is_released_on_close_and_vector_delete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QDRANT_LOCAL_SPARSE_CACHE_BYTES", "1048576")
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        "c",
+        vectors_config={},
+        sparse_vectors_config={"a": models.SparseVectorParams()},
+    )
+    client.upsert(
+        "c",
+        [
+            models.PointStruct(
+                id=1,
+                vector={"a": models.SparseVector(indices=[1], values=[1.0])},
+            )
+        ],
+    )
+    collection = client._client._get_collection("c")
+    query = models.SparseVector(indices=[1], values=[1.0])
+    assert _query(client, "c", query, offset=0, using="a")
+    assert "a" in collection._sparse_posting_caches
+
+    client.delete_vector_name("c", "a")
+    assert "a" not in collection._sparse_cache_generation
+    assert "a" not in collection._sparse_cache_dirty
+    assert "a" not in collection._sparse_cache_unbuildable
+    assert "a" not in collection._sparse_posting_caches
+
+    client.create_vector_name(
+        "c", "b", models.SparseVectorNameConfig(sparse=models.SparseVectorConfig())
+    )
+    client.upsert(
+        "c",
+        [
+            models.PointStruct(
+                id=2, vector={"b": models.SparseVector(indices=[2], values=[2.0])}
+            )
+        ],
+    )
+    assert _query(
+        client, "c", models.SparseVector(indices=[2], values=[1.0]), offset=0, using="b"
+    )
+    assert "b" in collection._sparse_posting_caches
+    client.close()
+    assert collection._sparse_posting_caches == {}
+    assert collection._sparse_cache_dirty == {}
+    assert collection._sparse_cache_unbuildable == {}
+    assert collection._sparse_cache_generation == {}
+    assert collection._sparse_cache_bytes == 0
