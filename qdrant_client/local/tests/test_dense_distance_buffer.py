@@ -102,6 +102,17 @@ def test_public_distance_fallback_shapes_match_numpy(
         raise AssertionError("fallback input reached the chunked distance path")
 
     monkeypatch.setattr(distances, "_chunked_public_distance", fail_if_chunked)
+    scratch_calls: list[np.ndarray] = []
+    original_subtract = np.subtract
+
+    def record_subtract(
+        first: np.ndarray, second: np.ndarray, /, *, out: np.ndarray | None = None
+    ) -> np.ndarray:
+        if out is not None:
+            scratch_calls.append(out)
+        return original_subtract(first, second, out=out)
+
+    monkeypatch.setattr(np, "subtract", record_subtract)
     for candidate_query, vectors in (
         (query.astype(np.float32), large_vectors),
         (query, non_contiguous_vectors),
@@ -117,6 +128,7 @@ def test_public_distance_fallback_shapes_match_numpy(
             actual = distances.calculate_distance(candidate_query, vectors, metric)
             expected = _reference(candidate_query, vectors, euclidean=euclidean)
             np.testing.assert_array_equal(actual, expected)
+    assert not scratch_calls
 
     # 2D queries and small workloads continue through the existing expressions.
     small_vectors = np.arange(12, dtype=np.float32).reshape(3, 4)
