@@ -1,3 +1,5 @@
+import operator
+
 from qdrant_client._pydantic_compat import to_dict, model_fields
 from qdrant_client.client_base import QdrantBase
 from qdrant_client.http import models
@@ -23,6 +25,7 @@ def migrate(
         batch_size (int, optional): Scroll page size, must be positive. Points are uploaded in
             batches of 64, the `upload_points` default. Defaults to 100.
     """
+    batch_size = operator.index(batch_size)
     if batch_size <= 0:
         raise ValueError(f"batch_size must be greater than 0, got {batch_size}")
 
