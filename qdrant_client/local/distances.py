@@ -1,3 +1,4 @@
+import os
 from enum import Enum
 from typing import TypeAlias
 from itertools import permutations
@@ -42,6 +43,17 @@ def _chunked_public_distance(
 ) -> types.NumpyArray:
     """Evaluate public L1/L2 in row chunks with the original float64 arithmetic."""
     width = query.shape[0]
+    if os.environ.get("QDRANT_LOCAL_NYTRO_DISTANCE") == "1" and width == 128:
+        try:
+            from qdrant_client.local._nytro_distance import score
+
+            accelerated = score(query, vectors, euclidean=euclidean)
+            if accelerated is not None:
+                return accelerated
+        except Exception:
+            # The compiler and extension are optional; retain the NumPy path.
+            pass
+
     rows_per_chunk = max(
         1, _DENSE_DISTANCE_BUFFER_BYTES // (np.dtype(np.float64).itemsize * width)
     )

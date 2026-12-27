@@ -133,3 +133,53 @@ def test_public_distance_fallback_shapes_match_numpy(
             else np.sum(np.abs(differences), axis=-1)
         )
         np.testing.assert_array_equal(actual, expected)
+
+
+def test_opt_in_nytro_without_extension_falls_back_to_numpy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qdrant_client.local import _nytro_distance
+
+    monkeypatch.setenv("QDRANT_LOCAL_NYTRO_DISTANCE", "1")
+    monkeypatch.setattr(_nytro_distance, "_load_native", lambda: None)
+    rng = np.random.default_rng(2704)
+    vectors = rng.standard_normal((8193, 128)).astype(np.float32)
+    query = rng.standard_normal(128).astype(np.float64)
+
+    for metric, euclidean in (
+        (models.Distance.EUCLID, True),
+        (models.Distance.MANHATTAN, False),
+    ):
+        actual = distances.calculate_distance(query, vectors, metric)
+        expected = _reference(query, vectors, euclidean=euclidean)
+        np.testing.assert_array_equal(actual, expected)
+
+
+def test_nytro_adapter_reuses_full_blocks_and_numpy_tail(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qdrant_client.local import _nytro_distance
+
+    calls: list[int] = []
+
+    def absdiff(x: np.ndarray, query: np.ndarray, out: np.ndarray) -> int:
+        np.subtract(x.reshape(512, 128), query, out=out.reshape(512, 128))
+        np.abs(out, out=out)
+        calls.append(x.size)
+        return x.size
+
+    def sqdiff(x: np.ndarray, query: np.ndarray, out: np.ndarray) -> int:
+        np.subtract(x.reshape(512, 128), query, out=out.reshape(512, 128))
+        np.square(out, out=out)
+        calls.append(x.size)
+        return x.size
+
+    monkeypatch.setattr(_nytro_distance, "_load_native", lambda: (absdiff, sqdiff))
+    rng = np.random.default_rng(2705)
+    vectors = rng.standard_normal((8193, 128)).astype(np.float32)
+    query = rng.standard_normal(128).astype(np.float64)
+
+    for euclidean in (True, False):
+        actual = _nytro_distance.score(query, vectors, euclidean=euclidean)
+        assert actual is not None
+        expected = _reference(query, vectors, euclidean=euclidean)
+        np.testing.assert_array_equal(actual, expected)
+    assert calls == [65536] * 32
