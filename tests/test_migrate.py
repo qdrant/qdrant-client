@@ -473,6 +473,13 @@ def test_migrate_missing_collections(
         local_client.migrate(second_local_client, collection_names=[collection_name])
 
 
+def test_migrate_string_collection_names(
+    local_client: QdrantClient, second_local_client: QdrantClient
+):
+    with pytest.raises(TypeError, match=r"Did you mean \['mycol'\]\?"):
+        local_client.migrate(second_local_client, collection_names="mycol")
+
+
 def test_recreate_collection(remote_client: QdrantClient):
     collection_name = "test_collection"
     initialize_fixture_collection(remote_client, collection_name=collection_name)
