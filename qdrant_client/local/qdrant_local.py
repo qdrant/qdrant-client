@@ -18,10 +18,12 @@ from uuid import uuid4
 
 import numpy as np
 
+from qdrant_client import grpc
 from qdrant_client.common.client_warnings import show_warning, show_warning_once
 from qdrant_client._pydantic_compat import to_dict
 from qdrant_client.client_base import QdrantBase
 from qdrant_client.conversions import common_types as types
+from qdrant_client.conversions.conversion import GrpcToRest
 from qdrant_client.http import models as rest_models
 from qdrant_client.local.local_collection import (
     LocalCollection,
@@ -814,6 +816,8 @@ class QdrantLocal(QdrantBase):
         # apply the operations to a copy, so a rejected one leaves the aliases untouched
         aliases = self.aliases.copy()
         for operation in change_aliases_operations:
+            if isinstance(operation, grpc.AliasOperations):
+                operation = GrpcToRest.convert_alias_operations(operation)
             if isinstance(operation, rest_models.CreateAliasOperation):
                 collection_name = operation.create_alias.collection_name
                 # an alias must point at a collection, not at another alias
