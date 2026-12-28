@@ -4,6 +4,7 @@ import uuid
 from collections import OrderedDict, defaultdict
 from typing import (
     Any,
+    Iterable,
     Mapping,
     Sequence,
     get_args,
@@ -1594,8 +1595,10 @@ class LocalCollection:
 
         The server freezes `candidates_limit` from the group `limit` before it inflates the
         search window to `limit * group_size`. It then repeats that window, excluding points
-        it already kept, until the best groups are full. Hits keep their original similarity
-        scores, so groups and hits are ordered by those scores rather than by MMR rank.
+        it already kept, until the best groups are full or its request budget (5 requests to
+        collect groups, 5 to fill them) runs out, so groups may be left partially filled. Hits
+        keep their original similarity scores, so groups and hits are ordered by those scores
+        rather than by MMR rank.
         """
         mmr = query.mmr
         assert mmr is not None
@@ -1689,9 +1692,9 @@ class LocalCollection:
                         models.Filter(
                             must=[
                                 models.FieldCondition(
-                                    key=group_by,
-                                    match=models.MatchExcept(**{"except": list(full_groups)}),
+                                    key=group_by, match=models.MatchExcept(**{"except": ids})
                                 )
+                                for ids in _split_group_ids_by_type(full_groups)
                             ]
                         ),
                     )
@@ -1702,16 +1705,14 @@ class LocalCollection:
                 unfilled = [
                     group_id for group_id in best_group_ids() if group_id not in full_groups
                 ]
-                if not unfilled:
-                    break
+                # With no group left to fill, `must` is empty and any unseen point matches, as on
+                # the server: a later point may still score better than the hits already kept.
                 request_filter = _merge_filters(
                     base_filter,
                     models.Filter(
                         must=[
-                            models.FieldCondition(
-                                key=group_by,
-                                match=models.MatchAny(any=unfilled),
-                            )
+                            models.FieldCondition(key=group_by, match=models.MatchAny(any=ids))
+                            for ids in _split_group_ids_by_type(unfilled)
                         ]
                     ),
                 )
@@ -4000,6 +4001,20 @@ def ignore_mentioned_ids_filter(
             query_filter.must_not = [query_filter.must_not, ignore_mentioned_ids]
 
     return query_filter
+
+
+def _split_group_ids_by_type(
+    group_ids: Iterable[models.GroupId],
+) -> list[list[int] | list[str]]:
+    """Split group ids into homogeneous lists, as `MatchAny` and `MatchExcept` require.
+
+    Mirrors `values_to_any_variants` on the server, which puts one condition per type into
+    `must`. With mixed ids the conditions are therefore ANDed, also for `MatchAny`: only points
+    having both an integer and a string id match.
+    """
+    ints = [group_id for group_id in group_ids if isinstance(group_id, int)]
+    strs = [group_id for group_id in group_ids if isinstance(group_id, str)]
+    return [ids for ids in (ints, strs) if ids]
 
 
 def _merge_filters(outer: types.Filter | None, inner: types.Filter | None) -> types.Filter | None:

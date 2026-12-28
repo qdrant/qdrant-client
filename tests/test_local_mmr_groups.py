@@ -2,6 +2,8 @@
 
 from contextlib import closing
 
+import pytest
+
 from qdrant_client import QdrantClient, models
 
 
@@ -125,6 +127,66 @@ def test_grouped_mmr_fills_groups_after_candidate_pool_is_exhausted():
         # The first nearest window is points 0, 1 and 2. Group B still needs
         # point 3, which the follow-up group fill has to pick up.
         assert _group_hits(result) == [("A", [0, 1]), ("B", [2, 3])]
+
+
+def _points_by_doc(docs: list) -> list[models.PointStruct]:
+    """Points ordered by decreasing similarity to [1, 0]."""
+    return [
+        models.PointStruct(id=i, vector=[float(len(docs) - i), 0.0], payload={"doc": doc})
+        for i, doc in enumerate(docs)
+    ]
+
+
+# Expected groups in the three tests below were produced by a Qdrant v1.21.0 server.
+@pytest.mark.parametrize(
+    "docs, expected",
+    [
+        ([1, "A"], [(1, [0]), ("A", [1])]),
+        # The server requires a point to match the ids of both types when it fills groups, so
+        # points 10 and 11 are skipped, while points 12 and 13 are added to both groups.
+        (
+            [1, "A", *(f"x{i}" for i in range(8)), 1, "A", [1, "A"], [1, "A"]],
+            [(1, [0, 12, 13]), ("A", [1, 12, 13])],
+        ),
+    ],
+)
+def test_grouped_mmr_fills_mixed_type_groups(docs, expected):
+    with closing(_client_with_points(_points_by_doc(docs))) as client:
+        query = models.NearestQuery(nearest=[1.0, 0.0], mmr=models.Mmr(diversity=0.7))
+        result = client.query_points_groups(
+            "docs", query=query, group_by="doc", limit=2, group_size=3
+        )
+
+        assert _group_hits(result) == expected
+
+
+def test_grouped_mmr_excludes_full_groups_of_mixed_types():
+    docs = [1, 1, "A", "A", [1, "A"], [1, "A"], [1, "B"], "B", "C"]
+    with closing(_client_with_points(_points_by_doc(docs))) as client:
+        query = models.NearestQuery(
+            nearest=[1.0, 0.0],
+            mmr=models.Mmr(diversity=0.7, candidates_limit=2),
+        )
+        result = client.query_points_groups(
+            "docs", query=query, group_by="doc", limit=4, group_size=2
+        )
+
+        assert _group_hits(result) == [(1, [0, 1]), ("A", [2, 3]), ("B", [6, 7]), ("C", [8])]
+
+
+def test_grouped_mmr_keeps_fetching_when_all_found_groups_are_full():
+    with closing(_client_with_points(_points_by_doc(["A"] * 8))) as client:
+        query = models.NearestQuery(
+            nearest=[1.0, 0.0],
+            mmr=models.Mmr(diversity=0.7, candidates_limit=8),
+        )
+        result = client.query_points_groups(
+            "docs", query=query, group_by="doc", limit=2, group_size=2
+        )
+
+        # MMR selects 0 and 5 among the first hits, which already fill the only group. The
+        # better scored point 1 is only found by the following requests.
+        assert _group_hits(result) == [("A", [0, 1])]
 
 
 def test_non_mmr_grouping_still_orders_by_score():
