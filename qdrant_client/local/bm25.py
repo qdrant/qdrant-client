@@ -62,6 +62,8 @@ def bm25_scores(
     lengths = {idx: round_doc_len(len(tokens)) for idx, tokens in documents.items()}
     num_docs = len(documents)
     avg_doc_len = sum(lengths.values()) / num_docs
+    if avg_doc_len == 0:
+        return {}
 
     idf = {}
     for term in terms:
