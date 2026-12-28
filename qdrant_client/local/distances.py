@@ -233,9 +233,12 @@ def calculate_distance_core(
 
 
 def fast_sigmoid(x: np.float32) -> np.float32:
-    if np.isnan(x) or np.isinf(x):
-        # To avoid divisions on NaNs or inf, which gets: RuntimeWarning: invalid value encountered in scalar divide
+    if np.isnan(x):
+        # To avoid divisions on NaNs, which gets: RuntimeWarning: invalid value encountered in scalar divide
         return x
+    if np.isinf(x):
+        # x / (1 + |x|) tends to ±1 as x -> ±inf. Evaluating the formula at ±inf is inf/inf.
+        return np.float32(1.0 if x > 0 else -1.0)
     return x / np.add(1.0, abs(x))
 
 
