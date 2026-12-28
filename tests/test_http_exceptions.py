@@ -24,7 +24,7 @@ def test_exceptions_survive_pickling() -> None:
     assert str(restored) == str(exhausted)
 
 
-@pytest.mark.parametrize("retry_after", ["Wed, 21 Oct 2026 07:28:00 GMT", "1.5"])
+@pytest.mark.parametrize("retry_after", ["Wed, 21 Oct 2026 07:28:00 GMT", "1.5", "-5", "1_000"])
 def test_429_non_integer_retry_after_raises_unexpected_response(retry_after: str) -> None:
     def handler(req: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -43,9 +43,10 @@ def test_429_non_integer_retry_after_raises_unexpected_response(retry_after: str
 
     assert exc_info.value.status_code == 429
     assert exc_info.value.headers["Retry-After"] == retry_after
+    assert b"Too many requests" in exc_info.value.content
 
 
-@pytest.mark.parametrize("retry_after", ["Wed, 21 Oct 2026 07:28:00 GMT", "1.5"])
+@pytest.mark.parametrize("retry_after", ["Wed, 21 Oct 2026 07:28:00 GMT", "1.5", "-5", "1_000"])
 def test_async_429_non_integer_retry_after_raises_unexpected_response(retry_after: str) -> None:
     def handler(req: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -67,6 +68,7 @@ def test_async_429_non_integer_retry_after_raises_unexpected_response(retry_afte
     exc = asyncio.run(run())
     assert exc.status_code == 429
     assert exc.headers["Retry-After"] == retry_after
+    assert b"Too many requests" in exc.content
 
 
 @pytest.mark.parametrize("retry_after", ["0", "5"])
@@ -88,3 +90,27 @@ def test_429_integer_retry_after_raises_resource_exhausted(retry_after: str) -> 
 
     assert exc_info.value.retry_after_s == int(retry_after)
     assert str(exc_info.value) == "Too many requests"
+
+
+@pytest.mark.parametrize("retry_after", ["0", "5"])
+def test_async_429_integer_retry_after_raises_resource_exhausted(retry_after: str) -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            429,
+            headers={"Retry-After": retry_after},
+            json={"status": {"error": "Too many requests"}, "time": 0.0},
+            request=req,
+        )
+
+    async def run() -> ResourceExhaustedResponse:
+        client = AsyncApiClient("http://localhost:6333", transport=httpx.MockTransport(handler))
+        try:
+            with pytest.raises(ResourceExhaustedResponse) as exc_info:
+                await client.request(type_=models.InlineResponse200, method="GET", url="/collections")
+            return exc_info.value
+        finally:
+            await client._async_client.aclose()
+
+    exc = asyncio.run(run())
+    assert exc.retry_after_s == int(retry_after)
+    assert str(exc) == "Too many requests"

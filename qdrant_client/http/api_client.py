@@ -26,10 +26,10 @@ def _parse_retry_after(response: Response) -> Optional[int]:
     retry_after = response.headers.get("Retry-After")
     if not retry_after:
         return None
-    try:
-        return int(retry_after)
-    except ValueError:
+    value = retry_after.strip()
+    if not (value.isascii() and value.isdigit()):
         return None
+    return int(value)
 
 
 class AsyncApis(Generic[AsyncClientT]):
