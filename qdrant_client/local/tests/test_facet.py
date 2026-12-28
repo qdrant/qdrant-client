@@ -72,3 +72,18 @@ def test_facet_normalizes_uuids_before_deduplicating():
             ),
         ]
     ) == [(str, "550e8400-e29b-41d4-a716-446655440000", 1)]
+
+
+def test_facet_keeps_strings_with_non_uuid_hyphen_layouts():
+    """Hyphens in non-UUID positions do not make a string a UUID.
+
+    `uuid.UUID` strips hyphens wherever they are, so both SKUs below used to
+    collapse into one rewritten value that matches neither point.
+    """
+    skus = [
+        "11112222-33334444-55556666-77778888",
+        "1111-2222-3333-4444-5555-6666-7777-8888",
+    ]
+    assert facet_of(
+        [models.PointStruct(id=i, vector={}, payload={"a": sku}) for i, sku in enumerate(skus)]
+    ) == [(str, sku, 1) for sku in sorted(skus)]
