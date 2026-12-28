@@ -15,7 +15,7 @@ from qdrant_client.uploader.grpc_uploader import (
     upload_batch_grpc,
 )
 from qdrant_client.uploader.rest_uploader import RestBatchUploader, batch_to_points, upload_batch
-from qdrant_client.uploader.uploader import BaseUploader
+from qdrant_client.uploader.uploader import BaseUploader, iter_batch
 
 
 @pytest.mark.parametrize("prefer_grpc", [False, True])
@@ -179,3 +179,39 @@ def test_grpc_uploader_rejects_unknown_named_vectors(value: Any) -> None:
     # used to be skipped, uploading the point without the vector
     with pytest.raises(ValueError, match="invalid VectorStruct model: vector 'dense'"):
         convert_vector_struct({"dense": value, "sparse": sparse})
+
+
+class _FalsyIterator:
+    """An iterator that is falsy even though it still yields items."""
+
+    def __init__(self, items: list[Any]) -> None:
+        self._items = iter(items)
+
+    def __iter__(self) -> "_FalsyIterator":
+        return self
+
+    def __next__(self) -> Any:
+        return next(self._items)
+
+    def __bool__(self) -> bool:
+        return False
+
+
+def test_iter_batch_falsy_iterator() -> None:
+    # only exhaustion ends batching, not the iterator's truth value
+    assert list(iter_batch(_FalsyIterator([1, 2, 3]), 2)) == [[1, 2], [3]]
+    assert list(iter_batch(_FalsyIterator([]), 2)) == []
+
+
+def test_iterate_batches_falsy_ids_iterator() -> None:
+    batches = BaseUploader.iterate_batches(
+        vectors=iter([[0.1], [0.2], [0.3]]),
+        payload=None,
+        ids=_FalsyIterator([1, 2, 3]),
+        batch_size=2,
+    )
+
+    assert [(ids, vectors) for ids, vectors, _ in batches] == [
+        ([1, 2], [[0.1], [0.2]]),
+        ([3], [[0.3]]),
+    ]
