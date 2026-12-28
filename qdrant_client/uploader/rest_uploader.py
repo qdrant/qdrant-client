@@ -91,7 +91,7 @@ def batch_to_points(
     return [
         rest.PointStruct(  # type: ignore[attr-defined]
             id=idx,
-            vector=_to_list(vector) or {},
+            vector=_to_list(vector) if vector is not None else {},
             payload=payload,
         )
         for idx, vector, payload in zip(ids_batch, vectors_batch, payload_batch)
