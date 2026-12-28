@@ -139,7 +139,25 @@ def parse_uuid(value: Any) -> uuid.UUID | None:
     Args:
         value: arbitrary value
     """
+    if not isinstance(value, str):
+        return None
+
+    # `uuid.UUID` strips hyphens wherever they are, so a string that merely
+    # contains 32 hex digits and hyphens in other positions (e.g. a SKU)
+    # would parse as a UUID and be rewritten. Only accept the spellings a
+    # UUID index accepts: simple, hyphenated, braced and urn forms.
+    text = value
+    if text.startswith("urn:uuid:"):
+        text = text[len("urn:uuid:") :]
+    elif text.startswith("{") and text.endswith("}"):
+        text = text[1:-1]
+
+    if len(text) == 36 and [text[i] for i in (8, 13, 18, 23)] != ["-"] * 4:
+        return None
+    if len(text) not in (32, 36):
+        return None
+
     try:
-        return uuid.UUID(str(value))
+        return uuid.UUID(text)
     except ValueError:
         return None
