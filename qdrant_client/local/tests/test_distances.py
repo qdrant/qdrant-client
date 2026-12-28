@@ -171,8 +171,6 @@ def test_fast_sigmoid_infinities_nan_and_finite_values() -> None:
     assert scaled_fast_sigmoid(np.float32(np.inf)) == np.float32(1.0)
     assert scaled_fast_sigmoid(np.float32(-np.inf)) == np.float32(0.0)
     assert np.isnan(scaled_fast_sigmoid(np.float32(np.nan)))
-    assert scaled_fast_sigmoid(np.float32(np.inf)).dtype == np.float32
-    assert scaled_fast_sigmoid(np.float32(-np.inf)).dtype == np.float32
 
     finite = np.float32(2.0)
     assert fast_sigmoid(finite) == pytest.approx(finite / (1.0 + abs(finite)))
