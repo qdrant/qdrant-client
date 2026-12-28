@@ -19,6 +19,8 @@ def reciprocal_rank_fusion(
     ranking_constant = (
         ranking_constant_k if ranking_constant_k is not None else DEFAULT_RANKING_CONSTANT_K
     )  # mitigates the impact of high rankings by outlier systems
+    if isinstance(ranking_constant, bool) or ranking_constant < 1:
+        raise ValueError(f"rrf k value {ranking_constant} is invalid. Must be 1 or larger.")
 
     def compute_score(pos: int, score_weight: float = 1.0) -> float:
         if score_weight <= 0:
