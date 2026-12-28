@@ -4072,11 +4072,13 @@ class RestToGrpc:
     def convert_snapshot_description(
         cls, model: rest.SnapshotDescription
     ) -> grpc.SnapshotDescription:
-        timestamp = Timestamp()
-        timestamp.FromDatetime(datetime.fromisoformat(model.creation_time))
         return grpc.SnapshotDescription(
             name=model.name,
-            creation_time=timestamp,
+            creation_time=(
+                cls.convert_datetime(datetime.fromisoformat(model.creation_time))
+                if model.creation_time is not None
+                else None
+            ),
             size=model.size,
             checksum=model.checksum,
         )
