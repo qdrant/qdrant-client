@@ -211,6 +211,37 @@ def test_update_persistence():
         client.close()
 
 
+def test_failed_collection_update_is_not_saved_later(tmp_path):
+    with closing(QdrantClient(path=str(tmp_path))) as client:
+        client.create_collection(
+            "docs",
+            vectors_config={},
+            sparse_vectors_config={"text": rest.SparseVectorParams()},
+            metadata={"version": 1},
+        )
+        original = client.get_collection("docs").config
+
+        # Block the temporary metadata file without touching the last successful save.
+        tmp_meta = tmp_path / "meta.json.tmp"
+        tmp_meta.mkdir()
+        with pytest.raises(OSError):
+            client.update_collection(
+                "docs",
+                sparse_vectors_config={
+                    "text": rest.SparseVectorParams(modifier=rest.Modifier.IDF)
+                },
+                metadata={"version": 2},
+            )
+        tmp_meta.rmdir()
+        assert client.get_collection("docs").config == original
+
+        # An unrelated save must not commit the rejected update.
+        client.create_collection("other", vectors_config={})
+
+    with closing(QdrantClient(path=str(tmp_path))) as client:
+        assert client.get_collection("docs").config == original
+
+
 def test_payload_index_persistence():
     collection_name = "payload_index_persistence"
     query = rest.TextQuery(text="wolf")
