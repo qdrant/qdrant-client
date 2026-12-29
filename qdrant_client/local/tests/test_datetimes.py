@@ -92,6 +92,15 @@ def test_parse_dates(date_str: str, expected: datetime):
         # an hour on its own is not an accepted format in core, but the
         # hour-only offset fallback used to complete it into one
         "2021-01-01 00",
+        "2021-02-29",
+        "2021-01-01T24:00:00Z",  # fromisoformat accepts this on Python 3.14+
+        # fromisoformat alone accepts these, even normalizing +01:60 to +02:00.
+        "20210101",
+        "2021-W01-1",
+        "2021-01-01X00:00:00",
+        "2021-01-01T00:00Z",
+        "2021-01-01T00:00:00,5Z",
+        "2021-01-01T00:00:00+01:60",
         "not a date",
         "",
     ],
