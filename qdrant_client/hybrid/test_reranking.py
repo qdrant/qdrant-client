@@ -1,5 +1,8 @@
+from unittest.mock import patch
+
 import numpy as np
 
+from qdrant_client._pydantic_compat import model_copy
 from qdrant_client.http import models
 from qdrant_client.hybrid.fusion import reciprocal_rank_fusion, distribution_based_score_fusion
 
@@ -115,3 +118,20 @@ def test_distribution_based_score_fusion_zero_variance() -> None:
     fused = distribution_based_score_fusion(responses, limit=3)
     assert len(fused) == 3
     assert all([p.score == 0.5 for p in fused])
+
+
+def test_dbsf_copies_only_returned_points() -> None:
+    first = models.ScoredPoint(id=3, version=1, score=9.0, payload={"source": "first"})
+    repeated = models.ScoredPoint(id=3, version=2, score=2.0, payload={"source": "later"})
+    tied = [models.ScoredPoint(id=i, version=0, score=9.0) for i in [7, 2, 8]]
+    responses = [[first, *tied], [repeated]]
+
+    with patch("qdrant_client.hybrid.fusion.model_copy", wraps=model_copy) as copy_point:
+        fused = distribution_based_score_fusion(responses, limit=2, weights=[1.0, 2.0])
+
+    assert copy_point.call_count == 2
+    assert [(p.id, p.score) for p in fused] == [(3, 1.5), (7, 0.5)]
+    assert fused[0].payload == first.payload
+    assert fused[0].version == first.version
+    assert fused[0] is not first
+    assert (first.score, repeated.score) == (9.0, 2.0)
