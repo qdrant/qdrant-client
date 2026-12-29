@@ -10,7 +10,10 @@ _context_headers: ContextVar[dict[str, str]] = ContextVar("_context_headers", de
 
 
 def get_context_headers() -> dict[str, str]:
-    return _context_headers.get()
+    # Return a copy: the stored dict is shared state (the ContextVar default
+    # is one dict for every context), so handing it out would let a caller
+    # mutate the headers other requests send.
+    return dict(_context_headers.get())
 
 
 def _drop_user_agent(extra_headers: dict[str, str]) -> dict[str, str]:

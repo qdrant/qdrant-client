@@ -17,6 +17,18 @@ class TestContextHeaders:
     def test_default_is_empty(self):
         assert get_context_headers() == {}
 
+    def test_returned_headers_are_a_copy(self):
+        # Mutating the returned dict must not change the stored headers.
+        # The ContextVar default is shared by every context, so a live
+        # reference would pollute headers for unrelated requests.
+        get_context_headers()["x-polluted"] = "1"
+        assert get_context_headers() == {}
+
+        with headers({"x-tracing-id": "trace-1"}):
+            get_context_headers()["x-tracing-id"] = "mutated"
+            assert get_context_headers() == {"x-tracing-id": "trace-1"}
+        assert get_context_headers() == {}
+
     def test_sync_headers_sets_and_resets(self):
         assert get_context_headers() == {}
         with headers({"x-tracing-id": "trace-1"}):
