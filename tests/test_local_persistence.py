@@ -632,6 +632,23 @@ def test_load_yields_points_before_finishing_the_sqlite_scan(tmp_path):
         assert steps > 0
 
 
+def test_interrupted_scan_releases_read_lock(tmp_path):
+    with closing(CollectionPersistence(str(tmp_path))) as persistence:
+        for point_id in range(3):
+            persistence.persist(rest.PointStruct(id=point_id, vector={}))
+
+        points = persistence.load()
+        first = next(points)
+        # Keep the traceback alive while a new connection writes to the same file.
+        with pytest.raises(KeyboardInterrupt) as _interrupted:
+            points.throw(KeyboardInterrupt())
+
+    with closing(CollectionPersistence(str(tmp_path))) as reopened:
+        reopened.storage.execute("PRAGMA busy_timeout = 0")
+        reopened.delete(first.id)
+        assert [point.id for point in reopened.load()] == [1, 0]
+
+
 def test_collection_metadata_is_stored_as_json(tmp_path):
     """Datetimes in metadata used to break saving `meta.json`, the server stores them as strings."""
     client = QdrantClient(path=str(tmp_path))

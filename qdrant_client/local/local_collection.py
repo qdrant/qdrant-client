@@ -291,7 +291,7 @@ class LocalCollection:
             self.storage = CollectionPersistence(location, force_disable_check_same_thread)
         try:
             self.load_vectors()
-        except Exception:
+        except BaseException:
             self.close()
             raise
 
