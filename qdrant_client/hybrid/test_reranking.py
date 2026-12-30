@@ -115,3 +115,16 @@ def test_distribution_based_score_fusion_zero_variance() -> None:
     fused = distribution_based_score_fusion(responses, limit=3)
     assert len(fused) == 3
     assert all([p.score == 0.5 for p in fused])
+
+
+def test_distribution_based_score_fusion_collapsed_range() -> None:
+    # Finite, non-identical scores where variance > 0 but mean +/- 3 * std_dev rounds to the same float64.
+    responses = [
+        [models.ScoredPoint(id=0, version=0, score=1e16 + 2.0)]
+        + [models.ScoredPoint(id=i, version=0, score=1e16) for i in range(1, 501)]
+    ]
+
+    fused = distribution_based_score_fusion(responses, limit=5)
+
+    assert len(fused) == 5
+    assert all(p.score == 0.5 for p in fused)

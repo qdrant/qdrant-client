@@ -64,7 +64,10 @@ def distribution_based_score_fusion(
         std_dev = variance**0.5
         low = mean - 3 * std_dev
         high = mean + 3 * std_dev
-        return [(point.score - low) / (high - low) for point in response]
+        denom = high - low
+        if denom == 0:
+            return [0.5] * len(response)
+        return [(point.score - low) / denom for point in response]
 
     points_map: dict[models.ExtendedPointId, models.ScoredPoint] = {}
     for i, response in enumerate(responses):
