@@ -29,6 +29,7 @@ from qdrant_client.local.local_collection import (
     DEFAULT_VECTOR_NAME,
     ignore_mentioned_ids_filter,
     to_jsonable_python,
+    validate_score_threshold,
 )
 from qdrant_client.local.payload_value_setter import merge_payload
 
@@ -246,6 +247,7 @@ class QdrantLocal(QdrantBase):
                 raise QueryError("A query is needed to use the score_threshold.")
             if isinstance(query, rest_models.OrderByQuery):
                 raise QueryError("Can't use score_threshold with an order_by query.")
+            validate_score_threshold(score_threshold)
 
         if using and isinstance(
             query, (rest_models.FusionQuery, rest_models.RrfQuery, rest_models.DbsfQuery)
