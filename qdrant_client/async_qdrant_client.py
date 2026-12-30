@@ -84,9 +84,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         grpc_options: a mapping of gRPC channel options
         cloud_inference: If `true` - do inference of `models.Document` and other models in Qdrant Cloud. Default: `False`.
         local_inference_batch_size: inference batch size used by fastembed when using local inference with `models.Document` and other models.
-        pool_size: connection pool size, Default: None. Default value for gRPC connection pool is 3, rest default is
-            inherited from `httpx` (default: 100). REST ignores it for `localhost` and `127.0.0.1`, where connections
-            are not limited or reused by default, pass `limits` instead to change that.
+        pool_size: connection pool size. Default: None. The gRPC connection pool defaults to 3. REST uses
+            the `httpx` default (100) except for `localhost` and `127.0.0.1`, where connections are unlimited by
+            default. Pass `limits` instead of `pool_size` to enable connection reuse for those hosts.
         headers: Custom headers to send with every request.
         **kwargs: Additional arguments passed directly into REST client initialization
     """
