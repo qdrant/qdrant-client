@@ -115,6 +115,8 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             except ValueError:
                 pass
             self._port = port
+        if self._prefix.startswith("//"):
+            self._prefix = "/" + self._prefix.lstrip("/")
         _timeout = math.ceil(timeout) if timeout is not None else None
         self._api_key = api_key
         self._auth_token_provider = auth_token_provider

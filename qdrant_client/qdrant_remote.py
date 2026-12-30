@@ -134,6 +134,12 @@ class QdrantRemote(QdrantBase):
                 pass
             self._port = port
 
+        if self._prefix.startswith("//"):
+            # `urljoin` below reads a leading "//" as a new host, so a prefix
+            # of "//api" would send requests to http://api instead of the
+            # configured host. A prefix is a path, collapse the extra slashes.
+            self._prefix = "/" + self._prefix.lstrip("/")
+
         _timeout = (
             math.ceil(timeout) if timeout is not None else None
         )  # it has been changed from float to int.

@@ -266,6 +266,23 @@ def test_client_init():
     assert client.init_options["verify"] is ssl_context
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"host": "localhost", "prefix": "//api"},
+        {"host": "localhost", "prefix": "///api/v1"},
+        {"url": "http://localhost:6333//api"},
+    ],
+)
+def test_client_init_double_slash_prefix(kwargs):
+    # A prefix starting with "//" is a path, not a host: the client must keep
+    # talking to the configured host instead of e.g. http://api.
+    client = QdrantClient(check_compatibility=False, **kwargs)
+    expected_prefix = "/api/v1" if "v1" in str(kwargs) else "/api"
+    assert client._client._prefix == expected_prefix
+    assert client._client.rest_uri == f"http://localhost:6333{expected_prefix}"
+
+
 @pytest.mark.parametrize("prefer_grpc", [False, True])
 @pytest.mark.parametrize("parallel", [1, 2])
 def test_point_upload(prefer_grpc, parallel):

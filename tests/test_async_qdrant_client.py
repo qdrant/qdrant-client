@@ -18,6 +18,23 @@ DIM = 32
 COLLECTION_NAME = "async_test_collection"
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"host": "localhost", "prefix": "//api"},
+        {"host": "localhost", "prefix": "///api/v1"},
+        {"url": "http://localhost:6333//api"},
+    ],
+)
+def test_async_client_init_double_slash_prefix(kwargs):
+    # A prefix starting with "//" is a path, not a host: the client must keep
+    # talking to the configured host instead of e.g. http://api.
+    client = AsyncQdrantClient(check_compatibility=False, **kwargs)
+    expected_prefix = "/api/v1" if "v1" in str(kwargs) else "/api"
+    assert client._client._prefix == expected_prefix
+    assert client._client.rest_uri == f"http://localhost:6333{expected_prefix}"
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prefer_grpc", [True, False])
 async def test_async_qdrant_client(prefer_grpc):
