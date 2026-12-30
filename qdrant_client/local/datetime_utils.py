@@ -43,7 +43,7 @@ def normalize(date_str: str) -> str:
     dot = date_str.find(".")
     if dot != -1:
         end = dot + 1
-        while end < len(date_str) and date_str[end].isdigit():
+        while end < len(date_str) and "0" <= date_str[end] <= "9":
             end += 1
         if end - dot > 7:  # the dot plus more than 6 digits
             date_str = date_str[: dot + 7] + date_str[end:]
