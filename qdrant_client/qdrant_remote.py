@@ -1,3 +1,4 @@
+import asyncio
 import importlib.metadata
 import inspect
 import ipaddress
@@ -385,9 +386,8 @@ class QdrantRemote(QdrantBase):
         if self._closed:
             raise RuntimeError("Client was closed. Please create a new QdrantClient instance.")
 
+        channel_pool: list[grpc.Channel] = []
         try:
-            channel_pool = []
-
             if len(self._grpc_channel_pool) == 0:
                 for _ in range(self._get_grpc_pool_size()):
                     channel = get_channel(
@@ -406,6 +406,16 @@ class QdrantRemote(QdrantBase):
                 # Apply the clients late to prevent half-initialized pools if a channel creation fails.
                 self._grpc_channel_pool = channel_pool
         except Exception as e:
+            for channel in channel_pool:
+                try:
+                    close_result = channel.close()
+                    if inspect.iscoroutine(close_result):
+                        try:
+                            asyncio.get_running_loop().create_task(close_result)
+                        except RuntimeError:
+                            close_result.close()
+                except Exception:
+                    pass
             raise RuntimeError(f"Error initializing the grpc connection(s): {e}")
 
     def _init_grpc_points_client(self) -> None:
