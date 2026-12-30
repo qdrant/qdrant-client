@@ -1,3 +1,4 @@
+import asyncio
 import collections
 import inspect
 from typing import Any, Awaitable, Callable, Iterable
@@ -373,3 +374,22 @@ def get_async_channel(
         return grpc.aio.insecure_channel(
             f"{host}:{port}", _options, compression, interceptors=[metadata_interceptor]
         )
+
+
+def close_partial_grpc_channels(channels: list[Any]) -> list[Any]:
+    """Close channels created before a pool init failure; return any needing awaited close()."""
+    pending: list[Any] = []
+    for channel in channels:
+        try:
+            close_result = channel.close()
+            if inspect.iscoroutine(close_result):
+                try:
+                    asyncio.get_running_loop().create_task(close_result)
+                except RuntimeError:
+                    # No running loop: discard the unstarted coroutine and return the channel
+                    # so `async def close()` executes its real close body later.
+                    close_result.close()
+                    pending.append(channel)
+        except Exception:
+            pass
+    return pending

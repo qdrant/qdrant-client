@@ -82,14 +82,19 @@ def test_async_init_grpc_channel_closes_partial_pool_in_running_loop(
     assert closed == ["ch1", "ch2"]
 
 
-def test_async_init_grpc_channel_closes_coroutines_without_running_loop(
+def test_async_init_grpc_channel_defers_close_without_running_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class _FakeAsyncChannel:
-        async def close(self) -> None:
-            pass
+    closed: list[str] = []
 
-    channels = [_FakeAsyncChannel(), _FakeAsyncChannel()]
+    class _FakeAsyncChannel:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        async def close(self, grace: float | None = None) -> None:
+            closed.append(self.name)
+
+    channels = [_FakeAsyncChannel("ch1"), _FakeAsyncChannel("ch2")]
 
     def fake_get_channel(**kwargs: Any) -> Any:
         if channels:
@@ -98,8 +103,22 @@ def test_async_init_grpc_channel_closes_coroutines_without_running_loop(
 
     monkeypatch.setattr(async_remote_module, "get_channel", fake_get_channel)
     remote = _make_stub_remote(AsyncQdrantRemote, pool_size=3)
+    remote._pending_grpc_channels_to_close = []
+    remote.openapi_client = MagicMock()
+    remote.openapi_client.aclose = MagicMock()
+
+    async def _noop_aclose() -> None:
+        pass
+
+    remote.openapi_client.aclose.side_effect = _noop_aclose
 
     with pytest.raises(RuntimeError, match="third async channel failed"):
         remote._init_grpc_channel()
 
     assert remote._grpc_channel_pool == []
+    assert len(remote._pending_grpc_channels_to_close) == 2
+    assert closed == []
+
+    asyncio.run(remote.close())
+    assert closed == ["ch1", "ch2"]
+    assert remote._pending_grpc_channels_to_close == []
