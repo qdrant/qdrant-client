@@ -1,13 +1,17 @@
 import os
 import pickle
+import warnings
 from typing import Any, Callable
 from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from grpc import RpcError, StatusCode
+from httpx import Headers
 
 from qdrant_client import QdrantClient, models
 from qdrant_client.conversions.conversion import RestToGrpc
+from qdrant_client.http.exceptions import UnexpectedResponse
 from qdrant_client.parallel_processor import ParallelWorkerPool, Worker
 from qdrant_client.uploader.grpc_uploader import (
     GrpcBatchUploader,
@@ -179,3 +183,147 @@ def test_grpc_uploader_rejects_unknown_named_vectors(value: Any) -> None:
     # used to be skipped, uploading the point without the vector
     with pytest.raises(ValueError, match="invalid VectorStruct model: vector 'dense'"):
         convert_vector_struct({"dense": value, "sparse": sparse})
+
+
+class _FakeRpcError(RpcError):
+    def __init__(self, status_code: StatusCode) -> None:
+        super().__init__(f"fake gRPC error: {status_code.name}")
+        self._status_code = status_code
+
+    def code(self) -> StatusCode:
+        return self._status_code
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 403, 404, 422])
+def test_rest_upload_batch_fails_fast_on_non_retryable_status(status_code: int) -> None:
+    client = MagicMock()
+    client.points_api.upsert_points.side_effect = UnexpectedResponse(
+        status_code=status_code,
+        reason_phrase="client error",
+        content=b"bad request",
+        headers=Headers(),
+    )
+    batch = ([1], [[0.1]], [None])
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(UnexpectedResponse):
+            upload_batch(
+                client,
+                "test_collection",
+                batch,
+                max_retries=2,
+                shard_key_selector=None,
+                update_filter=None,
+            )
+
+    assert client.points_api.upsert_points.call_count == 1
+    assert caught == []
+
+
+@pytest.mark.parametrize("status_code", [408, 500, 503])
+def test_rest_upload_batch_retries_transient_status(status_code: int) -> None:
+    client = MagicMock()
+    client.points_api.upsert_points.side_effect = UnexpectedResponse(
+        status_code=status_code,
+        reason_phrase="transient error",
+        content=b"try again",
+        headers=Headers(),
+    )
+    batch = ([1], [[0.1]], [None])
+
+    with pytest.warns(UserWarning, match="Retrying") as caught:
+        with pytest.raises(UnexpectedResponse):
+            upload_batch(
+                client,
+                "test_collection",
+                batch,
+                max_retries=2,
+                shard_key_selector=None,
+                update_filter=None,
+            )
+
+    assert client.points_api.upsert_points.call_count == 3
+    assert len(caught) == 2
+
+
+@pytest.mark.parametrize(
+    "status_code",
+    [
+        StatusCode.INVALID_ARGUMENT,
+        StatusCode.NOT_FOUND,
+        StatusCode.ALREADY_EXISTS,
+        StatusCode.PERMISSION_DENIED,
+        StatusCode.UNAUTHENTICATED,
+        StatusCode.FAILED_PRECONDITION,
+        StatusCode.OUT_OF_RANGE,
+        StatusCode.UNIMPLEMENTED,
+    ],
+)
+def test_grpc_upload_batch_fails_fast_on_non_retryable_status(status_code: StatusCode) -> None:
+    client = MagicMock()
+    client.Upsert.side_effect = _FakeRpcError(status_code)
+    batch = ([1], [[0.1]], [None])
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(_FakeRpcError):
+            upload_batch_grpc(
+                client,
+                "test_collection",
+                batch,
+                max_retries=2,
+                shard_key_selector=None,
+                update_filter=None,
+            )
+
+    assert client.Upsert.call_count == 1
+    assert caught == []
+
+
+@pytest.mark.parametrize(
+    "status_code",
+    [StatusCode.UNAVAILABLE, StatusCode.DEADLINE_EXCEEDED, StatusCode.INTERNAL],
+)
+def test_grpc_upload_batch_retries_transient_status(status_code: StatusCode) -> None:
+    client = MagicMock()
+    client.Upsert.side_effect = _FakeRpcError(status_code)
+    batch = ([1], [[0.1]], [None])
+
+    with pytest.warns(UserWarning, match="Retrying") as caught:
+        with pytest.raises(_FakeRpcError):
+            upload_batch_grpc(
+                client,
+                "test_collection",
+                batch,
+                max_retries=2,
+                shard_key_selector=None,
+                update_filter=None,
+            )
+
+    assert client.Upsert.call_count == 3
+    assert len(caught) == 2
+
+
+@pytest.mark.parametrize("prefer_grpc", [False, True])
+def test_upload_batch_fails_fast_on_value_error(prefer_grpc: bool) -> None:
+    client = MagicMock()
+    upsert = client.Upsert if prefer_grpc else client.points_api.upsert_points
+    upsert.side_effect = ValueError("invalid payload")
+    upload = upload_batch_grpc if prefer_grpc else upload_batch
+    batch = ([1], [[0.1]], [None])
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(ValueError, match="invalid payload"):
+            upload(
+                client,
+                "test_collection",
+                batch,
+                max_retries=2,
+                shard_key_selector=None,
+                update_filter=None,
+            )
+
+    assert upsert.call_count == 1
+    assert caught == []

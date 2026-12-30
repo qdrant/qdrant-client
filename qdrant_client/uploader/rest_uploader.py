@@ -8,12 +8,20 @@ import numpy as np
 from qdrant_client import grpc as grpc
 from qdrant_client.common.client_exceptions import ResourceExhaustedResponse
 from qdrant_client.http import SyncApis
+from qdrant_client.http.exceptions import UnexpectedResponse
 from qdrant_client import models as rest
 from qdrant_client.uploader.uploader import BaseUploader
 from qdrant_client.common.client_warnings import show_warning
 from qdrant_client.context_headers import rest_headers_middleware
 from qdrant_client.conversions import common_types as types
 from qdrant_client.conversions.conversion import GrpcToRest
+
+
+def _is_non_retryable_error(exc: Exception) -> bool:
+    # Deterministic client errors won't succeed on retry; keep retrying 408 (timeout) and 429 (rate limit).
+    if isinstance(exc, UnexpectedResponse) and exc.status_code is not None:
+        return 400 <= exc.status_code < 500 and exc.status_code not in (408, 429)
+    return isinstance(exc, ValueError)
 
 
 def upload_batch(
@@ -51,7 +59,7 @@ def upload_batch(
             sleep(ex.retry_after_s)
 
         except Exception as e:
-            if attempt == max_retries:
+            if attempt == max_retries or _is_non_retryable_error(e):
                 raise e
 
             show_warning(
