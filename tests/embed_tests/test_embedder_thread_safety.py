@@ -36,9 +36,31 @@ def test_concurrent_same_model_initializes_once(
     num_threads = 8
     first_entered = threading.Event()
     second_entered = threading.Event()
+    all_contenders_arrived = threading.Event()
     release_first = threading.Event()
     init_calls = 0
     init_lock = threading.Lock()
+    acquire_attempts = 0
+    attempts_lock = threading.Lock()
+    original_get_init_lock = embedder._get_init_lock
+
+    class _TrackingLock:
+        def __init__(self, lock: threading.Lock) -> None:
+            self._lock = lock
+
+        def __enter__(self) -> None:
+            nonlocal acquire_attempts
+            with attempts_lock:
+                acquire_attempts += 1
+                if acquire_attempts == num_threads:
+                    all_contenders_arrived.set()
+            self._lock.acquire()
+
+        def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+            self._lock.release()
+
+    def tracked_get_init_lock(kind: str, model_name: str) -> Any:
+        return _TrackingLock(original_get_init_lock(kind, model_name))
 
     def fake_constructor(model_name: str, **options: Any) -> object:
         nonlocal init_calls
@@ -47,12 +69,13 @@ def test_concurrent_same_model_initializes_once(
             call_num = init_calls
         if call_num == 1:
             first_entered.set()
-            # Keep the first initialization pending so contending callers hit the lock.
+            # Keep the first initialization pending until every contender has reached the lock.
             release_first.wait(timeout=2.0)
         else:
             second_entered.set()
         return {"model_name": model_name, "options": options}
 
+    monkeypatch.setattr(embedder, "_get_init_lock", tracked_get_init_lock)
     monkeypatch.setattr(embedder_module.FastEmbedMisc, support_attr, staticmethod(lambda _: True))
     monkeypatch.setattr(embedder_module, constructor_attr, fake_constructor)
 
@@ -64,8 +87,9 @@ def test_concurrent_same_model_initializes_once(
             pool.submit(getattr(embedder, method_name), "fake-model")
             for _ in range(num_threads - 1)
         ]
-        # Without per-model locking, at least one contender enters fake_constructor immediately.
-        assert not second_entered.wait(timeout=0.05)
+        # Fail if contenders never arrive at the lock instead of assuming elapsed time means contention.
+        assert all_contenders_arrived.wait(timeout=2.0)
+        assert not second_entered.is_set()
         release_first.set()
 
         results = [first.result(timeout=2.0), *(f.result(timeout=2.0) for f in contenders)]
