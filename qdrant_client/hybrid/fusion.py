@@ -56,18 +56,21 @@ def distribution_based_score_fusion(
         if len(response) == 1:
             return [0.5]
 
-        mean = sum(point.score for point in response) / len(response)
-        variance = sum((point.score - mean) ** 2 for point in response) / (len(response) - 1)
+        anchor = response[0].score
+        shifted = [point.score - anchor for point in response]
+        shifted_mean = sum(shifted) / len(shifted)
+        centered = [score - shifted_mean for score in shifted]
+        variance = sum(score**2 for score in centered) / (len(centered) - 1)
         if variance == 0:
             return [0.5] * len(response)
 
         std_dev = variance**0.5
-        low = mean - 3 * std_dev
-        high = mean + 3 * std_dev
-        denom = high - low
+        # Centering before normalizing keeps DBSF translation-invariant when mean +/- 3 * std_dev
+        # would otherwise collapse to the same float64.
+        denom = 6 * std_dev
         if denom == 0:
             return [0.5] * len(response)
-        return [(point.score - low) / denom for point in response]
+        return [0.5 + score / denom for score in centered]
 
     points_map: dict[models.ExtendedPointId, models.ScoredPoint] = {}
     for i, response in enumerate(responses):
