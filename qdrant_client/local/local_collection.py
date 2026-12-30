@@ -163,19 +163,39 @@ def validate_vector_dimension(got: int, expected: int, vector_name: str) -> None
 
 
 def validate_multivector(vector: Any, vector_name: str) -> None:
-    """Reject empty multivectors, empty sub-vectors and NaN values, as the server does."""
+    """Reject empty multivectors, empty sub-vectors and NaN values, as the server does.
+
+    A plain dense vector given for a multivector name is a list of floats, so each
+    sub-vector has to be checked to be a vector itself: without that, the dimension
+    check in the caller died with `TypeError: object of type 'float' has no len()`.
+    NaN is checked per sub-vector, so ragged sub-vectors reach that dimension check
+    and get its expected/got message instead of a numpy inhomogeneous-shape error.
+    """
     if len(vector) == 0:
         raise ValueError(f"Wrong input: Multivector must not be empty for vector '{vector_name}'")
 
     for sub_vector in vector:
-        if hasattr(sub_vector, "__len__") and len(sub_vector) == 0:
+        if not isinstance(sub_vector, (list, tuple, np.ndarray)):
+            raise ValueError(
+                f"Wrong input: Multivector must be a list of vectors for vector '{vector_name}'"
+            )
+        if len(sub_vector) == 0:
             raise ValueError(
                 "Wrong input: All vectors of a multivector must be non-empty "
                 f"for vector '{vector_name}'"
             )
-
-    if np.isnan(np.asarray(vector, dtype=np.float32)).any():
-        raise ValueError("Vector contains NaN values")
+        try:
+            sub_vector_np = np.asarray(sub_vector, dtype=np.float32)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"Wrong input: Multivector must be a list of vectors for vector '{vector_name}'"
+            ) from None
+        if sub_vector_np.ndim != 1:
+            raise ValueError(
+                f"Wrong input: Multivector must be a list of vectors for vector '{vector_name}'"
+            )
+        if np.isnan(sub_vector_np).any():
+            raise ValueError("Vector contains NaN values")
 
 
 def _validate_payload_selector(operation: models.SetPayload | models.DeletePayload) -> None:
