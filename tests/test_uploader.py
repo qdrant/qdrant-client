@@ -1,3 +1,4 @@
+import json
 import os
 import pickle
 import warnings
@@ -327,3 +328,26 @@ def test_upload_batch_fails_fast_on_value_error(prefer_grpc: bool) -> None:
 
     assert upsert.call_count == 1
     assert caught == []
+
+
+def test_rest_upload_batch_retries_json_decode_error() -> None:
+    client = MagicMock()
+    client.points_api.upsert_points.side_effect = [
+        json.JSONDecodeError("Expecting value", "{", 1),
+        None,
+    ]
+    batch = ([1], [[0.1]], [None])
+
+    with pytest.warns(UserWarning, match="Batch upload failed 1 times. Retrying...") as caught:
+        result = upload_batch(
+            client,
+            "test_collection",
+            batch,
+            max_retries=2,
+            shard_key_selector=None,
+            update_filter=None,
+        )
+
+    assert result is True
+    assert client.points_api.upsert_points.call_count == 2
+    assert len(caught) == 1

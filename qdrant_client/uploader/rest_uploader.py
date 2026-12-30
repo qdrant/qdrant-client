@@ -1,3 +1,4 @@
+import json
 from itertools import count
 from time import sleep
 from typing import Any, Iterable
@@ -21,6 +22,9 @@ def _is_non_retryable_error(exc: Exception) -> bool:
     # Deterministic client errors won't succeed on retry; keep retrying 408 (timeout) and 429 (rate limit).
     if isinstance(exc, UnexpectedResponse) and exc.status_code is not None:
         return 400 <= exc.status_code < 500 and exc.status_code not in (408, 429)
+    # A malformed/truncated 2xx response body is transient, not a deterministic input error.
+    if isinstance(exc, json.JSONDecodeError):
+        return False
     return isinstance(exc, ValueError)
 
 
