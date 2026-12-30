@@ -36,8 +36,8 @@ def test_sync_api_client_preserves_fractional_timeout(
     assert captured["timeout"] == expected
 
 
-@pytest.mark.parametrize("params", [None, {"timeout": None}])
-def test_sync_api_client_skips_none_timeout(params: dict[str, Any] | None) -> None:
+@pytest.mark.parametrize("params", [None, {"timeout": None}, [("limit", "1")]])
+def test_sync_api_client_skips_none_or_sequence_timeout(params: Any) -> None:
     client = ApiClient(host="http://localhost:6333")
     captured: dict[str, Any] = {}
 
@@ -51,6 +51,7 @@ def test_sync_api_client_skips_none_timeout(params: dict[str, Any] | None) -> No
     client.request(type_=None, method="GET", url="/collections", params=params)
 
     assert "timeout" not in captured
+    assert captured["params"] == params
 
 
 @pytest.mark.parametrize(
@@ -83,8 +84,8 @@ def test_async_api_client_preserves_fractional_timeout(
     assert captured["timeout"] == expected
 
 
-@pytest.mark.parametrize("params", [None, {"timeout": None}])
-def test_async_api_client_skips_none_timeout(params: dict[str, Any] | None) -> None:
+@pytest.mark.parametrize("params", [None, {"timeout": None}, [("limit", "1")]])
+def test_async_api_client_skips_none_or_sequence_timeout(params: Any) -> None:
     client = AsyncApiClient(host="http://localhost:6333")
     captured: dict[str, Any] = {}
 
@@ -98,3 +99,4 @@ def test_async_api_client_skips_none_timeout(params: dict[str, Any] | None) -> N
     asyncio.run(client.request(type_=None, method="GET", url="/collections", params=params))
 
     assert "timeout" not in captured
+    assert captured["params"] == params
