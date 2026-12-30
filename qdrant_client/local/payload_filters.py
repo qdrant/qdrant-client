@@ -245,11 +245,16 @@ def check_match(condition: models.Match, value: Any) -> bool:
         if not isinstance(value, str):
             return False
         phrase_tokens = unindexed_text_tokens(condition.phrase)
+        if not phrase_tokens:
+            return False
         value_tokens = unindexed_text_tokens(value)
-        return bool(phrase_tokens) and any(
-            value_tokens[i : i + len(phrase_tokens)] == phrase_tokens
-            for i in range(len(value_tokens) - len(phrase_tokens) + 1)
-        )
+        if len(phrase_tokens) == 1:
+            return phrase_tokens[0] in value_tokens
+        if len(phrase_tokens) > len(value_tokens):
+            return False
+        # Tokens cannot contain spaces. Padding both strings keeps the first and last
+        # tokens whole while avoiding a new list slice at every candidate position.
+        return f" {' '.join(phrase_tokens)} " in f" {' '.join(value_tokens)} "
     if isinstance(condition, models.MatchPrefix):
         # byte-wise and case-sensitive, like exact keyword matching. Non-string values never
         # match, not even against an empty prefix.
