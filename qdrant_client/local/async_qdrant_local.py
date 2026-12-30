@@ -972,7 +972,12 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             force_disable_check_same_thread=self.force_disable_check_same_thread,
         )
         self.collections[collection_name] = collection
-        self._save()
+        try:
+            self._save()
+        except Exception:
+            del self.collections[collection_name]
+            collection.close()
+            raise
         return True
 
     async def recreate_collection(
