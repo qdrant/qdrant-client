@@ -34,7 +34,9 @@ def test_concurrent_same_model_initializes_once(
 ) -> None:
     embedder = Embedder()
     num_threads = 8
-    barrier = threading.Barrier(num_threads)
+    first_entered = threading.Event()
+    second_entered = threading.Event()
+    release_first = threading.Event()
     init_calls = 0
     init_lock = threading.Lock()
 
@@ -42,17 +44,31 @@ def test_concurrent_same_model_initializes_once(
         nonlocal init_calls
         with init_lock:
             init_calls += 1
+            call_num = init_calls
+        if call_num == 1:
+            first_entered.set()
+            # Keep the first initialization pending so contending callers hit the lock.
+            release_first.wait(timeout=2.0)
+        else:
+            second_entered.set()
         return {"model_name": model_name, "options": options}
 
     monkeypatch.setattr(embedder_module.FastEmbedMisc, support_attr, staticmethod(lambda _: True))
     monkeypatch.setattr(embedder_module, constructor_attr, fake_constructor)
 
-    def load(_: int) -> Any:
-        barrier.wait(timeout=5.0)
-        return getattr(embedder, method_name)("fake-model")
-
     with ThreadPoolExecutor(max_workers=num_threads) as pool:
-        results = list(pool.map(load, range(num_threads)))
+        first = pool.submit(getattr(embedder, method_name), "fake-model")
+        assert first_entered.wait(timeout=2.0)
+
+        contenders = [
+            pool.submit(getattr(embedder, method_name), "fake-model")
+            for _ in range(num_threads - 1)
+        ]
+        # Without per-model locking, at least one contender enters fake_constructor immediately.
+        assert not second_entered.wait(timeout=0.05)
+        release_first.set()
+
+        results = [first.result(timeout=2.0), *(f.result(timeout=2.0) for f in contenders)]
 
     assert init_calls == 1
     assert len({id(model) for model in results}) == 1
