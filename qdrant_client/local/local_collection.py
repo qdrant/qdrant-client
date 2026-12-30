@@ -222,7 +222,7 @@ def validate_score_threshold(score_threshold: float | None) -> None:
     except OverflowError:
         return
     if is_nan:
-        raise ValueError(f"score_threshold value {score_threshold} is invalid. Must not be NaN.")
+        raise QueryError(f"score_threshold value {score_threshold} is invalid. Must not be NaN.")
 
 
 class QueryError(ValueError):

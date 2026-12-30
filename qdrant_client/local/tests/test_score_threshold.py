@@ -3,7 +3,7 @@ import math
 import numpy as np
 import pytest
 
-from qdrant_client import QdrantClient, models
+from qdrant_client import AsyncQdrantClient, QdrantClient, models
 from qdrant_client.local.local_collection import (
     DEFAULT_VECTOR_NAME,
     LocalCollection,
@@ -158,6 +158,67 @@ def test_query_batch_points_rejects_nan_score_threshold() -> None:
                 models.QueryRequest(query=[1.0, 0.0], score_threshold=NAN),
             ],
         )
+
+
+def _batch_with_nan_score_thresholds() -> list[models.QueryRequest]:
+    return [
+        models.QueryRequest(query=[1.0, 0.0], limit=1),
+        models.QueryRequest(query=[1.0, 0.0], score_threshold=NAN),
+        models.QueryRequest(
+            prefetch=models.Prefetch(query=[1.0, 0.0], score_threshold=NAN),
+            query=models.FusionQuery(fusion=models.Fusion.RRF),
+        ),
+        models.QueryRequest(query=[0.0, 1.0], limit=1),
+    ]
+
+
+def _check_only_nan_queries_failed(responses: list[models.QueryResponse]) -> None:
+    assert [[point.id for point in response.points] for response in responses] == [
+        [1],
+        [],
+        [],
+        [2],
+    ]
+    assert responses[0].error is None
+    assert responses[3].error is None
+    for response in responses[1:3]:
+        assert response.error is not None
+        assert response.error.code == models.QueryBatchErrorCode.BAD_REQUEST
+        assert "Must not be NaN" in response.error.message
+
+
+def test_query_batch_points_reports_nan_score_threshold_per_query() -> None:
+    client = _cosine_client()
+    _check_only_nan_queries_failed(
+        client.query_batch_points(
+            COLLECTION,
+            requests=_batch_with_nan_score_thresholds(),
+            on_error=models.BatchErrorMode.QUERY,
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_async_query_batch_points_reports_nan_score_threshold_per_query() -> None:
+    client = AsyncQdrantClient(":memory:")
+    await client.create_collection(
+        COLLECTION,
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE),
+    )
+    await client.upsert(
+        COLLECTION,
+        points=[
+            models.PointStruct(id=1, vector=[1.0, 0.0]),
+            models.PointStruct(id=2, vector=[0.0, 1.0]),
+        ],
+    )
+    _check_only_nan_queries_failed(
+        await client.query_batch_points(
+            COLLECTION,
+            requests=_batch_with_nan_score_thresholds(),
+            on_error=models.BatchErrorMode.QUERY,
+        )
+    )
 
 
 def test_recommend_and_discover_queries_reject_nan_score_threshold() -> None:
