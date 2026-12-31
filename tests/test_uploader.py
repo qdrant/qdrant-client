@@ -59,6 +59,22 @@ def test_upload_rejects_negative_max_retries() -> None:
         )
 
 
+@pytest.mark.parametrize("prefer_grpc, error", [(False, "refused"), (True, "UNAVAILABLE")])
+def test_parallel_upload_reports_worker_error(prefer_grpc: bool, error: str) -> None:
+    # nothing listens on this port
+    client = QdrantClient(
+        url="http://localhost:1", grpc_port=1, prefer_grpc=prefer_grpc, check_compatibility=False
+    )
+
+    with pytest.raises(RuntimeError, match=error):
+        client.upload_points(
+            "test_collection",
+            [models.PointStruct(id=1, vector=[0.1])],
+            max_retries=0,
+            parallel=2,
+        )
+
+
 def test_negative_parallel_raises() -> None:
     with pytest.raises(ValueError, match="non-negative"):
         ParallelWorkerPool(-1, Worker)
