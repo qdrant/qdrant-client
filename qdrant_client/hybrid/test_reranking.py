@@ -1,4 +1,7 @@
+import math
+
 import numpy as np
+import pytest
 
 from qdrant_client.http import models
 from qdrant_client.hybrid.fusion import reciprocal_rank_fusion, distribution_based_score_fusion
@@ -115,3 +118,25 @@ def test_distribution_based_score_fusion_zero_variance() -> None:
     fused = distribution_based_score_fusion(responses, limit=3)
     assert len(fused) == 3
     assert all([p.score == 0.5 for p in fused])
+
+
+@pytest.mark.parametrize("weight", [math.nan, math.inf, -math.inf])
+def test_reciprocal_rank_fusion_rejects_non_finite_weights(weight: float) -> None:
+    responses = [
+        [models.ScoredPoint(id=1, version=0, score=0.9)],
+        [models.ScoredPoint(id=2, version=0, score=0.8)],
+    ]
+
+    with pytest.raises(ValueError, match="RRF weights must be finite"):
+        reciprocal_rank_fusion(responses, weights=[weight, 1.0])
+
+
+def test_reciprocal_rank_fusion_zero_weight_still_disables_source() -> None:
+    responses = [
+        [models.ScoredPoint(id=1, version=0, score=0.9)],
+        [models.ScoredPoint(id=2, version=0, score=0.8)],
+    ]
+
+    fused = reciprocal_rank_fusion(responses, weights=[0.0, 1.0])
+
+    assert [(point.id, point.score) for point in fused] == [(2, 0.5), (1, 0.0)]
