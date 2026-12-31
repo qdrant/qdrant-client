@@ -1114,6 +1114,9 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         **kwargs: Any,
     ) -> types.UpdateResult:
         collection = self._get_collection(collection_name)
+        existed = vector_name in collection.deleted_per_vector
+        previous_vectors = collection.config.vectors
+        previous_sparse_vectors = collection.config.sparse_vectors
         if isinstance(vector_name_config, rest_models.DenseVectorNameConfig):
             self._validate_new_vector_name(vector_name, "dense")
             self._validate_new_vector_size(vector_name_config.dense.size)
@@ -1125,7 +1128,14 @@ class AsyncQdrantLocal(AsyncQdrantBase):
             collection.create_sparse_vector_name(vector_name, vector_name_config.sparse)
         else:
             raise ValueError(f"Unsupported vector name config type: {type(vector_name_config)}")
-        self._save()
+        try:
+            self._save()
+        except Exception:
+            if not existed:
+                collection.delete_vector_name(vector_name)
+                collection.config.vectors = previous_vectors
+                collection.config.sparse_vectors = previous_sparse_vectors
+            raise
         return self._default_update_result()
 
     async def delete_vector_name(
