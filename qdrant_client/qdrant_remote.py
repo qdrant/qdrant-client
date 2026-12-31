@@ -2932,10 +2932,11 @@ class QdrantRemote(QdrantBase):
             return result
 
     def health_check(self) -> bool:
-        if self.closed:
-            return False
         try:
-            self.rest.service_api.healthz()
+            if self.closed:
+                return False
+            # Only the HTTP status matters, regardless of the probe's response body.
+            self.rest.client.request(type_=None, method="GET", url="/healthz")
         except UnexpectedResponse as exc:
             # The generated client only accepts 200, 201 and 202.
             return exc.status_code is not None and 200 <= exc.status_code < 300

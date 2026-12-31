@@ -1220,7 +1220,7 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         )
 
     async def health_check(self) -> bool:
-        return not self.closed
+        return not getattr(self, "_closed", True)
 
     async def info(self) -> types.VersionInfo:
         version = importlib.metadata.version("qdrant-client")

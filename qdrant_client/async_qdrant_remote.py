@@ -2718,10 +2718,10 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             return result
 
     async def health_check(self) -> bool:
-        if self.closed:
-            return False
         try:
-            await self.rest.service_api.healthz()
+            if self.closed:
+                return False
+            await self.rest.client.request(type_=None, method="GET", url="/healthz")
         except UnexpectedResponse as exc:
             return exc.status_code is not None and 200 <= exc.status_code < 300
         except Exception:

@@ -2,16 +2,22 @@ import httpx
 import pytest
 
 from qdrant_client import AsyncQdrantClient, QdrantClient
+from qdrant_client.async_qdrant_remote import AsyncQdrantRemote
+from qdrant_client.local.async_qdrant_local import AsyncQdrantLocal
+from qdrant_client.local.qdrant_local import QdrantLocal
+from qdrant_client.qdrant_remote import QdrantRemote
 
 
-def test_uninitialized_client_is_not_healthy():
-    client = QdrantClient.__new__(QdrantClient)
+@pytest.mark.parametrize("client_type", [QdrantClient, QdrantRemote, QdrantLocal])
+def test_uninitialized_client_is_not_healthy(client_type):
+    client = client_type.__new__(client_type)
     assert client.health_check() is False
 
 
 @pytest.mark.asyncio
-async def test_uninitialized_async_client_is_not_healthy():
-    client = AsyncQdrantClient.__new__(AsyncQdrantClient)
+@pytest.mark.parametrize("client_type", [AsyncQdrantClient, AsyncQdrantRemote, AsyncQdrantLocal])
+async def test_uninitialized_async_client_is_not_healthy(client_type):
+    client = client_type.__new__(client_type)
     assert await client.health_check() is False
 
 
@@ -36,23 +42,25 @@ async def test_async_local_health_check():
 
 @pytest.fixture(
     params=[
-        (200, True),
-        (204, True),
-        (302, False),
-        (429, False),
-        (503, False),
-        (httpx.ConnectError, False),
-        (httpx.ReadTimeout, False),
+        (200, b"healthz check passed", True),
+        (200, b"null", True),
+        (202, b"\xff", True),
+        (204, b"", True),
+        (302, b"", False),
+        (429, b"", False),
+        (503, b"", False),
+        (httpx.ConnectError, b"", False),
+        (httpx.ReadTimeout, b"", False),
     ]
 )
 def probe(request):
-    outcome, expected = request.param
+    outcome, body, expected = request.param
     calls = []
 
     def handle(req: httpx.Request) -> httpx.Response:
         calls.append((req.method, req.url.path))
         if isinstance(outcome, int):
-            return httpx.Response(outcome, text="healthz check passed" if outcome == 200 else "")
+            return httpx.Response(outcome, content=body)
         raise outcome("unreachable", request=req)
 
     return httpx.MockTransport(handle), calls, expected
