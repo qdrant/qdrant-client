@@ -380,6 +380,9 @@ class AsyncQdrantBase:
     ) -> bool:
         raise NotImplementedError()
 
+    async def health_check(self) -> bool:
+        raise NotImplementedError()
+
     async def info(self) -> types.VersionInfo:
         raise NotImplementedError()
 

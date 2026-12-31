@@ -43,6 +43,7 @@ from qdrant_client.conversions.conversion import (
     grpc_payload_schema_to_field_type,
 )
 from qdrant_client.http import ApiClient, SyncApis, models
+from qdrant_client.http.exceptions import UnexpectedResponse
 from qdrant_client.context_headers import rest_headers_middleware
 from qdrant_client.parallel_processor import ParallelWorkerPool
 from qdrant_client.uploader.grpc_uploader import GrpcBatchUploader
@@ -2929,6 +2930,18 @@ class QdrantRemote(QdrantBase):
             ).result
             assert result is not None, "Delete shard key returned None"
             return result
+
+    def health_check(self) -> bool:
+        if self.closed:
+            return False
+        try:
+            self.rest.service_api.healthz()
+        except UnexpectedResponse as exc:
+            # The generated client only accepts 200, 201 and 202.
+            return exc.status_code is not None and 200 <= exc.status_code < 300
+        except Exception:
+            return False
+        return True
 
     def info(self) -> types.VersionInfo:
         if self._prefer_grpc:

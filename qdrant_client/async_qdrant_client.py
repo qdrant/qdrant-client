@@ -2501,6 +2501,16 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
             collection_name=collection_name, shard_key=shard_key, **kwargs
         )
 
+    async def health_check(self) -> bool:
+        """Check liveness via REST `/healthz`, even when gRPC is preferred.
+
+        Returns False if the request fails or the client is closed. In local mode,
+        returns True while the client is open. This does not check collection readiness.
+        """
+        if not hasattr(self, "_client"):
+            return False
+        return await self._client.health_check()
+
     async def info(self) -> types.VersionInfo:
         """Returns information about the running Qdrant instance like version and commit id
 

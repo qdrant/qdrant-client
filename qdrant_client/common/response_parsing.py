@@ -43,7 +43,14 @@ def parse_response(content: bytes, type_: type[T]) -> T:
         except ValueError:
             # a validation or JSON error: the old path below raises the same error as before
             pass
-    return parse_as_type(json.loads(content), type_)
+    try:
+        obj = json.loads(content)
+    except json.JSONDecodeError:
+        # The service probes (e.g. /healthz) return plain text.
+        if type_ is not str:
+            raise
+        obj = content.decode()
+    return parse_as_type(obj, type_)
 
 
 def parse_as_type(obj: Any, type_: type[T]) -> T:
