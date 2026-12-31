@@ -214,6 +214,23 @@ class ParallelWorkerPool:
                     raise self._format_worker_error(out_item)
                 yield out_item
                 read += 1
+
+            while True:
+                for out_item in self._drain_output_nowait():
+                    yield out_item
+                self.check_worker_health()
+                if not any(process.is_alive() for process in self.processes):
+                    for out_item in self._drain_output_nowait():
+                        yield out_item
+                    break
+                try:
+                    out_item = self.output_queue.get(timeout=0.05)
+                except Empty:
+                    continue
+                if self._is_error_signal(out_item):
+                    self.join_or_terminate()
+                    raise self._format_worker_error(out_item)
+                yield out_item
             completed = True
         finally:
             if completed:

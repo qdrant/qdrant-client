@@ -269,3 +269,24 @@ def test_parallel_worker_pool_large_start_error_does_not_deadlock(
         match=r"Thread unexpectedly terminated: RuntimeError: boom:x{100,}",
     ):
         list(pool.unordered_map(range(2)))
+
+
+@pytest.mark.parametrize(
+    "start_method",
+    [m for m in ("fork", "spawn") if m in multiprocessing.get_all_start_methods()],
+)
+def test_parallel_worker_pool_large_start_error_empty_stream_does_not_deadlock(
+    start_method: str,
+) -> None:
+    pool = ParallelWorkerPool(
+        2,
+        _LargeFailingStartWorker,
+        start_method=start_method,
+        max_internal_batch_size=1,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"Thread unexpectedly terminated: RuntimeError: boom:x{100,}",
+    ):
+        list(pool.unordered_map([]))
