@@ -2,6 +2,7 @@ import logging
 import os
 import time
 from collections import defaultdict
+from dataclasses import dataclass
 from enum import Enum
 from multiprocessing import Queue, get_context
 from multiprocessing.context import BaseContext
@@ -24,6 +25,11 @@ class QueueSignals(str, Enum):
     stop = "stop"
     confirm = "confirm"
     error = "error"
+
+
+@dataclass(frozen=True)
+class _WorkerError:
+    message: str
 
 
 class Worker:
@@ -70,7 +76,8 @@ def _worker(
                 output_queue.put(processed_item)
     except Exception as e:  # pylint: disable=broad-except
         logging.exception(e)
-        output_queue.put(QueueSignals.error)
+        error_message = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+        output_queue.put(_WorkerError(error_message))
     finally:
         # It's important that we close and join the queue here before
         # decrementing num_active_workers. Otherwise our parent may join us
@@ -187,9 +194,9 @@ class ParallelWorkerPool:
                         raise e
 
                 if out_item is not None:
-                    if out_item == QueueSignals.error:
+                    if self._is_error_signal(out_item):
                         self.join_or_terminate()
-                        raise RuntimeError("Thread unexpectedly terminated")
+                        raise self._format_worker_error(out_item)
                     yield out_item
                     read += 1
                 self.input_queue.put(item)
@@ -200,9 +207,9 @@ class ParallelWorkerPool:
 
             while read < pushed:
                 out_item = self._get_output()
-                if out_item == QueueSignals.error:
+                if self._is_error_signal(out_item):
                     self.join_or_terminate()
-                    raise RuntimeError("Thread unexpectedly terminated")
+                    raise self._format_worker_error(out_item)
                 yield out_item
                 read += 1
             completed = True
@@ -283,7 +290,25 @@ class ParallelWorkerPool:
             # check accepts. While the queue is full no worker can have taken a stop signal yet, so
             # if none is alive, nothing will ever make room.
             if not any(process.is_alive() for process in self.processes):
+                if self.output_queue is not None:
+                    while True:
+                        try:
+                            out_item = self.output_queue.get_nowait()
+                        except Empty:
+                            break
+                        if self._is_error_signal(out_item):
+                            raise self._format_worker_error(out_item)
                 raise RuntimeError("Thread unexpectedly terminated")
+
+    @staticmethod
+    def _is_error_signal(item: Any) -> bool:
+        return isinstance(item, _WorkerError) or item == QueueSignals.error
+
+    @staticmethod
+    def _format_worker_error(item: Any) -> RuntimeError:
+        if isinstance(item, _WorkerError) and item.message:
+            return RuntimeError(f"Thread unexpectedly terminated: {item.message}")
+        return RuntimeError("Thread unexpectedly terminated")
 
     def check_worker_health(self) -> None:
         """

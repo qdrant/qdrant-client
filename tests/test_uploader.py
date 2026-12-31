@@ -179,3 +179,62 @@ def test_grpc_uploader_rejects_unknown_named_vectors(value: Any) -> None:
     # used to be skipped, uploading the point without the vector
     with pytest.raises(ValueError, match="invalid VectorStruct model: vector 'dense'"):
         convert_vector_struct({"dense": value, "sparse": sparse})
+
+
+class _FailingProcessWorker(Worker):
+    @classmethod
+    def start(cls, *args: Any, **kwargs: Any) -> "_FailingProcessWorker":
+        return cls()
+
+    def process(self, items: Any) -> Any:
+        for _ in items:
+            raise ValueError("Collection missing doesn't exist!")
+        return iter(())
+
+
+class _FailingStartWorker(Worker):
+    @classmethod
+    def start(cls, *args: Any, **kwargs: Any) -> "_FailingStartWorker":
+        raise RuntimeError("worker startup boom")
+
+    def process(self, items: Any) -> Any:
+        yield from items
+
+
+class _TuplePayloadWorker(Worker):
+    @classmethod
+    def start(cls, *args: Any, **kwargs: Any) -> "_TuplePayloadWorker":
+        return cls()
+
+    def process(self, items: Any) -> Any:
+        for item in items:
+            yield ("error", item)
+
+
+def test_parallel_worker_pool_propagates_worker_error() -> None:
+    pool = ParallelWorkerPool(2, _FailingProcessWorker)
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"Thread unexpectedly terminated: ValueError: Collection missing doesn't exist!",
+    ):
+        list(pool.unordered_map(range(4)))
+
+
+def test_parallel_worker_pool_propagates_start_error_when_input_queue_full() -> None:
+    pool = ParallelWorkerPool(
+        1, _FailingStartWorker, max_internal_batch_size=1
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"Thread unexpectedly terminated: RuntimeError: worker startup boom",
+    ):
+        list(pool.unordered_map(range(2)))
+
+
+def test_parallel_worker_pool_allows_error_tuple_payloads() -> None:
+    pool = ParallelWorkerPool(2, _TuplePayloadWorker)
+
+    results = sorted(pool.unordered_map([1, 2, 3]))
+    assert results == [("error", 1), ("error", 2), ("error", 3)]
