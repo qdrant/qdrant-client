@@ -105,6 +105,23 @@ class QdrantRemote(QdrantBase):
                 # Which is not parsed correctly by urllib
                 url = f"//{url}"
 
+            # `parse_url` percent-encodes control characters in the path
+            # (e.g. "\t" -> "%09"), so the prefix check below would not see
+            # them. Check the raw url path before parsing instead.
+            raw_path = url.split("?", 1)[0].split("#", 1)[0]
+            if "://" in raw_path:
+                raw_path = raw_path.split("://", 1)[1]
+            elif raw_path.startswith("//"):
+                raw_path = raw_path[2:]
+            if "/" in raw_path:
+                raw_path = "/" + raw_path.split("/", 1)[1]
+            else:
+                raw_path = ""
+            if any(ord(char) < 0x20 or ord(char) == 0x7F for char in raw_path):
+                raise ValueError(
+                    f"Prefix must not contain control characters. prefix is {raw_path!r}"
+                )
+
             parsed_url: Url = parse_url(url)
             self._host, self._port = parsed_url.host, parsed_url.port
 
@@ -137,7 +154,9 @@ class QdrantRemote(QdrantBase):
         if any(ord(char) < 0x20 or ord(char) == 0x7F for char in self._prefix):
             # `urljoin` strips control characters, so a prefix like
             # "/\t/other.example" would end up pointing at another host.
-            raise ValueError(f"Prefix must not contain control characters. prefix is {self._prefix!r}")
+            raise ValueError(
+                f"Prefix must not contain control characters. prefix is {self._prefix!r}"
+            )
         if self._prefix.startswith("//"):
             # `urljoin` below reads a leading "//" as a new host, so a prefix
             # of "//api" would send requests to http://api instead of the

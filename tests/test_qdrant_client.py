@@ -291,6 +291,31 @@ def test_client_init_control_character_prefix(prefix):
         QdrantClient(host="localhost", prefix=prefix, check_compatibility=False)
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:6333/api\tfoo",
+        "http://localhost:6333//\t/other.example",
+        "http://localhost:6333/api\n",
+        "http://localhost:6333/api\x7f",
+        "localhost:6333/api\tfoo",
+    ],
+)
+def test_client_init_control_character_url_path(url):
+    # parse_url percent-encodes control characters in the path ("/api\tfoo"
+    # -> "/api%09foo"), so the raw url path is checked before parsing, same
+    # as a prefix passed directly.
+    with pytest.raises(ValueError, match="control characters"):
+        QdrantClient(url=url, check_compatibility=False)
+
+
+def test_client_init_percent_encoded_url_path():
+    # Only raw control characters are rejected; an encoded path is fine.
+    client = QdrantClient(url="http://localhost:6333/api%09foo", check_compatibility=False)
+    assert client._client._prefix == "/api%09foo"
+    assert client._client.rest_uri == "http://localhost:6333/api%09foo"
+
+
 @pytest.mark.parametrize("prefer_grpc", [False, True])
 @pytest.mark.parametrize("parallel", [1, 2])
 def test_point_upload(prefer_grpc, parallel):
