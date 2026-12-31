@@ -70,7 +70,11 @@ def _worker(
                 output_queue.put(processed_item)
     except Exception as e:  # pylint: disable=broad-except
         logging.exception(e)
-        output_queue.put(QueueSignals.error)
+        # Send the error as text: strings always pickle, arbitrary exceptions may not.
+        # Without it the main process can only report a generic termination, hiding
+        # e.g. the server's response behind a parallel upload failure.
+        error_message = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+        output_queue.put((QueueSignals.error, error_message))
     finally:
         # It's important that we close and join the queue here before
         # decrementing num_active_workers. Otherwise our parent may join us
@@ -104,8 +108,9 @@ class ParallelWorkerPool:
     - `semi_ordered_map` — same, but each result carries its source index.
     - `ordered_map` — yields in input order (buffers out-of-order results).
 
-    Worker failures surface as `QueueSignals.error`, causing the active map call
-    to raise `RuntimeError` after terminating remaining workers. Drain the map
+    Worker failures surface as `QueueSignals.error` carrying the worker exception
+    as text, causing the active map call to raise `RuntimeError` with that text
+    after terminating remaining workers. Drain the map
     generator, or close it (an early close terminates the workers), so cleanup
     runs in the `finally` block; relying on `__del__` for cleanup is a fallback only.
     """
@@ -187,9 +192,7 @@ class ParallelWorkerPool:
                         raise e
 
                 if out_item is not None:
-                    if out_item == QueueSignals.error:
-                        self.join_or_terminate()
-                        raise RuntimeError("Thread unexpectedly terminated")
+                    self._raise_if_worker_error(out_item)
                     yield out_item
                     read += 1
                 self.input_queue.put(item)
@@ -200,9 +203,7 @@ class ParallelWorkerPool:
 
             while read < pushed:
                 out_item = self._get_output()
-                if out_item == QueueSignals.error:
-                    self.join_or_terminate()
-                    raise RuntimeError("Thread unexpectedly terminated")
+                self._raise_if_worker_error(out_item)
                 yield out_item
                 read += 1
             completed = True
@@ -249,6 +250,37 @@ class ParallelWorkerPool:
                 yield buffer.pop(next_expected)
                 next_expected += 1
 
+    def _raise_if_worker_error(self, out_item: Any) -> None:
+        """Raise `RuntimeError` carrying the worker's error text, if `out_item` is one."""
+        if (
+            isinstance(out_item, tuple)
+            and len(out_item) == 2
+            and out_item[0] == QueueSignals.error
+        ):
+            self.join_or_terminate()
+            # Keep the historical prefix so existing `except` blocks and message
+            # matching keep working; append what actually failed in the worker.
+            raise RuntimeError(f"Thread unexpectedly terminated: {out_item[1]}")
+        if out_item == QueueSignals.error:
+            self.join_or_terminate()
+            raise RuntimeError("Thread unexpectedly terminated")
+
+    def _drain_worker_error(self) -> str | None:
+        """Best-effort search of queued output for a worker error message."""
+        if self.output_queue is None:
+            return None
+        while True:
+            try:
+                out_item = self.output_queue.get_nowait()
+            except Empty:
+                return None
+            if (
+                isinstance(out_item, tuple)
+                and len(out_item) == 2
+                and out_item[0] == QueueSignals.error
+            ):
+                return str(out_item[1])
+
     def _get_output(self) -> Any:
         """
         Wait for output, checking worker health after each one-second queue timeout.
@@ -283,6 +315,9 @@ class ParallelWorkerPool:
             # check accepts. While the queue is full no worker can have taken a stop signal yet, so
             # if none is alive, nothing will ever make room.
             if not any(process.is_alive() for process in self.processes):
+                error_message = self._drain_worker_error()
+                if error_message is not None:
+                    raise RuntimeError(f"Thread unexpectedly terminated: {error_message}")
                 raise RuntimeError("Thread unexpectedly terminated")
 
     def check_worker_health(self) -> None:

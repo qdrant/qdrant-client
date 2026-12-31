@@ -1,6 +1,6 @@
 import os
 import pickle
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -57,6 +57,30 @@ def test_upload_rejects_negative_max_retries() -> None:
             max_retries=-1,
             parallel=2,
         )
+
+
+class _FailingWorker(Worker):
+    @classmethod
+    def start(cls, *args: Any, **kwargs: Any) -> "_FailingWorker":
+        return cls()
+
+    def process(self, items: Iterable[Any]) -> Iterable[Any]:
+        for _ in items:
+            raise ValueError("Collection `missing` doesn't exist!")
+        yield from ()
+
+
+@pytest.mark.parametrize("map_name", ["unordered_map", "ordered_map"])
+def test_parallel_worker_error_is_propagated(map_name: str) -> None:
+    # with parallel > 1 the worker's error used to be hidden behind a generic
+    # RuntimeError, losing e.g. the server's response to a failed upload
+    pool = ParallelWorkerPool(2, _FailingWorker)
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"Thread unexpectedly terminated: ValueError: Collection `missing` doesn't exist!",
+    ):
+        list(getattr(pool, map_name)([1, 2, 3]))
 
 
 def test_negative_parallel_raises() -> None:
