@@ -49,6 +49,9 @@ def test_async_client_init_control_character_prefix(prefix):
         "http://localhost:6333/api\n",
         "http://localhost:6333/api\x7f",
         "localhost:6333/api\tfoo",
+        # A "://" in the path is not a scheme delimiter, so the tab after it
+        # is still a raw control character in the path.
+        "localhost:6333/a/http://b\tc",
     ],
 )
 def test_async_client_init_control_character_url_path(url):

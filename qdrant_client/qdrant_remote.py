@@ -109,8 +109,16 @@ class QdrantRemote(QdrantBase):
             # (e.g. "\t" -> "%09"), so the prefix check below would not see
             # them. Check the raw url path before parsing instead.
             raw_path = url.split("?", 1)[0].split("#", 1)[0]
-            if "://" in raw_path:
-                raw_path = raw_path.split("://", 1)[1]
+            # Only a leading "scheme://" is a scheme delimiter. A "://" later
+            # in the path (e.g. "localhost:6333/a/http://b\tc") is part of the
+            # path, control characters included.
+            scheme, separator, rest = raw_path.partition("://")
+            if (
+                separator
+                and scheme[:1].isalpha()
+                and all(char.isalnum() or char in "+-." for char in scheme)
+            ):
+                raw_path = rest
             elif raw_path.startswith("//"):
                 raw_path = raw_path[2:]
             if "/" in raw_path:

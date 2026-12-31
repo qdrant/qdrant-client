@@ -94,8 +94,13 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             if url.startswith("localhost"):
                 url = f"//{url}"
             raw_path = url.split("?", 1)[0].split("#", 1)[0]
-            if "://" in raw_path:
-                raw_path = raw_path.split("://", 1)[1]
+            scheme, separator, rest = raw_path.partition("://")
+            if (
+                separator
+                and scheme[:1].isalpha()
+                and all((char.isalnum() or char in "+-." for char in scheme))
+            ):
+                raw_path = rest
             elif raw_path.startswith("//"):
                 raw_path = raw_path[2:]
             if "/" in raw_path:
