@@ -74,7 +74,9 @@ def _worker(
         # Without it the main process can only report a generic termination, hiding
         # e.g. the server's response behind a parallel upload failure.
         error_message = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
-        output_queue.put((QueueSignals.error, error_message))
+        # Keep it short: a message larger than the pipe buffer would block this worker
+        # on exit while the parent is still waiting to send stop signals.
+        output_queue.put((QueueSignals.error, error_message[:2000]))
     finally:
         # It's important that we close and join the queue here before
         # decrementing num_active_workers. Otherwise our parent may join us

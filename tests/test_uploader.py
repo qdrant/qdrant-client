@@ -60,13 +60,16 @@ def test_upload_rejects_negative_max_retries() -> None:
 
 
 class _FailingWorker(Worker):
+    def __init__(self, error_message: str = "Collection `missing` doesn't exist!"):
+        self.error_message = error_message
+
     @classmethod
     def start(cls, *args: Any, **kwargs: Any) -> "_FailingWorker":
-        return cls()
+        return cls(**kwargs)
 
     def process(self, items: Iterable[Any]) -> Iterable[Any]:
         for _ in items:
-            raise ValueError("Collection `missing` doesn't exist!")
+            raise ValueError(self.error_message)
         yield from ()
 
 
@@ -81,6 +84,19 @@ def test_parallel_worker_error_is_propagated(map_name: str) -> None:
         match=r"Thread unexpectedly terminated: ValueError: Collection `missing` doesn't exist!",
     ):
         list(getattr(pool, map_name)([1, 2, 3]))
+
+
+def test_parallel_worker_long_error_is_truncated() -> None:
+    # an error text larger than the output pipe buffer could block the worker
+    # on exit while the parent waits to send stop signals, hanging the upload
+    pool = ParallelWorkerPool(2, _FailingWorker)
+
+    with pytest.raises(RuntimeError) as exc_info:
+        list(pool.unordered_map([1, 2, 3], error_message="x" * 10_000))
+
+    message = str(exc_info.value)
+    assert message.startswith("Thread unexpectedly terminated: ValueError: xxx")
+    assert len(message) <= len("Thread unexpectedly terminated: ") + 2000
 
 
 def test_negative_parallel_raises() -> None:
