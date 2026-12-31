@@ -203,7 +203,9 @@ class ParallelWorkerPool:
                 pushed += 1
 
             for _ in range(self.num_workers):
-                self._put_stop_signal()
+                for out_item in self._put_stop_signal():
+                    yield out_item
+                    read += 1
 
             while read < pushed:
                 out_item = self._get_output()
@@ -276,28 +278,38 @@ class ParallelWorkerPool:
             if remaining <= 1.0:
                 raise Empty
 
-    def _put_stop_signal(self) -> None:
-        """Send a stop signal, failing instead of blocking forever if no worker is left to make room."""
+    def _drain_output_nowait(self) -> list[Any]:
+        """Drain any immediately available output items, raising on worker errors."""
+        drained: list[Any] = []
+        if self.output_queue is None:
+            return drained
+        while True:
+            try:
+                out_item = self.output_queue.get_nowait()
+            except Empty:
+                return drained
+            if self._is_error_signal(out_item):
+                self.join_or_terminate()
+                raise self._format_worker_error(out_item)
+            drained.append(out_item)
+
+    def _put_stop_signal(self) -> list[Any]:
+        """Send a stop signal, draining output and failing instead of blocking forever."""
         assert self.input_queue is not None, "Input queue was not initialized"
+        drained: list[Any] = []
         while True:
             try:
                 self.input_queue.put(QueueSignals.stop, timeout=1.0)
-                return
+                return drained
             except Full:
                 pass
             self.check_worker_health()
+            drained.extend(self._drain_output_nowait())
             # A worker that fails to start reports an error and exits with code 0, which the health
             # check accepts. While the queue is full no worker can have taken a stop signal yet, so
             # if none is alive, nothing will ever make room.
             if not any(process.is_alive() for process in self.processes):
-                if self.output_queue is not None:
-                    while True:
-                        try:
-                            out_item = self.output_queue.get_nowait()
-                        except Empty:
-                            break
-                        if self._is_error_signal(out_item):
-                            raise self._format_worker_error(out_item)
+                drained.extend(self._drain_output_nowait())
                 raise RuntimeError("Thread unexpectedly terminated")
 
     @staticmethod
