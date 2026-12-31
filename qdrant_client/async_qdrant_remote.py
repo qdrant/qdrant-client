@@ -115,6 +115,10 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             except ValueError:
                 pass
             self._port = port
+        if any(ord(char) < 0x20 or ord(char) == 0x7F for char in self._prefix):
+            # `urljoin` strips control characters, so a prefix like
+            # "/\t/other.example" would end up pointing at another host.
+            raise ValueError(f"Prefix must not contain control characters. prefix is {self._prefix!r}")
         if self._prefix.startswith("//"):
             self._prefix = "/" + self._prefix.lstrip("/")
         _timeout = math.ceil(timeout) if timeout is not None else None

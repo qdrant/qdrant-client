@@ -283,6 +283,14 @@ def test_client_init_double_slash_prefix(kwargs):
     assert client._client.rest_uri == f"http://localhost:6333{expected_prefix}"
 
 
+@pytest.mark.parametrize("prefix", ["//\t/other.example", "/\t/api", "/api\n", "/api\x7f"])
+def test_client_init_control_character_prefix(prefix):
+    # urljoin strips control characters, so these could otherwise turn the
+    # prefix into a different host and send the api key there.
+    with pytest.raises(ValueError, match="control characters"):
+        QdrantClient(host="localhost", prefix=prefix, check_compatibility=False)
+
+
 @pytest.mark.parametrize("prefer_grpc", [False, True])
 @pytest.mark.parametrize("parallel", [1, 2])
 def test_point_upload(prefer_grpc, parallel):

@@ -35,6 +35,12 @@ def test_async_client_init_double_slash_prefix(kwargs):
     assert client._client.rest_uri == f"http://localhost:6333{expected_prefix}"
 
 
+@pytest.mark.parametrize("prefix", ["//\t/other.example", "/\t/api", "/api\n", "/api\x7f"])
+def test_async_client_init_control_character_prefix(prefix):
+    with pytest.raises(ValueError, match="control characters"):
+        AsyncQdrantClient(host="localhost", prefix=prefix, check_compatibility=False)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prefer_grpc", [True, False])
 async def test_async_qdrant_client(prefer_grpc):
