@@ -2788,6 +2788,7 @@ class LocalCollection:
         target_vector, target_id = self._preprocess_vector_input(
             relevance_feedback.target, self, vector_name
         )
+        self._validate_vector_kind(target_vector, vector_name)
 
         mentioned_ids: list[ExtendedPointId] = []
         if target_id is not None:
@@ -2800,6 +2801,7 @@ class LocalCollection:
             example_vector, example_id = self._preprocess_vector_input(
                 item.example, self, vector_name
             )
+            self._validate_vector_kind(example_vector, vector_name)
             if example_id is not None:
                 mentioned_ids.append(example_id)
             if is_sparse:
