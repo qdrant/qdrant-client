@@ -257,13 +257,13 @@ class ParallelWorkerPool:
         if (
             isinstance(out_item, tuple)
             and len(out_item) == 2
-            and out_item[0] == QueueSignals.error
+            and out_item[0] is QueueSignals.error
         ):
             self.join_or_terminate()
             # Keep the historical prefix so existing `except` blocks and message
             # matching keep working; append what actually failed in the worker.
             raise RuntimeError(f"Thread unexpectedly terminated: {out_item[1]}")
-        if out_item == QueueSignals.error:
+        if out_item is QueueSignals.error:
             self.join_or_terminate()
             raise RuntimeError("Thread unexpectedly terminated")
 
@@ -279,7 +279,7 @@ class ParallelWorkerPool:
             if (
                 isinstance(out_item, tuple)
                 and len(out_item) == 2
-                and out_item[0] == QueueSignals.error
+                and out_item[0] is QueueSignals.error
             ):
                 return str(out_item[1])
 
