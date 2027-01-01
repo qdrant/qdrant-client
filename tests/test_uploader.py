@@ -99,6 +99,30 @@ def test_parallel_worker_long_error_is_truncated() -> None:
     assert len(message) <= len("Thread unexpectedly terminated: ") + 2000
 
 
+class _TupleResultWorker(Worker):
+    @classmethod
+    def start(cls, *args: Any, **kwargs: Any) -> "_TupleResultWorker":
+        return cls()
+
+    def process(self, items: Iterable[Any]) -> Iterable[Any]:
+        for item in items:
+            if isinstance(item, tuple):  # ordered_map: (index, value)
+                yield (item[0], ("error", item[1]))
+            else:
+                yield ("error", item)
+
+
+@pytest.mark.parametrize("map_name", ["unordered_map", "ordered_map"])
+def test_parallel_tuple_result_is_not_worker_error(map_name: str) -> None:
+    # QueueSignals is a str enum, so a successful ("error", value) result
+    # must not be mistaken for the worker-error envelope
+    pool = ParallelWorkerPool(2, _TupleResultWorker)
+
+    results = list(getattr(pool, map_name)([1, 2, 3]))
+
+    assert sorted(results) == [("error", 1), ("error", 2), ("error", 3)]
+
+
 def test_negative_parallel_raises() -> None:
     with pytest.raises(ValueError, match="non-negative"):
         ParallelWorkerPool(-1, Worker)
