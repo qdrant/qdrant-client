@@ -222,6 +222,32 @@ class ParallelWorkerPool:
                 self._raise_if_worker_error(out_item)
                 yield out_item
                 read += 1
+
+            # Workers can still be flushing output after every expected result
+            # was read: on an empty stream, for example, workers that failed in
+            # start() have error envelopes queued while read == pushed == 0.
+            # Joining without reading would hang once that output fills the
+            # pipe and blocks them in join_thread(), so keep draining until
+            # they finish. The short timeout keeps a worker exit that produces
+            # no output from delaying the caller.
+            while any(process.is_alive() for process in self.processes):
+                try:
+                    out_item = self.output_queue.get(timeout=0.05)
+                except Empty:
+                    self.check_worker_health()
+                    continue
+                self._raise_if_worker_error(out_item)
+                yield out_item
+                read += 1
+            # Anything flushed just before a worker exited may still be queued.
+            while True:
+                try:
+                    out_item = self.output_queue.get_nowait()
+                except Empty:
+                    break
+                self._raise_if_worker_error(out_item)
+                yield out_item
+                read += 1
             completed = True
         finally:
             if completed:

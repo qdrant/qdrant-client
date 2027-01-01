@@ -1,6 +1,6 @@
+import multiprocessing
 import os
 import pickle
-import time
 from typing import Any, Callable, Iterable
 from unittest.mock import MagicMock
 
@@ -103,14 +103,24 @@ def test_parallel_worker_long_error_is_truncated() -> None:
 class _StartFailingWorker(Worker):
     @classmethod
     def start(cls, *args: Any, **kwargs: Any) -> "_StartFailingWorker":
-        # Fail only once the parent has filled the input queue and is waiting
-        # to send stop signals; failing earlier lets it read the error while
-        # still pushing, which never hung.
-        time.sleep(2)
+        # Fail only once the test releases the workers: failing earlier lets
+        # the parent read the error while still pushing input, which never
+        # hung, so a fixed delay would not reliably exercise the hang.
+        fail_event = kwargs.get("fail_event")
+        if fail_event is not None:
+            fail_event.wait()
         raise ValueError(kwargs.get("error_message", "start failed"))
 
     def process(self, items: Iterable[Any]) -> Iterable[Any]:
         yield from ()
+
+
+def _release_workers_when_exhausted(items: Iterable[Any], fail_event: Any) -> Iterable[Any]:
+    # The parent resumes this generator only after queueing the last item,
+    # so releasing the workers here guarantees they fail while it is sending
+    # stop signals (or, for an empty stream, before it joins them).
+    yield from items
+    fail_event.set()
 
 
 def test_parallel_many_workers_failing_to_start_do_not_hang() -> None:
@@ -120,9 +130,34 @@ def test_parallel_many_workers_failing_to_start_do_not_hang() -> None:
     # them in join_thread(). Sending stop signals without draining output
     # then hangs; the parent has to read the error instead.
     pool = ParallelWorkerPool(16, _StartFailingWorker, max_internal_batch_size=1)
+    fail_event = multiprocessing.get_context().Event()
 
     with pytest.raises(RuntimeError, match="Thread unexpectedly terminated: ValueError: "):
-        list(pool.unordered_map(range(16), error_message="\U0001f525" * 5000))
+        list(
+            pool.unordered_map(
+                _release_workers_when_exhausted(range(16), fail_event),
+                error_message="\U0001f525" * 5000,
+                fail_event=fail_event,
+            )
+        )
+
+
+def test_parallel_empty_stream_with_workers_failing_to_start_does_not_hang() -> None:
+    # With no input, every stop signal fits in the queue and no result is
+    # expected, so nothing drained the workers' error envelopes before the
+    # parent joined them; 16 multibyte errors fill the output pipe, block
+    # the workers in join_thread(), and the join hangs.
+    pool = ParallelWorkerPool(16, _StartFailingWorker, max_internal_batch_size=1)
+    fail_event = multiprocessing.get_context().Event()
+
+    with pytest.raises(RuntimeError, match="Thread unexpectedly terminated: ValueError: "):
+        list(
+            pool.unordered_map(
+                _release_workers_when_exhausted([], fail_event),
+                error_message="\U0001f525" * 5000,
+                fail_event=fail_event,
+            )
+        )
 
 
 class _TupleResultWorker(Worker):
