@@ -456,7 +456,7 @@ def validate_filter(payload_filter: models.Filter | None) -> None:
 
     if payload_filter.min_should is not None:
         min_count = payload_filter.min_should.min_count
-        if min_count < 1:
+        if isinstance(min_count, bool) or min_count < 1:
             raise ValueError(f"min_count value {min_count} is invalid. Must be 1 or larger.")
         clauses.append(payload_filter.min_should.conditions)
 
@@ -472,9 +472,9 @@ def validate_filter(payload_filter: models.Filter | None) -> None:
                 validate_filter(condition.nested.filter)
             elif isinstance(condition, models.SliceCondition):
                 total, index = condition.slice.total, condition.slice.index
-                if total < 1:
+                if isinstance(total, bool) or total < 1:
                     raise ValueError(f"Slice total must be >= 1, got {total}")
-                if not 0 <= index < total:
+                if isinstance(index, bool) or not 0 <= index < total:
                     raise ValueError(f"Slice index must be in [0;{total - 1}], got {index}")
 
 
