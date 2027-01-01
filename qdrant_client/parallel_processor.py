@@ -75,8 +75,12 @@ def _worker(
             for processed_item in worker.process(input_queue_iterable()):
                 output_queue.put(processed_item)
     except Exception as e:  # pylint: disable=broad-except
-        logging.exception(e)
-        error_message = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+        try:
+            detail = str(e)
+        except Exception:  # pylint: disable=broad-except
+            detail = ""
+        error_message = f"{type(e).__name__}: {detail}" if detail else type(e).__name__
+        logging.exception(error_message)
         output_queue.put(_WorkerError(error_message))
     finally:
         # It's important that we close and join the queue here before

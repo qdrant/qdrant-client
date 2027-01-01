@@ -290,3 +290,29 @@ def test_parallel_worker_pool_large_start_error_empty_stream_does_not_deadlock(
         match=r"Thread unexpectedly terminated: RuntimeError: boom:x{100,}",
     ):
         list(pool.unordered_map([]))
+
+
+class _BrokenStrError(Exception):
+    def __str__(self) -> str:
+        raise RuntimeError("str failed")
+
+
+class _BrokenStrWorker(Worker):
+    @classmethod
+    def start(cls, *args: Any, **kwargs: Any) -> "_BrokenStrWorker":
+        return cls()
+
+    def process(self, items: Any) -> Any:
+        for _ in items:
+            raise _BrokenStrError()
+        yield from ()
+
+
+def test_parallel_worker_pool_handles_broken_exception_str() -> None:
+    pool = ParallelWorkerPool(1, _BrokenStrWorker)
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"^Thread unexpectedly terminated: _BrokenStrError$",
+    ):
+        list(pool.unordered_map([1]))
