@@ -115,3 +115,12 @@ def test_distribution_based_score_fusion_zero_variance() -> None:
     fused = distribution_based_score_fusion(responses, limit=3)
     assert len(fused) == 3
     assert all([p.score == 0.5 for p in fused])
+
+
+def test_reciprocal_rank_fusion_rejects_non_positive_k() -> None:
+    import pytest
+
+    responses = [[models.ScoredPoint(id=1, version=0, score=0.9)]]
+    for bad_k in (0, -1, True):
+        with pytest.raises(ValueError, match="ranking_constant_k"):
+            reciprocal_rank_fusion(responses, ranking_constant_k=bad_k)
