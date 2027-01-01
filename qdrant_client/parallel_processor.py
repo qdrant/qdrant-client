@@ -138,8 +138,14 @@ class ParallelWorkerPool:
         self.queue_size = self.num_workers * max_internal_batch_size
         self.emergency_shutdown = False
         self.num_active_workers: BaseValue | None = None
+        # Output drained while sending stop signals (see _put_stop_signal):
+        # results still to yield, and a worker error to raise after them.
+        self._pending_results: list[Any] = []
+        self._pending_error: Any = None
 
     def start(self, **kwargs: Any) -> None:
+        self._pending_results = []
+        self._pending_error = None
         self.input_queue = self.ctx.Queue(self.queue_size)
         # An emergency shutdown unblocks the feeder thread with EPIPE (see unordered_map), let it
         # exit quietly instead of printing a traceback. ProcessPoolExecutor does the same.
@@ -201,10 +207,18 @@ class ParallelWorkerPool:
                 pushed += 1
 
             for _ in range(self.num_workers):
-                self._put_stop_signal()
+                if not self._put_stop_signal():
+                    break
 
-            while read < pushed:
-                out_item = self._get_output()
+            while read < pushed or self._pending_results or self._pending_error is not None:
+                if self._pending_results:
+                    # Drained while sending stop signals; yield in queue order,
+                    # ahead of any error drained after them.
+                    out_item = self._pending_results.pop(0)
+                elif self._pending_error is not None:
+                    self._raise_if_worker_error(self._pending_error)
+                else:
+                    out_item = self._get_output()
                 self._raise_if_worker_error(out_item)
                 yield out_item
                 read += 1
@@ -252,6 +266,16 @@ class ParallelWorkerPool:
                 yield buffer.pop(next_expected)
                 next_expected += 1
 
+    @staticmethod
+    def _is_worker_error(out_item: Any) -> bool:
+        # Identity, not equality: QueueSignals is a str enum, so a successful
+        # ("error", value) result would match the envelope by equality.
+        return out_item is QueueSignals.error or (
+            isinstance(out_item, tuple)
+            and len(out_item) == 2
+            and out_item[0] is QueueSignals.error
+        )
+
     def _raise_if_worker_error(self, out_item: Any) -> None:
         """Raise `RuntimeError` carrying the worker's error text, if `out_item` is one."""
         if (
@@ -267,21 +291,24 @@ class ParallelWorkerPool:
             self.join_or_terminate()
             raise RuntimeError("Thread unexpectedly terminated")
 
-    def _drain_worker_error(self) -> str | None:
-        """Best-effort search of queued output for a worker error message."""
+    def _drain_output(self) -> bool:
+        """
+        Move available output into `_pending_results`, stopping at a worker error.
+
+        Returns True if an error is pending in `_pending_error`, to be raised
+        once the results drained ahead of it have been yielded.
+        """
         if self.output_queue is None:
-            return None
+            return self._pending_error is not None
         while True:
             try:
                 out_item = self.output_queue.get_nowait()
             except Empty:
-                return None
-            if (
-                isinstance(out_item, tuple)
-                and len(out_item) == 2
-                and out_item[0] is QueueSignals.error
-            ):
-                return str(out_item[1])
+                return self._pending_error is not None
+            if self._is_worker_error(out_item):
+                self._pending_error = out_item
+                return True
+            self._pending_results.append(out_item)
 
     def _get_output(self) -> Any:
         """
@@ -303,24 +330,37 @@ class ParallelWorkerPool:
             if remaining <= 1.0:
                 raise Empty
 
-    def _put_stop_signal(self) -> None:
-        """Send a stop signal, failing instead of blocking forever if no worker is left to make room."""
+    def _put_stop_signal(self) -> bool:
+        """
+        Send a stop signal, failing instead of blocking forever if no worker is left to make room.
+
+        Returns False if a worker error is pending instead; the caller yields
+        any drained results and then raises it.
+        """
         assert self.input_queue is not None, "Input queue was not initialized"
         while True:
             try:
                 self.input_queue.put(QueueSignals.stop, timeout=1.0)
-                return
+                return True
             except Full:
                 pass
+            # Workers that failed (e.g. in start(), consuming no input) block in
+            # join_thread() until their error text is read: the per-worker cap
+            # bounds each message, not the total across workers, so together
+            # they can fill the output pipe. Nobody then consumes input, the
+            # queue stays full, and waiting here without reading output hangs.
+            # Drain it: results are retained for the caller to yield, and an
+            # error ends stop signalling.
+            if self._drain_output():
+                return False
             self.check_worker_health()
             # A worker that fails to start reports an error and exits with code 0, which the health
             # check accepts. While the queue is full no worker can have taken a stop signal yet, so
             # if none is alive, nothing will ever make room.
             if not any(process.is_alive() for process in self.processes):
-                error_message = self._drain_worker_error()
-                if error_message is not None:
-                    raise RuntimeError(f"Thread unexpectedly terminated: {error_message}")
-                raise RuntimeError("Thread unexpectedly terminated")
+                if not self._drain_output():
+                    self._pending_error = QueueSignals.error
+                return False
 
     def check_worker_health(self) -> None:
         """

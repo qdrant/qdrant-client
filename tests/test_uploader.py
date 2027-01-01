@@ -1,5 +1,6 @@
 import os
 import pickle
+import time
 from typing import Any, Callable, Iterable
 from unittest.mock import MagicMock
 
@@ -97,6 +98,31 @@ def test_parallel_worker_long_error_is_truncated() -> None:
     message = str(exc_info.value)
     assert message.startswith("Thread unexpectedly terminated: ValueError: xxx")
     assert len(message) <= len("Thread unexpectedly terminated: ") + 2000
+
+
+class _StartFailingWorker(Worker):
+    @classmethod
+    def start(cls, *args: Any, **kwargs: Any) -> "_StartFailingWorker":
+        # Fail only once the parent has filled the input queue and is waiting
+        # to send stop signals; failing earlier lets it read the error while
+        # still pushing, which never hung.
+        time.sleep(2)
+        raise ValueError(kwargs.get("error_message", "start failed"))
+
+    def process(self, items: Iterable[Any]) -> Iterable[Any]:
+        yield from ()
+
+
+def test_parallel_many_workers_failing_to_start_do_not_hang() -> None:
+    # The 2000-character cap bounds each worker's error text, not the total:
+    # 16 workers failing in start() consume no input, so the input queue
+    # stays full while their multibyte errors fill the output pipe and block
+    # them in join_thread(). Sending stop signals without draining output
+    # then hangs; the parent has to read the error instead.
+    pool = ParallelWorkerPool(16, _StartFailingWorker, max_internal_batch_size=1)
+
+    with pytest.raises(RuntimeError, match="Thread unexpectedly terminated: ValueError: "):
+        list(pool.unordered_map(range(16), error_message="\U0001f525" * 5000))
 
 
 class _TupleResultWorker(Worker):
