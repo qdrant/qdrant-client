@@ -34,7 +34,7 @@ from qdrant_client.common.version_check import (
     is_compatible,
     get_server_version,
 )
-from qdrant_client.connection import get_channel
+from qdrant_client.connection import close_partial_grpc_channels, get_channel
 from qdrant_client.conversions import common_types as types
 from qdrant_client.conversions.common_types import get_args_subscribed
 from qdrant_client.conversions.conversion import (
@@ -263,6 +263,7 @@ class QdrantRemote(QdrantBase):
         self.openapi_client.client.add_middleware(rest_headers_middleware)
 
         self._grpc_channel_pool: list[grpc.Channel] = []
+        self._pending_grpc_channels_to_close: list[grpc.Channel] = []
         self._grpc_points_client_pool: list[grpc.PointsStub] | None = None
         self._grpc_collections_client_pool: list[grpc.CollectionsStub] | None = None
         self._grpc_snapshots_client_pool: list[grpc.SnapshotsStub] | None = None
@@ -331,16 +332,21 @@ class QdrantRemote(QdrantBase):
         return self._closed
 
     def close(self, grpc_grace: float | None = None, **kwargs: Any) -> None:
+        channels_to_close: list[grpc.Channel] = []
         if hasattr(self, "_grpc_channel_pool") and len(self._grpc_channel_pool) > 0:
-            for channel in self._grpc_channel_pool:
-                try:
-                    channel.close()
-                except AttributeError:
-                    show_warning(
-                        message="Unable to close grpc_channel. Connection was interrupted on the server side",
-                        category=RuntimeWarning,
-                        stacklevel=4,
-                    )
+            channels_to_close.extend(self._grpc_channel_pool)
+        if hasattr(self, "_pending_grpc_channels_to_close") and self._pending_grpc_channels_to_close:
+            channels_to_close.extend(self._pending_grpc_channels_to_close)
+            self._pending_grpc_channels_to_close.clear()
+        for channel in channels_to_close:
+            try:
+                channel.close()
+            except AttributeError:
+                show_warning(
+                    message="Unable to close grpc_channel. Connection was interrupted on the server side",
+                    category=RuntimeWarning,
+                    stacklevel=4,
+                )
 
         try:
             self.openapi_client.close()
@@ -385,9 +391,8 @@ class QdrantRemote(QdrantBase):
         if self._closed:
             raise RuntimeError("Client was closed. Please create a new QdrantClient instance.")
 
+        channel_pool: list[grpc.Channel] = []
         try:
-            channel_pool = []
-
             if len(self._grpc_channel_pool) == 0:
                 for _ in range(self._get_grpc_pool_size()):
                     channel = get_channel(
@@ -406,6 +411,11 @@ class QdrantRemote(QdrantBase):
                 # Apply the clients late to prevent half-initialized pools if a channel creation fails.
                 self._grpc_channel_pool = channel_pool
         except Exception as e:
+            pending = close_partial_grpc_channels(channel_pool)
+            if pending:
+                if not hasattr(self, "_pending_grpc_channels_to_close"):
+                    self._pending_grpc_channels_to_close = []
+                self._pending_grpc_channels_to_close.extend(pending)
             raise RuntimeError(f"Error initializing the grpc connection(s): {e}")
 
     def _init_grpc_points_client(self) -> None:

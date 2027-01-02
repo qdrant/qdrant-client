@@ -37,18 +37,26 @@ class RemoteFunctionDefTransformer(FunctionDefTransformer):
     def override_close() -> ast.stmt:
         code = """
 async def close(self, grpc_grace: float | None = None, **kwargs: Any) -> None:
+    channels_to_close: list[grpc.Channel] = []
     if hasattr(self, "_grpc_channel_pool") and len(self._grpc_channel_pool) > 0:
-        for channel in self._grpc_channel_pool:
-            try:
-                await channel.close(grace=grpc_grace)
-            except AttributeError:
-                show_warning(
-                    message="Unable to close grpc_channel. Connection was interrupted on the server side",
-                    category=UserWarning,
-                    stacklevel=4,
-                )
-            except RuntimeError:
-                pass
+        channels_to_close.extend(self._grpc_channel_pool)
+    if (
+        hasattr(self, "_pending_grpc_channels_to_close")
+        and self._pending_grpc_channels_to_close
+    ):
+        channels_to_close.extend(self._pending_grpc_channels_to_close)
+        self._pending_grpc_channels_to_close.clear()
+    for channel in channels_to_close:
+        try:
+            await channel.close(grace=grpc_grace)
+        except AttributeError:
+            show_warning(
+                message="Unable to close grpc_channel. Connection was interrupted on the server side",
+                category=UserWarning,
+                stacklevel=4,
+            )
+        except RuntimeError:
+            pass
 
     try:
         await self.http.aclose()
