@@ -575,3 +575,20 @@ def test_recreate_collection(remote_client: QdrantClient):
     assert_recreated_unchanged(
         collection_before_migrate, remote_client.get_collection(collection_name)
     )
+
+
+def test_migrate_from_local_keeps_destination_defaults(
+    local_client: QdrantClient, remote_client: QdrantClient
+) -> None:
+    """Local mode's placeholder HNSW, optimizer and WAL values must not reach the server."""
+    vectors_config = models.VectorParams(size=4, distance=models.Distance.COSINE)
+    remote_client.create_collection("created_directly", vectors_config=vectors_config)
+    local_client.create_collection("migrated", vectors_config=vectors_config)
+
+    local_client.migrate(remote_client, collection_names=["migrated"])
+
+    direct = remote_client.get_collection("created_directly").config
+    migrated = remote_client.get_collection("migrated").config
+    assert migrated.optimizer_config == direct.optimizer_config
+    assert migrated.hnsw_config == direct.hnsw_config
+    assert migrated.wal_config == direct.wal_config
