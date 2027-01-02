@@ -179,3 +179,33 @@ def test_grpc_uploader_rejects_unknown_named_vectors(value: Any) -> None:
     # used to be skipped, uploading the point without the vector
     with pytest.raises(ValueError, match="invalid VectorStruct model: vector 'dense'"):
         convert_vector_struct({"dense": value, "sparse": sparse})
+
+
+def test_iter_batch_reads_falsy_iterator() -> None:
+    class FalsyIterator:
+        def __init__(self, items: list[int]) -> None:
+            self._items = iter(items)
+
+        def __iter__(self) -> "FalsyIterator":
+            return self
+
+        def __next__(self) -> int:
+            return next(self._items)
+
+        def __bool__(self) -> bool:
+            return False
+
+    from qdrant_client.uploader.uploader import iter_batch
+
+    assert list(iter_batch(FalsyIterator([1, 2, 3]), 2)) == [[1, 2], [3]]
+    assert list(
+        BaseUploader.iterate_batches(
+            vectors=iter([[0.1], [0.2], [0.3]]),
+            payload=None,
+            ids=FalsyIterator([1, 2, 3]),
+            batch_size=2,
+        )
+    ) == [
+        ([1, 2], [[0.1], [0.2]], None),
+        ([3], [[0.3]], None),
+    ]
