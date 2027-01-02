@@ -1138,7 +1138,8 @@ class LocalCollection:
             if score_threshold is not None:
                 fused = [p for p in fused if p.score > score_threshold]
 
-            # Fetch payload and vectors
+            # Fetch payloads and vectors only for the requested page.
+            fused = fused[offset:]
             ids = [point.id for point in fused]
             fetched_points = self.retrieve(
                 ids, with_payload=with_payload, with_vectors=with_vectors
@@ -1147,7 +1148,7 @@ class LocalCollection:
                 scored.payload = fetched.payload
                 scored.vector = fetched.vector
 
-            return fused[offset:]
+            return fused
 
         elif isinstance(query, models.FormulaQuery):
             # Re-score with formula

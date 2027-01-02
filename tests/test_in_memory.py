@@ -3,6 +3,7 @@ import math
 import pytest
 
 from qdrant_client import QdrantClient, models
+from qdrant_client.local.local_collection import LocalCollection
 
 
 @pytest.fixture
@@ -120,6 +121,32 @@ def test_sparse_in_memory_key_filter_returns_results(qdrant: QdrantClient):
     ).points
 
     assert [r.id for r in search_result] == [4, 2]
+
+
+@pytest.mark.parametrize("fusion", [models.Fusion.RRF, models.Fusion.DBSF])
+def test_fusion_retrieves_only_the_requested_page(qdrant: QdrantClient, fusion, mocker):
+    qdrant.create_collection(
+        "test", vectors_config=models.VectorParams(size=1, distance=models.Distance.DOT)
+    )
+    qdrant.upsert(
+        "test",
+        [models.PointStruct(id=i, vector=[float(i)], payload={"n": i}) for i in range(5)],
+    )
+    retrieve = mocker.spy(LocalCollection, "retrieve")
+    points = qdrant.query_points(
+        "test",
+        prefetch=[models.Prefetch(query=[1.0], limit=5)],
+        query=models.FusionQuery(fusion=fusion),
+        offset=2,
+        limit=2,
+        with_payload=True,
+        with_vectors=True,
+    ).points
+
+    assert [point.id for point in points] == [2, 1]
+    assert [point.payload for point in points] == [{"n": 2}, {"n": 1}]
+    assert [point.vector for point in points] == [[2.0], [1.0]]
+    assert retrieve.call_args.args[1] == [2, 1]
 
 
 def test_fusion_rrf_score_threshold(qdrant: QdrantClient):
