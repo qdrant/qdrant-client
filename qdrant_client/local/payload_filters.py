@@ -487,6 +487,22 @@ def calculate_payload_mask(
     if payload_filter is None:
         return np.ones(len(payloads), dtype=bool)
 
+    must = payload_filter.must
+    if isinstance(must, list) and len(must) == 1:
+        must = must[0]
+    if (
+        payloads
+        and isinstance(must, models.HasIdCondition)
+        and payload_filter.should is None
+        and payload_filter.must_not is None
+        and payload_filter.min_should is None
+    ):
+        # Reuse the normalized set instead of hashing the filter's IDs for each point.
+        ids = normalize_point_ids(tuple(must.has_id))
+        return np.fromiter(
+            (point_id in ids for point_id in ids_inv), dtype=bool, count=len(payloads)
+        )
+
     mask: types.NumpyArray = np.zeros(len(payloads), dtype=bool)
     for i, payload in enumerate(payloads):
         has_vector = {}
