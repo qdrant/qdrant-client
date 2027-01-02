@@ -23,7 +23,6 @@ MAX_INTERNAL_BATCH_SIZE = 64
 class QueueSignals(str, Enum):
     stop = "stop"
     confirm = "confirm"
-    error = "error"
 
 
 class Worker:
@@ -70,7 +69,9 @@ def _worker(
                 output_queue.put(processed_item)
     except Exception as e:  # pylint: disable=broad-except
         logging.exception(e)
-        output_queue.put(QueueSignals.error)
+        # the text of the error, because not every exception can be pickled
+        error = f"{type(e).__name__}: {e}"
+        output_queue.put(RuntimeError(f"Thread unexpectedly terminated: {error}"))
     finally:
         # It's important that we close and join the queue here before
         # decrementing num_active_workers. Otherwise our parent may join us
@@ -104,8 +105,8 @@ class ParallelWorkerPool:
     - `semi_ordered_map` — same, but each result carries its source index.
     - `ordered_map` — yields in input order (buffers out-of-order results).
 
-    Worker failures surface as `QueueSignals.error`, causing the active map call
-    to raise `RuntimeError` after terminating remaining workers. Drain the map
+    A worker failure causes the active map call to raise `RuntimeError` with the text
+    of the worker's error, after terminating remaining workers. Drain the map
     generator, or close it (an early close terminates the workers), so cleanup
     runs in the `finally` block; relying on `__del__` for cleanup is a fallback only.
     """
@@ -133,7 +134,9 @@ class ParallelWorkerPool:
         self.num_active_workers: BaseValue | None = None
 
     def start(self, **kwargs: Any) -> None:
-        self.input_queue = self.ctx.Queue(self.queue_size)
+        # Leave room for the stop signals: waiting to put one while a failed worker waits for its
+        # error to be read would block both.
+        self.input_queue = self.ctx.Queue(self.queue_size + self.num_workers)
         # An emergency shutdown unblocks the feeder thread with EPIPE (see unordered_map), let it
         # exit quietly instead of printing a traceback. ProcessPoolExecutor does the same.
         self.input_queue._ignore_epipe = True  # type: ignore[attr-defined]
@@ -187,9 +190,9 @@ class ParallelWorkerPool:
                         raise e
 
                 if out_item is not None:
-                    if out_item == QueueSignals.error:
+                    if isinstance(out_item, RuntimeError):
                         self.join_or_terminate()
-                        raise RuntimeError("Thread unexpectedly terminated")
+                        raise out_item
                     yield out_item
                     read += 1
                 self.input_queue.put(item)
@@ -200,9 +203,9 @@ class ParallelWorkerPool:
 
             while read < pushed:
                 out_item = self._get_output()
-                if out_item == QueueSignals.error:
+                if isinstance(out_item, RuntimeError):
                     self.join_or_terminate()
-                    raise RuntimeError("Thread unexpectedly terminated")
+                    raise out_item
                 yield out_item
                 read += 1
             completed = True
@@ -318,8 +321,16 @@ class ParallelWorkerPool:
         self.processes.clear()
 
     def join(self) -> None:
+        assert self.output_queue is not None, "Output queue was not initialized"
         for process in self.processes:
-            process.join()
+            process.join(timeout=0.1)
+            while process.is_alive():
+                # All results have been read, but a worker that failed to start can't exit until
+                # its error is read too, if the error is larger than the pipe buffer.
+                try:
+                    self.output_queue.get(timeout=0.1)
+                except Empty:
+                    pass
         self.processes.clear()
 
     def __del__(self) -> None:
