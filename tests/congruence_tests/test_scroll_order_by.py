@@ -104,6 +104,15 @@ def test_simple_scroll() -> None:
 
     local_client = init_local()
     init_client(local_client, fixture_points)
+    local_client.create_payload_index(
+        COLLECTION_NAME, "rand_digit", models.PayloadSchemaType.INTEGER
+    )
+    local_client.create_payload_index(
+        COLLECTION_NAME, "rand_number", models.PayloadSchemaType.FLOAT
+    )
+    local_client.create_payload_index(
+        COLLECTION_NAME, "rand_datetime", models.PayloadSchemaType.DATETIME
+    )
 
     http_client = init_remote()
     init_client(http_client, fixture_points)
@@ -142,6 +151,9 @@ def test_scroll_duplicated_values():
     init_client(http_client, fixture_points, vectors_config={})
     init_client(local_client, fixture_points, vectors_config={})
 
+    local_client.create_payload_index(
+        COLLECTION_NAME, "integer_array", models.PayloadSchemaType.INTEGER
+    )
     http_client.create_payload_index(
         COLLECTION_NAME, "integer_array", models.PayloadSchemaType.INTEGER, wait=True
     )
@@ -168,6 +180,9 @@ def test_scroll_bool_values_are_skipped():
     init_client(http_client, fixture_points, vectors_config={})
     init_client(local_client, fixture_points, vectors_config={})
 
+    local_client.create_payload_index(
+        COLLECTION_NAME, "bool_and_int", models.PayloadSchemaType.INTEGER
+    )
     http_client.create_payload_index(
         COLLECTION_NAME, "bool_and_int", models.PayloadSchemaType.INTEGER, wait=True
     )
@@ -209,6 +224,9 @@ def test_scroll_from_naive_datetime() -> None:
 
     local_client = init_local()
     init_client(local_client, fixture_points, vectors_config={})
+    local_client.create_payload_index(
+        COLLECTION_NAME, "datetime", models.PayloadSchemaType.DATETIME
+    )
 
     http_client = init_remote()
     init_client(http_client, fixture_points, vectors_config={})
@@ -254,6 +272,9 @@ def test_scroll_order_by_date_start_from() -> None:
     """
     local_client = init_local()
     init_client(local_client, DATED_POINTS, vectors_config={})
+    local_client.create_payload_index(
+        COLLECTION_NAME, "date_field", models.PayloadSchemaType.DATETIME
+    )
 
     http_client = init_remote()
     init_client(http_client, DATED_POINTS, vectors_config={})
