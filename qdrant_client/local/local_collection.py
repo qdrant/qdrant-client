@@ -1136,7 +1136,7 @@ class LocalCollection:
 
             # Apply score_threshold filtering (matching server behavior)
             if score_threshold is not None:
-                fused = [p for p in fused if p.score >= score_threshold]
+                fused = [p for p in fused if p.score > score_threshold]
 
             # Fetch payload and vectors
             ids = [point.id for point in fused]
@@ -1162,7 +1162,7 @@ class LocalCollection:
             rescored = [
                 point
                 for point in rescored
-                if score_threshold is None or point.score >= score_threshold
+                if score_threshold is None or point.score > score_threshold
             ]
 
             return rescored[offset:]

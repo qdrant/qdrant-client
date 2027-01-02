@@ -9,6 +9,7 @@ from qdrant_client.client_base import QdrantBase
 from qdrant_client.http.exceptions import UnexpectedResponse
 from qdrant_client.http.models import models, GroupsResult
 from tests.congruence_tests.test_common import (
+    NUM_VECTORS,
     COLLECTION_NAME,
     code_vector_size,
     compare_client_results,
@@ -560,7 +561,12 @@ class TestSimpleSearcher:
                     using="text",
                 )
             ],
-            query=models.FormulaQuery(formula=models.MultExpression(mult=["$score", 1.0])),
+            # 2.0 for the matching points, 1.0 for the others
+            query=models.FormulaQuery(
+                formula=models.SumExpression(
+                    sum=[1.0, models.HasIdCondition(has_id=list(range(NUM_VECTORS // 2)))]
+                )
+            ),
             with_payload=True,
             limit=10,
             score_threshold=1.0,
@@ -2070,6 +2076,19 @@ def test_dense_query_fusion():
     for client in (http_client, grpc_client):
         remote_points = searcher.dense_query_weighted_rrf(client).points
         assert [p.id for p in remote_points] == [p.id for p in local_points]
+
+
+def test_score_equal_to_threshold_is_dropped():
+    major, minor, patch, dev = read_version()
+    if not dev and None not in (major, minor, patch) and (major, minor, patch) < (1, 21, 1):
+        pytest.skip("Fusion and formula queries keep scores equal to the threshold before 1.21.1")
+
+    fixture_points = generate_fixtures()
+
+    searcher = TestSimpleSearcher()
+
+    local_client, http_client, grpc_client = init_clients(fixture_points)
+
     compare_clients_results(
         local_client, http_client, grpc_client, searcher.dense_query_rrf_score_threshold
     )
@@ -3558,6 +3577,11 @@ def test_multivec_relevance_feedback_queries():
     compare_clients_results(
         local_client, http_client, grpc_client, searcher.multivec_relevance_feedback_query_text
     )
+    # euclid scores of ~20 are added and subtracted, so rounding shows when the result is near zero
     compare_clients_results(
-        local_client, http_client, grpc_client, searcher.multivec_relevance_feedback_query_code
+        local_client,
+        http_client,
+        grpc_client,
+        searcher.multivec_relevance_feedback_query_code,
+        abs_tol=1e-4,
     )
