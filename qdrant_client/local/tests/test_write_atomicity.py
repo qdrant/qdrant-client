@@ -109,6 +109,47 @@ def batch_collection() -> LocalCollection:
     return collection
 
 
+@pytest.mark.parametrize(
+    "condition",
+    [
+        models.FieldCondition(key="bad[", match=models.MatchValue(value="x")),
+        models.IsEmptyCondition(is_empty=models.PayloadField(key="bad[")),
+        models.IsNullCondition(is_null=models.PayloadField(key="bad[")),
+        models.NestedCondition(nested=models.Nested(key="bad[", filter=models.Filter())),
+    ],
+    ids=["field", "is_empty", "is_null", "nested"],
+)
+def test_invalid_filter_path_rejects_upsert_before_insert(condition: models.Condition) -> None:
+    collection = batch_collection()
+    # New points skip the update filter. Only the second point would evaluate the bad path.
+    with pytest.raises(ValueError, match="Invalid path"):
+        collection.upsert(
+            [models.PointStruct(id=i, vector={"a": GOOD_VECTOR}) for i in (2, 1)],
+            update_filter=models.Filter(must=condition),
+        )
+
+    assert set(collection.ids) == {1}
+
+
+def test_invalid_filter_path_rejects_vector_update_before_writing() -> None:
+    collection = batch_collection()
+    collection.upsert([models.PointStruct(id=2, vector={"a": GOOD_VECTOR})])
+    # The first point matches by id, short-circuiting the invalid second condition.
+    update_filter = models.Filter(
+        should=[
+            models.HasIdCondition(has_id=[1]),
+            models.FieldCondition(key="bad[", match=models.MatchValue(value="x")),
+        ]
+    )
+    with pytest.raises(ValueError, match="Invalid path"):
+        collection.update_vectors(
+            [models.PointVectors(id=i, vector={"a": [9.0, 9.0, 9.0]}) for i in (1, 2)],
+            update_filter=update_filter,
+        )
+
+    assert collection._get_vectors(idx=0, with_vectors=["a"]) == {"a": GOOD_VECTOR}
+
+
 def touch_payload() -> models.SetPayloadOperation:
     return models.SetPayloadOperation(
         set_payload=models.SetPayload(payload={"p": "changed"}, points=[1])
