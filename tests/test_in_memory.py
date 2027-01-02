@@ -3,11 +3,56 @@ import math
 import pytest
 
 from qdrant_client import QdrantClient, models
+from qdrant_client.local.local_collection import LocalCollection
 
 
 @pytest.fixture
 def qdrant() -> QdrantClient:
     return QdrantClient(":memory:")
+
+
+def test_sparse_recommend_scans_idf_corpus_once_per_query(qdrant: QdrantClient, mocker):
+    qdrant.create_collection(
+        collection_name="docs",
+        vectors_config={},
+        sparse_vectors_config={"text": models.SparseVectorParams(modifier=models.Modifier.IDF)},
+    )
+    a, b, c = [models.SparseVector(indices=[i], values=[1.0]) for i in range(3)]
+    qdrant.upsert(
+        "docs",
+        points=[
+            models.PointStruct(id=0, vector={"text": a}),
+            models.PointStruct(
+                id=1, vector={"text": models.SparseVector(indices=[0, 1], values=[1.0, 1.0])}
+            ),
+            models.PointStruct(id=2, vector={"text": c}),
+        ],
+    )
+    query = models.RecommendQuery(
+        recommend=models.RecommendInput(
+            positive=[a, b], negative=[c], strategy=models.RecommendStrategy.SUM_SCORES
+        )
+    )
+    scans = mocker.spy(LocalCollection, "_corpus_document_frequencies")
+
+    def scores(ids):
+        corpus = models.Filter(must=[models.HasIdCondition(has_id=ids)])
+        points = qdrant.query_points(
+            "docs",
+            using="text",
+            query=query,
+            search_params=models.SearchParams(idf=models.IdfCorpusParams(corpus=corpus)),
+        ).points
+        return {point.id: point.score for point in points}
+
+    # For two documents, IDF is log(3 / (df + 0.5)). The corpus only scopes statistics.
+    unseen, rare, common = math.log(6), math.log(2), math.log(1.2)
+    assert scores([0, 1]) == pytest.approx({0: common, 1: common + rare, 2: -unseen})
+    assert scans.call_count == 1
+
+    # The same query against a different corpus must recompute all three weights.
+    assert scores([0, 2]) == pytest.approx({0: rare, 1: rare + unseen, 2: -rare})
+    assert scans.call_count == 2
 
 
 def test_dense_in_memory_key_filter_returns_results(qdrant: QdrantClient):
