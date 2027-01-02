@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from functools import partial
 from typing import Any, Awaitable, Callable, Dict, Generic, Type, TypeVar, overload
 from urllib.parse import quote, urljoin
@@ -127,8 +128,9 @@ class ApiClient:
         # in order to do a correct join, url join requires base_url to end with /, and url to not start with /,
         # since url is treated as an absolute path and might truncate prefix in base_url
         url = urljoin(host, url.format(**quote_path_params(path_params)))
-        if "params" in kwargs and "timeout" in kwargs["params"]:
-            kwargs["timeout"] = int(kwargs["params"]["timeout"])
+        params = kwargs.get("params")
+        if isinstance(params, Mapping) and params.get("timeout") is not None:
+            kwargs["timeout"] = float(params["timeout"])
         request = self._client.build_request(method, url, **kwargs)
         return self.send(request, type_)
 
@@ -204,8 +206,9 @@ class AsyncApiClient:
         # in order to do a correct join, url join requires base_url to end with /, and url to not start with /,
         # since url is treated as an absolute path and might truncate prefix in base_url
         url = urljoin(host, url.format(**quote_path_params(path_params)))
-        if "params" in kwargs and "timeout" in kwargs["params"]:
-            kwargs["timeout"] = int(kwargs["params"]["timeout"])
+        params = kwargs.get("params")
+        if isinstance(params, Mapping) and params.get("timeout") is not None:
+            kwargs["timeout"] = float(params["timeout"])
         request = self._async_client.build_request(method, url, **kwargs)
         return await self.send(request, type_)
 
