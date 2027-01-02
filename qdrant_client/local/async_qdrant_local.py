@@ -988,6 +988,9 @@ class AsyncQdrantLocal(AsyncQdrantBase):
     ) -> bool:
         self._validate_new_collection_name(collection_name)
         self._validate_new_collection_config(vectors_config, sparse_vectors_config)
+        metadata = to_jsonable_python(metadata)
+        if not (metadata is None or isinstance(metadata, dict)):
+            raise ValueError("Collection metadata must be a dictionary")
         await self.delete_collection(collection_name)
         return await self.create_collection(
             collection_name,
