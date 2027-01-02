@@ -15,7 +15,7 @@ from qdrant_client.uploader.grpc_uploader import (
     upload_batch_grpc,
 )
 from qdrant_client.uploader.rest_uploader import RestBatchUploader, batch_to_points, upload_batch
-from qdrant_client.uploader.uploader import BaseUploader
+from qdrant_client.uploader.uploader import BaseUploader, iter_batch
 
 
 @pytest.mark.parametrize("prefer_grpc", [False, True])
@@ -179,3 +179,28 @@ def test_grpc_uploader_rejects_unknown_named_vectors(value: Any) -> None:
     # used to be skipped, uploading the point without the vector
     with pytest.raises(ValueError, match="invalid VectorStruct model: vector 'dense'"):
         convert_vector_struct({"dense": value, "sparse": sparse})
+
+
+def test_iter_batch_falsey_iterator() -> None:
+    # an iterator whose __bool__ is False is not exhausted; only StopIteration ends batching
+    class Ids:
+        def __init__(self) -> None:
+            self._it = iter([1, 2, 3])
+
+        def __iter__(self) -> "Ids":
+            return self
+
+        def __next__(self) -> int:
+            return next(self._it)
+
+        def __bool__(self) -> bool:
+            return False
+
+    assert list(iter_batch(Ids(), 2)) == [[1, 2], [3]]
+
+    batches = list(
+        BaseUploader.iterate_batches(
+            vectors=[[0.1], [0.2], [0.3]], payload=None, ids=Ids(), batch_size=2
+        )
+    )
+    assert [ids_batch for ids_batch, _, _ in batches] == [[1, 2], [3]]

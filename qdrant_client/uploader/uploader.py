@@ -16,7 +16,7 @@ def iter_batch(iterable: Iterable | Generator, size: int) -> Iterable:
     [[1, 2, 3], [4, 5]]
     """
     source_iter = iter(iterable)
-    while source_iter:
+    while True:
         b = list(islice(source_iter, size))
         if len(b) == 0:
             break
