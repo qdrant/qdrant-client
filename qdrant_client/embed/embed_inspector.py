@@ -1,6 +1,7 @@
 from copy import copy
-from typing import Iterable, get_args
+from typing import Any, Iterable, get_args
 
+import numpy as np
 from pydantic import BaseModel
 
 from qdrant_client._pydantic_compat import model_fields_set
@@ -8,6 +9,8 @@ from qdrant_client.embed.common import INFERENCE_OBJECT_TYPES
 from qdrant_client.embed.schema_parser import ModelSchemaParser
 
 from qdrant_client.embed.utils import convert_paths, FieldPath
+
+_NUMBER_TYPES = {int, float}
 
 
 class InspectorEmbed:
@@ -20,7 +23,7 @@ class InspectorEmbed:
     def __init__(self, parser: ModelSchemaParser | None = None) -> None:
         self.parser = ModelSchemaParser() if parser is None else parser
 
-    def inspect(self, points: Iterable[BaseModel] | BaseModel) -> list[FieldPath]:
+    def inspect(self, points: Iterable[Any] | BaseModel) -> list[FieldPath]:
         """Looks for all the paths to objects requiring inference in the received models
 
         Args:
@@ -29,22 +32,40 @@ class InspectorEmbed:
         Returns:
             list of FieldPath objects
         """
-        paths = []
-        if isinstance(points, BaseModel):
-            self.parser.parse_model(points.__class__)
-            paths.extend(self._inspect_model(points))
-        elif isinstance(points, dict):
-            for value in points.values():
-                paths.extend(self.inspect(value))
-        elif isinstance(points, Iterable):
-            for point in points:
-                if isinstance(point, BaseModel):
-                    self.parser.parse_model(point.__class__)
-                    paths.extend(self._inspect_model(point))
-
-        paths = sorted(set(paths))
+        paths = sorted(set(self._collect_paths(points)))
 
         return convert_paths(paths)
+
+    def _collect_paths(self, points: Any) -> list[str]:
+        if isinstance(points, BaseModel):
+            self.parser.parse_model(points.__class__)
+            return self._inspect_model(points)
+
+        if isinstance(points, (str, bytes, bytearray, memoryview)):
+            return []
+
+        if isinstance(points, dict):
+            paths: list[str] = []
+            for value in points.values():
+                paths.extend(self._collect_paths(value))
+            return paths
+
+        if isinstance(points, np.ndarray):
+            if points.dtype != object:
+                return []
+            if points.ndim == 0:
+                return self._collect_paths(points.item())
+
+        if isinstance(points, (list, tuple)) and set(map(type, points)) <= _NUMBER_TYPES:
+            return []
+
+        if isinstance(points, Iterable):
+            paths = []
+            for point in points:
+                paths.extend(self._collect_paths(point))
+            return paths
+
+        return []
 
     def _inspect_model(
         self, mod: BaseModel, paths: list[FieldPath] | None = None, accum: str | None = None

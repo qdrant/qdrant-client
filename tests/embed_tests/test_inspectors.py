@@ -749,3 +749,147 @@ def test_inspect_lists_of_numbers_and_models():
     assert not inspector.inspect(
         models.PointStruct(id=1, vector={"dense": vector, "multi": [vector, vector]})
     )
+
+
+def test_inspect_dict_inputs():
+    inspector = Inspector()
+    inspector_embed = InspectorEmbed()
+    doc = models.Document(text="text", model="Qdrant/bm25")
+
+    point_dict = {"a": models.PointStruct(id=1, vector=doc)}
+    assert inspector.inspect(point_dict)
+    paths = inspector_embed.inspect(point_dict)
+    assert len(paths) == 1 and paths[0].as_str_list() == ["vector"]
+
+    multi_model_dict = {
+        "nearest": models.NearestQuery(nearest=doc),
+        "prefetch": models.Prefetch(query=doc),
+    }
+    assert inspector.inspect(multi_model_dict)
+    paths = inspector_embed.inspect(multi_model_dict)
+    assert {path for field_path in paths for path in field_path.as_str_list()} == {
+        "nearest",
+        "query",
+    }
+
+    nested_dict = {
+        "outer": {
+            "inner": models.PointStruct(id=1, vector=doc),
+            "plain": models.PointStruct(id=2, vector=[0.1, 0.2]),
+        },
+        "batch": [None, models.Prefetch(query=doc)],
+    }
+    assert inspector.inspect(nested_dict)
+    paths = inspector_embed.inspect(nested_dict)
+    assert {path for field_path in paths for path in field_path.as_str_list()} == {
+        "vector",
+        "query",
+    }
+
+    plain_dict = {
+        "a": models.PointStruct(id=1, vector=[0.1, 0.2]),
+        "b": {"c": [1.0, 2.0]},
+    }
+    assert not inspector.inspect(plain_dict)
+    assert inspector_embed.inspect(plain_dict) == []
+
+
+def test_inspect_iterables_with_non_model_elements():
+    inspector = Inspector()
+    inspector_embed = InspectorEmbed()
+    doc = models.Document(text="text", model="Qdrant/bm25")
+    grpc_point = grpc.PointStruct(
+        id=grpc.PointId(num=1),
+        vectors=grpc.Vectors(vector=grpc.Vector(data=[1.0, 2.0])),
+    )
+
+    # Leading None before a model containing an inference object
+    prefetch_with_leading_none = [None, models.Prefetch(query=doc)]
+    assert inspector.inspect(prefetch_with_leading_none)
+    paths = inspector_embed.inspect(prefetch_with_leading_none)
+    assert len(paths) == 1 and paths[0].as_str_list() == ["query"]
+
+    # Mixed gRPC (non-BaseModel) and REST PointStruct
+    mixed_points = [grpc_point, models.PointStruct(id=2, vector=doc)]
+    assert inspector.inspect(mixed_points)
+    paths = inspector_embed.inspect(mixed_points)
+    assert len(paths) == 1 and paths[0].as_str_list() == ["vector"]
+
+    # Dicts and nested lists inside iterables
+    list_of_dicts = [{"dense": doc}]
+    assert inspector.inspect(list_of_dicts)
+    assert inspector_embed.inspect(list_of_dicts) == []
+
+    list_of_model_dicts = [{"point": models.PointStruct(id=1, vector=doc)}]
+    assert inspector.inspect(list_of_model_dicts)
+    paths = inspector_embed.inspect(list_of_model_dicts)
+    assert len(paths) == 1 and paths[0].as_str_list() == ["vector"]
+
+    nested_model_list = [[models.PointStruct(id=1, vector=doc)]]
+    assert inspector.inspect(nested_model_list)
+    paths = inspector_embed.inspect(nested_model_list)
+    assert len(paths) == 1 and paths[0].as_str_list() == ["vector"]
+
+    # Mixed numeric vector and inference object in a list or dict value
+    mixed_vector_and_doc = [[0.1, 0.2], doc]
+    assert inspector.inspect(mixed_vector_and_doc)
+    assert inspector.inspect({"dense": mixed_vector_and_doc})
+
+    # Generators with leading non-model elements
+    assert inspector.inspect(item for item in [None, models.Prefetch(query=doc)])
+    paths = inspector_embed.inspect(item for item in [None, models.Prefetch(query=doc)])
+    assert len(paths) == 1 and paths[0].as_str_list() == ["query"]
+
+    # Bytes/bytearray/strings/plain nested iterables must not recurse infinitely or false-positive
+    for value in (b"123", bytearray(b"123"), memoryview(b"123"), "123", [{"dense": [1.0, 2.0]}]):
+        assert not inspector.inspect(value)  # type: ignore
+        assert inspector_embed.inspect(value) == []  # type: ignore
+
+    # Object-dtype numpy arrays (including 0-d)
+    assert inspector.inspect(np.array([doc], dtype=object))
+    assert inspector.inspect(np.array(doc, dtype=object))
+    paths = inspector_embed.inspect(np.array([models.PointStruct(id=1, vector=doc)], dtype=object))
+    assert len(paths) == 1 and paths[0].as_str_list() == ["vector"]
+
+
+def test_upsert_mixed_grpc_and_rest_points_triggers_inference(monkeypatch):
+    import warnings
+    from unittest.mock import MagicMock
+
+    from qdrant_client import QdrantClient
+    from qdrant_client.fastembed_common import FastEmbedMisc
+
+    client = QdrantClient(":memory:")
+    embedded_texts: list[str] = []
+
+    monkeypatch.setattr(FastEmbedMisc, "import_fastembed", classmethod(lambda cls: None))
+    monkeypatch.setattr(
+        client._model_embedder.embedder, "is_supported_text_model", lambda model_name: True
+    )
+    monkeypatch.setattr(
+        client._model_embedder.embedder,
+        "embed",
+        lambda model_name, texts=None, **kwargs: (
+            embedded_texts.extend(texts or []),
+            [[0.1, 0.2] for _ in (texts or [])],
+        )[1],
+    )
+    mock_upsert = MagicMock(return_value=models.UpdateResult(status=models.UpdateStatus.COMPLETED))
+    monkeypatch.setattr(client._client, "upsert", mock_upsert)
+
+    grpc_point = grpc.PointStruct(
+        id=grpc.PointId(num=1),
+        vectors=grpc.Vectors(vector=grpc.Vector(data=[1.0, 0.0])),
+    )
+    rest_point = models.PointStruct(id=2, vector=models.Document(text="hello", model="fake-model"))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        client.upsert(collection_name="test", points=[grpc_point, rest_point])
+
+    assert embedded_texts == ["hello"]
+    passed_points = mock_upsert.call_args.kwargs["points"]
+    assert len(passed_points) == 2
+    assert passed_points[0] == grpc_point
+    assert passed_points[1].id == 2
+    assert passed_points[1].vector == [0.1, 0.2]
