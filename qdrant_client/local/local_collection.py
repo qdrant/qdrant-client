@@ -125,10 +125,12 @@ EPSILON = 1.1920929e-7  # https://doc.rust-lang.org/std/f32/constant.EPSILON.htm
 
 
 def to_jsonable_python(x: Any) -> Any:
+    """Convert to plain JSON types, turning NaN and the infinities into None, as REST does."""
     try:
-        return json.loads(json.dumps(x, allow_nan=True))
+        dumped = json.dumps(x, allow_nan=True)
     except Exception:
-        return json.loads(json.dumps(x, allow_nan=True, default=_to_jsonable_python))
+        dumped = json.dumps(x, allow_nan=True, default=_to_jsonable_python)
+    return json.loads(dumped, parse_constant=lambda _: None)
 
 
 def validate_dense_vector(vector: Any, vector_name: str) -> None:

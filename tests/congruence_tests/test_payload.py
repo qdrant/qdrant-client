@@ -801,3 +801,28 @@ def test_set_payload_null_removes_key(prefer_grpc):
                 COLLECTION_NAME, payload=new_payload, points=[1], key=key, wait=True
             )
         compare_collections(local_client, remote_client, 1)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+def test_non_finite_payload_values(value):
+    # REST only: gRPC clients get an error from the server for these values
+    local_client: QdrantClient = init_local()
+    initialize_fixture_collection(local_client)
+    remote_client: QdrantClient = init_remote()
+    initialize_fixture_collection(remote_client)
+
+    points = upload(local_client, remote_client, num_vectors=3)
+    ids = [point.id for point in points]
+
+    for client in (local_client, remote_client):
+        client.overwrite_payload(
+            COLLECTION_NAME, payload={"a": value, "b": [1.5, value]}, points=ids[:1], wait=True
+        )
+        client.set_payload(COLLECTION_NAME, payload={"c": 1}, points=ids[1:], wait=True)
+        client.set_payload(COLLECTION_NAME, payload={"c": value}, points=ids[1:2], wait=True)
+
+    compare_collections(local_client, remote_client, 3)
+    assert local_client.retrieve(COLLECTION_NAME, ids[:1])[0].payload == {
+        "a": None,
+        "b": [1.5, None],
+    }
