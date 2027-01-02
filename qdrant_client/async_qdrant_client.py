@@ -244,6 +244,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             List of query responses
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         requests = self._resolve_query_batch_request(requests)
@@ -377,6 +381,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             QueryResponse structure containing list of found close points with similarity scores.
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         query = self._resolve_query(query)
@@ -544,6 +552,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
          Returns:
             List of groups with not more than `group_size` hits in each group.
             Each group also contains an id of the group, which is the value of the payload field.
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         query = self._resolve_query(query)
@@ -629,6 +641,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Distance matrix using a pair-based encoding.
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.search_matrix_pairs(
@@ -675,6 +691,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Distance matrix using an offset-based encoding.
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.search_matrix_offsets(
@@ -742,6 +762,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         Returns:
             A pair of (List of points) and (optional offset for the next scroll request).
             If next page offset is `None` - there is no more points in the collection to scroll.
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.scroll(
@@ -787,6 +811,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Amount of points in the collection matching the filter.
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.count(
@@ -834,6 +862,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Unique values in the facet and the amount of points that they cover.
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.facet(
@@ -891,6 +923,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation Result(UpdateResult)
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         if (
@@ -977,6 +1013,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation Result(UpdateResult)
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         if not self.cloud_inference and self._inference_inspector.inspect(points):
@@ -1038,6 +1078,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.delete_vectors(
@@ -1094,6 +1138,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             List of points
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.retrieve(
@@ -1147,6 +1195,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.delete(
@@ -1245,6 +1297,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation result.
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.set_payload(
@@ -1318,6 +1374,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.overwrite_payload(
@@ -1372,6 +1432,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.delete_payload(
@@ -1422,6 +1486,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.clear_payload(
@@ -1463,6 +1531,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation results
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         if not self.cloud_inference and self._inference_inspector.inspect(update_operations):
@@ -1498,6 +1570,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.update_collection_aliases(
@@ -1514,6 +1590,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Collection aliases
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.get_collection_aliases(collection_name=collection_name, **kwargs)
@@ -1523,6 +1603,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             All aliases of all collections
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.get_aliases(**kwargs)
@@ -1532,6 +1616,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             List of the collections
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.get_collections(**kwargs)
@@ -1544,6 +1632,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Detailed information about the collection
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.get_collection(collection_name=collection_name, **kwargs)
@@ -1556,6 +1648,8 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Raises:
             ValueError: If the collection name is empty.
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
 
         Returns:
             True if collection exists, False if not
@@ -1601,6 +1695,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
                 Takes effect on the next search, nothing is rebuilt.
         Returns:
             Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         if "optimizer_config" in kwargs and optimizers_config is not None:
             raise ValueError(
@@ -1637,6 +1735,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.delete_collection(
@@ -1722,6 +1824,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.create_collection(
@@ -2045,6 +2151,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation Result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.create_payload_index(
@@ -2088,6 +2198,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation Result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.delete_payload_index(
@@ -2131,6 +2245,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation Result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.create_vector_name(
@@ -2173,6 +2291,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation Result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.delete_vector_name(
@@ -2194,6 +2316,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             List of snapshots
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.list_snapshots(collection_name=collection_name, **kwargs)
@@ -2213,6 +2339,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Snapshot description, or None if the server did not wait for the snapshot
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.create_snapshot(
@@ -2234,6 +2364,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             True if snapshot was deleted, or None if the server did not wait for the deletion
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.delete_snapshot(
@@ -2245,6 +2379,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             List of snapshots
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.list_full_snapshots(**kwargs)
@@ -2263,6 +2401,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Snapshot description, or None if the server did not wait for the snapshot
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.create_full_snapshot(wait=wait, **kwargs)
@@ -2281,6 +2423,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             True if snapshot was deleted, or None if the server did not wait for the deletion
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.delete_full_snapshot(
@@ -2323,6 +2469,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             True if snapshot was recovered
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.recover_snapshot(
@@ -2346,6 +2495,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             List of snapshots
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.list_shard_snapshots(
@@ -2367,6 +2519,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Snapshot description
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.create_shard_snapshot(
@@ -2394,6 +2549,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             True if snapshot was deleted
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.delete_shard_snapshot(
@@ -2438,6 +2596,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             True if snapshot was recovered
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.recover_shard_snapshot(
@@ -2473,6 +2634,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         return await self._client.create_shard_key(
             collection_name=collection_name,
@@ -2496,6 +2661,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         return await self._client.delete_shard_key(
             collection_name=collection_name, shard_key=shard_key, **kwargs
@@ -2507,6 +2676,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         Returns:
             Title, version and optionally commit info
 
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         return await self._client.info()
 
@@ -2526,6 +2699,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             bool: Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         assert len(kwargs) == 0, f"Unknown arguments: {list(kwargs.keys())}"
         return await self._client.cluster_collection_update(
@@ -2543,6 +2720,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             types.CollectionClusterInfo: cluster details
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         return await self._client.collection_cluster_info(collection_name=collection_name)
 
@@ -2550,6 +2731,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
         """Returns information about the cluster's current state and composition.
 
         Returns: types.ClusterStatus
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
         """
         return await self._client.cluster_status()
 
@@ -2571,6 +2755,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             bool: Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
         """
         return await self._client.recover_current_peer()
 
@@ -2587,6 +2774,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             bool: Operation result
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
         """
         return await self._client.remove_peer(peer_id, force=force, timeout=timeout, **kwargs)
 
@@ -2610,6 +2800,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             types.OptimizationsResponse: Optimizations progress for the collection
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
         """
         return await self._client.get_optimizations(
             collection_name=collection_name, completed_limit=completed_limit, with_=with_, **kwargs
@@ -2625,6 +2818,10 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             types.ShardKeysResponse: Shard keys of the collection
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
+            grpc.RpcError: If the server returns an error (gRPC).
         """
         return await self._client.list_shard_keys(collection_name=collection_name, **kwargs)
 
@@ -2641,6 +2838,9 @@ class AsyncQdrantClient(AsyncQdrantFastembedMixin):
 
         Returns:
             types.DistributedTelemetryData: Cluster telemetry data
+
+        Raises:
+            qdrant_client.http.exceptions.UnexpectedResponse: If the server returns an error (REST).
         """
         return await self._client.cluster_telemetry(
             details_level=details_level, timeout=timeout, **kwargs
