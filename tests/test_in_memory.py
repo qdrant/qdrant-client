@@ -10,6 +10,43 @@ def qdrant() -> QdrantClient:
     return QdrantClient(":memory:")
 
 
+@pytest.mark.parametrize("nested", [False, True])
+def test_vector_rescore_keeps_points_matching_either_should_clause(
+    qdrant: QdrantClient, nested: bool
+):
+    qdrant.create_collection(
+        "cities",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT),
+    )
+    qdrant.upsert(
+        "cities",
+        [
+            models.PointStruct(id=1, vector=[2.0, 1.0], payload={"city": "Berlin"}),
+            models.PointStruct(id=2, vector=[1.0, 2.0], payload={"city": "London"}),
+            models.PointStruct(id=3, vector=[3.0, 3.0], payload={"city": "Paris"}),
+        ],
+    )
+
+    def city(name: str) -> models.Filter:
+        return models.Filter(
+            should=[models.FieldCondition(key="city", match=models.MatchValue(value=name))]
+        )
+
+    prefetch = models.Prefetch(query=[1.0, 0.0], filter=city("London"), limit=2)
+    query: list[float] | models.FusionQuery = [0.0, 1.0]
+    if nested:
+        prefetch = models.Prefetch(prefetch=prefetch, query=query, filter=city("Berlin"), limit=2)
+        query = models.FusionQuery(fusion=models.Fusion.RRF)
+
+    hits = qdrant.query_points(
+        "cities",
+        prefetch=prefetch,
+        query=query,
+        query_filter=None if nested else city("Berlin"),
+    ).points
+    assert [p.id for p in hits] == [2, 1]
+
+
 def test_dense_in_memory_key_filter_returns_results(qdrant: QdrantClient):
     qdrant.create_collection(
         collection_name="test_collection",

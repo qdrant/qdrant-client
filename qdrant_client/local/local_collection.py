@@ -996,7 +996,6 @@ class LocalCollection:
                 limit=limit,
                 offset=offset,
                 using=using,
-                query_filter=query_filter,
                 with_payload=with_payload,
                 with_vectors=with_vectors,
                 score_threshold=score_threshold,
@@ -1073,7 +1072,6 @@ class LocalCollection:
                 limit=prefetch.limit if prefetch.limit is not None else 10,
                 offset=0,
                 using=prefetch.using,
-                query_filter=prefetch_filter,
                 with_payload=False,
                 with_vectors=False,
                 score_threshold=prefetch.score_threshold,
@@ -1103,7 +1101,6 @@ class LocalCollection:
         limit: int,
         offset: int,
         using: str | None = None,
-        query_filter: types.Filter | None = None,
         score_threshold: float | None = None,
         with_payload: types.WithPayloadInterface = True,
         with_vectors: types.WithVector = False,
@@ -1177,7 +1174,9 @@ class LocalCollection:
                 # no need to perform a query if there are no matches for the sources
                 return []
             else:
-                filter_with_sources = _include_ids_in_filter(query_filter, list(sources_ids))
+                # The leaves already applied the merged filter. Reapplying the parent
+                # filter would drop points that matched only the child's should clause.
+                filter_with_sources = _include_ids_in_filter(None, list(sources_ids))
                 return self._query_collection(
                     query=query,
                     using=using,
