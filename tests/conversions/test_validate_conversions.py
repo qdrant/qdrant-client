@@ -964,3 +964,23 @@ def test_convert_collection_info_points_count_presence():
     round_tripped = RestToGrpc.convert_collection_info(GrpcToRest.convert_collection_info(zero))
     assert round_tripped.HasField("points_count")
     assert round_tripped.points_count == 0
+
+
+def test_convert_rrf_query_empty_weights_raises() -> None:
+    from qdrant_client.conversions.conversion import GrpcToRest, RestToGrpc
+    from qdrant_client.http import models as rest
+
+    with pytest.raises(ValueError, match="RRF weights must not be empty"):
+        RestToGrpc.convert_query(rest.RrfQuery(rrf=rest.Rrf(weights=[])))
+
+    with pytest.raises(ValueError, match="RRF weights must not be empty"):
+        RestToGrpc.convert_query(rest.RrfQuery(rrf=rest.Rrf(k=5, weights=[])))
+
+    # Omitted weights (None) and non-empty weights convert cleanly.
+    omitted = RestToGrpc.convert_query(rest.RrfQuery(rrf=rest.Rrf(k=5)))
+    assert list(omitted.rrf.weights) == []
+    assert GrpcToRest.convert_query(omitted).rrf.weights is None
+
+    weighted = RestToGrpc.convert_query(rest.RrfQuery(rrf=rest.Rrf(k=5, weights=[2.0, 1.0])))
+    assert list(weighted.rrf.weights) == [2.0, 1.0]
+    assert GrpcToRest.convert_query(weighted).rrf.weights == [2.0, 1.0]
