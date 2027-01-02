@@ -135,21 +135,19 @@ def cosine_similarity(query: types.NumpyArray, vectors: types.NumpyArray) -> typ
     Returns:
         distances
     """
-    # `vectors` is normalized in place: through the normal client API it is
-    # always already unit-normalized on cosine collections (normalized on
-    # upsert), so this is a no-op in practice, and avoiding the copy matters
-    # since `vectors` is the (potentially large) candidate set being searched.
-    vectors_norm = np.linalg.norm(vectors, axis=-1)[:, np.newaxis]
-    vectors /= np.where(vectors_norm != 0.0, vectors_norm, EPSILON)
+    # `vectors` is usually a view of the stored array, which concurrent searches share,
+    # so divide the scores by the lengths instead of normalizing `vectors` in place.
+    vectors_norm = np.linalg.norm(vectors, axis=-1)
+    vectors_norm = np.where(vectors_norm != 0.0, vectors_norm, EPSILON)
 
     if len(query.shape) == 1:
         query_norm = np.linalg.norm(query)
         query = query / np.where(query_norm != 0.0, query_norm, EPSILON)
-        return np.dot(vectors, query)
+        return np.dot(vectors, query) / vectors_norm
 
     query_norm = np.linalg.norm(query, axis=-1)[:, np.newaxis]
     query = query / np.where(query_norm != 0.0, query_norm, EPSILON)
-    return np.dot(query, vectors.T)
+    return np.dot(query, vectors.T) / vectors_norm
 
 
 def dot_product(query: types.NumpyArray, vectors: types.NumpyArray) -> types.NumpyArray:
