@@ -133,3 +133,43 @@ def test_vector_dereferencing(client, query, using, lookup_from, expected, menti
 
     if mentioned:
         assert mentioned_ids == {1}
+
+
+@pytest.mark.parametrize(
+    "using, lookup_vector, valid_vector",
+    [
+        ("sparse", "byte", models.SparseVector(indices=[1], values=[1.0])),
+        ("byte", "sparse", [1.0, 0.0, 0.0, 0.0]),
+        ("colbert", "sparse", [[1.0, 0.0, 0.0, 0.0]]),
+    ],
+)
+@pytest.mark.parametrize("reference", ["target", "example"])
+def test_feedback_rejects_incompatible_lookup_vector(
+    client, using, lookup_vector, valid_vector, reference
+):
+    query = models.RelevanceFeedbackQuery(
+        relevance_feedback=models.RelevanceFeedbackInput(
+            target=1 if reference == "target" else valid_vector,
+            feedback=[
+                models.FeedbackItem(
+                    example=1 if reference == "example" else valid_vector, score=1.0
+                )
+            ],
+            strategy=models.NaiveFeedbackStrategy(
+                naive=models.NaiveFeedbackStrategyParams(a=1.0, b=1.0, c=1.0)
+            ),
+        )
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=f"Conversion between sparse and regular vectors failed for vector '{using}'",
+    ):
+        client.query_points(
+            collection_name="collection_multiple_vectors",
+            query=query,
+            using=using,
+            lookup_from=models.LookupLocation(
+                collection="collection_multiple_vectors", vector=lookup_vector
+            ),
+        )
