@@ -1,10 +1,14 @@
+from unittest.mock import patch
+
 import numpy as np
 import pytest
 
 from qdrant_client.http import models
+from qdrant_client.local import sparse_distances
 from qdrant_client.local.distances import (
     ContextPair,
     DiscoveryQuery,
+    NaiveFeedbackCoefficients,
     RecoQuery,
     calculate_distance,
 )
@@ -74,6 +78,49 @@ def test_sparse_average_keeps_cancelled_entries_and_counts_empty_examples() -> N
     # A shared index with a zero score is distinct from no overlap in sparse search.
     assert sparse_avg(examples) == models.SparseVector(indices=[1, 3, 9], values=[-2.0, 0.0, 1.0])
     assert sparse_avg([]) == models.SparseVector(indices=[], values=[])
+
+
+@pytest.mark.parametrize(("score_budget", "batches"), [(15, 1), (6, 3)])
+def test_sparse_feedback_reuses_each_example_score(score_budget: int, batches: int) -> None:
+    vectors = [models.SparseVector(indices=[i], values=[1.0]) for i in range(4)]
+    query = sparse_distances.SparseNaiveFeedbackQuery(
+        target=vectors[0],
+        feedback=[
+            sparse_distances.SparseFeedbackItem(vectors[0], 1.0),
+            sparse_distances.SparseFeedbackItem(vectors[1], 0.25),
+            sparse_distances.SparseFeedbackItem(vectors[2], 0.0),
+        ],
+        coefficients=NaiveFeedbackCoefficients(a=0.5, b=2.0, c=1.0),
+    )
+
+    # With a budget of six scores and three examples, the last point is a batch of one.
+    vectors.append(models.SparseVector(indices=[0, 2], values=[2.0, 3.0]))
+    with (
+        patch.object(sparse_distances, "_MAX_FEEDBACK_SCORES_PER_BATCH", score_budget),
+        patch.object(
+            sparse_distances, "calculate_distance_sparse", wraps=calculate_distance_sparse
+        ) as distance,
+    ):
+        scores = sparse_distances.calculate_sparse_naive_feedback_scores(query, vectors)
+
+    # The three pairs have weights 0.75**2, 1 and 0.25**2. The fourth vector has no overlap.
+    np.testing.assert_array_equal(scores, [2.0625, -0.5, -1.0625, 0.0, 0.9375])
+    assert distance.call_count == 1 + batches * len(query.feedback)
+
+
+def test_sparse_feedback_skips_pairs_for_tied_ratings() -> None:
+    vector = models.SparseVector(indices=[1], values=[2.0])
+    query = sparse_distances.SparseNaiveFeedbackQuery(
+        target=vector,
+        feedback=[sparse_distances.SparseFeedbackItem(vector, 0.5) for _ in range(3)],
+        coefficients=NaiveFeedbackCoefficients(a=0.5, b=2.0, c=1.0),
+    )
+
+    with patch.object(sparse_distances, "permutations") as pairs:
+        scores = sparse_distances.calculate_sparse_naive_feedback_scores(query, [vector])
+
+    np.testing.assert_array_equal(scores, [2.0])
+    pairs.assert_not_called()
 
 
 def test_cosine_does_not_mutate_query() -> None:

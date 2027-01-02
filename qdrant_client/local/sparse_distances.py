@@ -20,6 +20,8 @@ from qdrant_client.local.sparse import (
     validate_sparse_vector,
 )
 
+_MAX_FEEDBACK_SCORES_PER_BATCH = 1_000_000
+
 
 class SparseRecoQuery:
     def __init__(
@@ -309,15 +311,32 @@ def calculate_sparse_naive_feedback_scores(
     coefficients = query.coefficients
     scores = coefficients.a * calculate_distance_sparse(query.target, vectors, empty_is_zero=True)
 
-    for positive, negative in permutations(query.feedback, 2):
-        confidence = positive.score - negative.score
-        if confidence <= NAIVE_FEEDBACK_CONFIDENCE_MARGIN:
-            continue
+    # With a zero confidence margin, tied ratings would skip every pair in every batch.
+    if len(query.feedback) < 2 or all(
+        item.score == query.feedback[0].score for item in query.feedback
+    ):
+        return scores
 
-        partial_computation = (confidence**coefficients.b) * coefficients.c
-        sim_pos = calculate_distance_sparse(positive.vector, vectors, empty_is_zero=True)
-        sim_neg = calculate_distance_sparse(negative.vector, vectors, empty_is_zero=True)
-        scores += partial_computation * (sim_pos - sim_neg)
+    # Reuse each example's similarities across pairs, keeping at most ~4 MB of float32
+    # scores per batch. Keep the pair order so rounding stays the same.
+    batch_size = max(1, _MAX_FEEDBACK_SCORES_PER_BATCH // len(query.feedback))
+    for start in range(0, len(vectors), batch_size):
+        batch = vectors[start : start + batch_size]
+        batch_scores = scores[start : start + batch_size]
+        similarities: dict[SparseFeedbackItem, types.NumpyArray] = {}
+        for positive, negative in permutations(query.feedback, 2):
+            confidence = positive.score - negative.score
+            if confidence <= NAIVE_FEEDBACK_CONFIDENCE_MARGIN:
+                continue
+
+            for item in (positive, negative):
+                if item not in similarities:
+                    similarities[item] = calculate_distance_sparse(
+                        item.vector, batch, empty_is_zero=True
+                    )
+
+            partial_computation = (confidence**coefficients.b) * coefficients.c
+            batch_scores += partial_computation * (similarities[positive] - similarities[negative])
 
     return scores
 
