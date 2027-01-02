@@ -2,12 +2,59 @@ import math
 
 import pytest
 
-from qdrant_client import QdrantClient, models
+from qdrant_client import AsyncQdrantClient, QdrantClient, grpc, models
+from qdrant_client.conversions.conversion import payload_to_grpc
 
 
 @pytest.fixture
 def qdrant() -> QdrantClient:
     return QdrantClient(":memory:")
+
+
+def _grpc_point() -> grpc.PointStruct:
+    return grpc.PointStruct(
+        id=grpc.PointId(num=2),
+        vectors=grpc.Vectors(vector=grpc.Vector(dense=grpc.DenseVector(data=[3.0, 4.0]))),
+        payload=payload_to_grpc({"source": "second"}),
+    )
+
+
+@pytest.mark.parametrize("use_grpc", [False, True], ids=["rest", "mixed"])
+def test_local_upsert_point_models(qdrant: QdrantClient, use_grpc: bool) -> None:
+    qdrant.create_collection(
+        "points", vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT)
+    )
+    first = models.PointStruct(id=1, vector=[1.0, 2.0], payload={"source": "first"})
+    second = (
+        _grpc_point()
+        if use_grpc
+        else models.PointStruct(id=2, vector=[3.0, 4.0], payload={"source": "second"})
+    )
+
+    assert qdrant.upsert("points", [first, second]).status == models.UpdateStatus.COMPLETED
+    records = qdrant.retrieve("points", [1, 2], with_vectors=True)
+    assert [(record.id, record.vector, record.payload) for record in records] == [
+        (1, [1.0, 2.0], {"source": "first"}),
+        (2, [3.0, 4.0], {"source": "second"}),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.filterwarnings(
+    r"ignore:(?s).*Usage of `grpc\.PointStruct` is deprecated:DeprecationWarning"
+)
+async def test_async_local_upsert_grpc_point() -> None:
+    client = AsyncQdrantClient(":memory:")
+    try:
+        await client.create_collection(
+            "points", vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT)
+        )
+        result = await client.upsert("points", [_grpc_point()])
+        assert result.status == models.UpdateStatus.COMPLETED
+        (record,) = await client.retrieve("points", [2], with_vectors=True)
+        assert (record.id, record.vector, record.payload) == (2, [3.0, 4.0], {"source": "second"})
+    finally:
+        await client.close()
 
 
 def test_dense_in_memory_key_filter_returns_results(qdrant: QdrantClient):
