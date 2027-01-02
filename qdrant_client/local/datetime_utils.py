@@ -1,4 +1,15 @@
+import re
 from datetime import datetime, timezone
+
+# Only fast-path the extended ISO forms shared by strptime and fromisoformat.
+# fromisoformat also accepts week dates, arbitrary separators, overflowing offset
+# minutes and (since Python 3.14) midnight written as 24:00:00.
+_ISO_DATETIME = re.compile(
+    r"\d{4}-\d{2}-\d{2}"
+    r"(?:[T ](?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d{1,6})?"
+    r"(?:Z|[+-]\d{2}:[0-5]\d)?)?",
+    re.ASCII,
+)
 
 # These are the formats accepted by qdrant core
 available_formats = [
@@ -74,6 +85,15 @@ def parse(date_str: str) -> datetime | None:
         return None
 
     date_str = normalize(date_str)
+
+    # Local filters and order_by parse a value per point. Avoid trying every format
+    # for common timestamps, particularly bare dates, which match the last format.
+    if _ISO_DATETIME.fullmatch(date_str):
+        try:
+            dt = datetime.fromisoformat(date_str)
+        except ValueError:
+            return None
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
     parsed_dt = parse_available_formats(date_str)
     if parsed_dt is not None:
