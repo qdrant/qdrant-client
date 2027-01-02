@@ -45,6 +45,30 @@ def test_upload_batch_retries_then_raises(prefer_grpc: bool) -> None:
     ]
 
 
+@pytest.mark.parametrize("method", ["upload_points", "upload_collection", "numpy"])
+def test_local_upload_rejects_empty_dense_vector(method: str) -> None:
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        "test", vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT)
+    )
+    client.upsert("test", [models.PointStruct(id=1, vector=[1.0, 2.0])])
+
+    with pytest.raises(ValueError, match="Dense vector must not be empty"):
+        if method == "upload_points":
+            client.upload_points("test", [models.PointStruct(id=1, vector=[])])
+        elif method == "numpy":
+            client.upload_collection("test", vectors=np.empty((1, 0)), ids=[1])
+        else:
+            client.upload_collection("test", vectors=[[]], ids=[1])
+
+    assert client.retrieve("test", [1], with_vectors=True)[0].vector == [1.0, 2.0]
+
+
+def test_rest_upload_distinguishes_empty_and_missing_vectors() -> None:
+    points = batch_to_points(([1, 2, 3, 4], [[], np.array([]), {}, None], None))
+    assert [point.vector for point in points] == [[], [], {}, {}]
+
+
 def test_upload_rejects_negative_max_retries() -> None:
     # nothing listens on this port, the check has to fire before any request
     client = QdrantClient(url="http://localhost:1", check_compatibility=False)

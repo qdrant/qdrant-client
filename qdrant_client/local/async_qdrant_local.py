@@ -1021,7 +1021,9 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         collection = self._get_collection(collection_name)
         point_structs = [
             rest_models.PointStruct(
-                id=point.id, vector=point.vector or {}, payload=point.payload or {}
+                id=point.id,
+                vector=point.vector if point.vector is not None else {},
+                payload=point.payload or {},
             )
             for point in points
         ]
@@ -1057,7 +1059,11 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         point_structs = [
             rest_models.PointStruct(
                 id=str(point_id) if isinstance(point_id, uuid.UUID) else point_id,
-                vector=(vector.tolist() if isinstance(vector, np.ndarray) else vector) or {},
+                vector={}
+                if vector is None
+                else vector.tolist()
+                if isinstance(vector, np.ndarray)
+                else vector,
                 payload=payload or {},
             )
             for point_id, vector, payload in zip(
