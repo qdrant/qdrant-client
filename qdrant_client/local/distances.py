@@ -1,3 +1,4 @@
+import os
 from enum import Enum
 from typing import TypeAlias
 from itertools import permutations
@@ -11,6 +12,77 @@ EPSILON = 1.1920929e-7  # https://doc.rust-lang.org/std/f32/constant.EPSILON.htm
 # https://github.com/qdrant/qdrant/blob/7164ac4a5987d28f1c93f5712aef8e09e7d93555/lib/segment/src/spaces/simple_avx.rs#L99C10-L99C10
 
 NAIVE_FEEDBACK_CONFIDENCE_MARGIN = 0.0
+
+# Bound the temporary difference matrix used by large, single-query public
+# Manhattan and Euclidean distances. This is deliberately a conservative
+# policy; the original NumPy expressions remain the fallback for other inputs.
+_DENSE_DISTANCE_BUFFER_BYTES = 512 * 1024
+_DENSE_DISTANCE_MIN_ELEMENTS = 1_048_576
+_DENSE_DISTANCE_MIN_WIDTH = 128
+_DENSE_DISTANCE_MAX_WIDTH = 768
+
+
+def _use_chunked_public_distance(query: types.NumpyArray, vectors: types.NumpyArray) -> bool:
+    # NumPy invokes call, print and log handlers once per ufunc invocation.
+    # Chunking would repeat those notifications for each block instead of
+    # preserving the original whole-array expression's aggregation. Warnings
+    # still use Python's warning filters, and raise stops at the first block.
+    error_modes = np.geterr()
+    if any(
+        error_modes[category] in ("call", "print", "log")
+        for category in ("over", "under", "invalid")
+    ):
+        return False
+    return (
+        type(query) is np.ndarray
+        and type(vectors) is np.ndarray
+        and query.ndim == 1
+        and vectors.ndim == 2
+        and query.dtype == np.float64
+        and vectors.dtype == np.float32
+        and query.flags.c_contiguous
+        and vectors.flags.c_contiguous
+        and _DENSE_DISTANCE_MIN_WIDTH <= query.shape[0] <= _DENSE_DISTANCE_MAX_WIDTH
+        and vectors.shape[1] == query.shape[0]
+        and vectors.size >= _DENSE_DISTANCE_MIN_ELEMENTS
+    )
+
+
+def _chunked_public_distance(
+    query: types.NumpyArray, vectors: types.NumpyArray, *, euclidean: bool
+) -> types.NumpyArray:
+    """Evaluate public L1/L2 in row chunks with the original float64 arithmetic."""
+    width = query.shape[0]
+    if os.environ.get("QDRANT_LOCAL_NYTRO_DISTANCE") == "1" and width == 128:
+        try:
+            from qdrant_client.local._nytro_distance import score
+
+            accelerated = score(query, vectors, euclidean=euclidean)
+            if accelerated is not None:
+                return accelerated
+        except Exception:
+            # The compiler and extension are optional; retain the NumPy path.
+            pass
+
+    rows_per_chunk = max(
+        1, _DENSE_DISTANCE_BUFFER_BYTES // (np.dtype(np.float64).itemsize * width)
+    )
+    scratch = np.empty((min(rows_per_chunk, vectors.shape[0]), width), dtype=np.float64)
+    distances = np.empty(vectors.shape[0], dtype=np.float64)
+
+    for start in range(0, vectors.shape[0], rows_per_chunk):
+        stop = min(start + rows_per_chunk, vectors.shape[0])
+        block = scratch[: stop - start]
+        np.subtract(vectors[start:stop], query, out=block)
+        if euclidean:
+            np.square(block, out=block)
+        else:
+            np.abs(block, out=block)
+        np.sum(block, axis=-1, out=distances[start:stop])
+
+    if euclidean:
+        np.sqrt(distances, out=distances)
+    return distances
 
 
 class DistanceOrder(str, Enum):
@@ -177,6 +249,8 @@ def euclidean_distance(query: types.NumpyArray, vectors: types.NumpyArray) -> ty
         distances
     """
     if len(query.shape) == 1:
+        if _use_chunked_public_distance(query, vectors):
+            return _chunked_public_distance(query, vectors, euclidean=True)
         return np.linalg.norm(vectors - query, axis=-1)
     else:
         return np.linalg.norm(vectors - query[:, np.newaxis], axis=-1)
@@ -192,6 +266,8 @@ def manhattan_distance(query: types.NumpyArray, vectors: types.NumpyArray) -> ty
         distances
     """
     if len(query.shape) == 1:
+        if _use_chunked_public_distance(query, vectors):
+            return _chunked_public_distance(query, vectors, euclidean=False)
         return np.sum(np.abs(vectors - query), axis=-1)
     else:
         return np.sum(np.abs(vectors - query[:, np.newaxis]), axis=-1)
