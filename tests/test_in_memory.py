@@ -381,3 +381,37 @@ def test_reupserting_identical_cosine_vector_stores_identical_vectors(qdrant: Qd
     updated = qdrant.retrieve("test_collection", [1], with_vectors=True)[0].vector
 
     assert updated == inserted
+
+
+@pytest.mark.parametrize("default_multivector", [False, True])
+def test_upsert_default_vector_after_adding_named_vector(
+    qdrant: QdrantClient, default_multivector: bool
+) -> None:
+    params = models.VectorParams(
+        size=2,
+        distance=models.Distance.DOT,
+        multivector_config=(
+            models.MultiVectorConfig(comparator=models.MultiVectorComparator.MAX_SIM)
+            if default_multivector
+            else None
+        ),
+    )
+    vector = [[1.0, 0.0], [0.0, 1.0]] if default_multivector else [1.0, 0.0]
+    initial_vector = [[1.0, 1.0]] if default_multivector else [1.0, 1.0]
+    qdrant.create_collection("test_collection", vectors_config=params)
+    qdrant.upsert("test_collection", [models.PointStruct(id=1, vector=initial_vector)])
+
+    qdrant.create_vector_name(
+        "test_collection",
+        "named",
+        models.DenseVectorNameConfig(
+            dense=models.DenseVectorConfig(size=2, distance=models.Distance.DOT)
+        ),
+    )
+    qdrant.upsert(
+        "test_collection",
+        [models.PointStruct(id=point_id, vector=vector) for point_id in (1, 2)],
+    )
+
+    points = qdrant.retrieve("test_collection", [1, 2], with_vectors=True)
+    assert {point.id: point.vector for point in points} == {1: vector, 2: vector}
