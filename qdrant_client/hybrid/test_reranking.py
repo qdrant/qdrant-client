@@ -115,3 +115,37 @@ def test_distribution_based_score_fusion_zero_variance() -> None:
     fused = distribution_based_score_fusion(responses, limit=3)
     assert len(fused) == 3
     assert all([p.score == 0.5 for p in fused])
+
+
+def test_distribution_based_score_fusion_collapsed_range() -> None:
+    # Finite, non-identical scores where mean +/- 3 * std_dev collapses in float64.
+    # Centering relative to the first score keeps normalization translation-invariant.
+    disjoint = [
+        models.ScoredPoint(id=1000, version=0, score=1.0),
+        models.ScoredPoint(id=1001, version=0, score=0.0),
+    ]
+
+    def fuse_with_shift(shift: float) -> list[models.ScoredPoint]:
+        primary = [models.ScoredPoint(id=0, version=0, score=shift + 2.0)] + [
+            models.ScoredPoint(id=i, version=0, score=shift) for i in range(1, 501)
+        ]
+        return distribution_based_score_fusion([primary, disjoint], limit=5)
+
+    baseline = fuse_with_shift(0.0)
+    assert baseline[0].id == 0
+    for shift in (1e16, -1e16):
+        shifted = fuse_with_shift(shift)
+        assert [p.id for p in shifted] == [p.id for p in baseline]
+        assert np.allclose([p.score for p in shifted], [p.score for p in baseline])
+
+
+def test_distribution_based_score_fusion_identical_non_dyadic_scores() -> None:
+    # 0.3 cannot be represented exactly in binary float64; anchoring prevents spurious variance.
+    score = 0.3
+    responses = [
+        [models.ScoredPoint(id=i, version=0, score=score) for i in range(3)],
+    ]
+
+    fused = distribution_based_score_fusion(responses, limit=3)
+    assert len(fused) == 3
+    assert all(p.score == 0.5 for p in fused)
