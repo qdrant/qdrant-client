@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import numpy as np
 from google.protobuf.internal import api_implementation
+from grpc import RpcError, StatusCode
 
 from qdrant_client import grpc as grpc
 from qdrant_client import models as rest
@@ -87,6 +88,30 @@ def convert_vector_struct(vector: Any) -> grpc.Vectors:
     return RestToGrpc.convert_vector_struct(vector)
 
 
+_NON_RETRYABLE_GRPC_CODES = frozenset(
+    {
+        StatusCode.INVALID_ARGUMENT,
+        StatusCode.NOT_FOUND,
+        StatusCode.ALREADY_EXISTS,
+        StatusCode.PERMISSION_DENIED,
+        StatusCode.UNAUTHENTICATED,
+        StatusCode.FAILED_PRECONDITION,
+        StatusCode.OUT_OF_RANGE,
+        StatusCode.UNIMPLEMENTED,
+    }
+)
+
+
+def _is_non_retryable_grpc_error(exc: Exception) -> bool:
+    if isinstance(exc, ValueError):
+        return True
+    if isinstance(exc, RpcError):
+        code_getter = getattr(exc, "code", None)
+        if callable(code_getter):
+            return code_getter() in _NON_RETRYABLE_GRPC_CODES
+    return False
+
+
 def upload_batch_grpc(
     points_client: grpc.PointsStub,
     collection_name: str,
@@ -140,7 +165,7 @@ def upload_batch_grpc(
             sleep(ex.retry_after_s)
 
         except Exception as e:
-            if attempt == max_retries:
+            if attempt == max_retries or _is_non_retryable_grpc_error(e):
                 raise e
 
             show_warning(
