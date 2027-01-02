@@ -189,6 +189,24 @@ def test_geo_polygon_filter_query():
     assert res is False
 
 
+def test_match_any_and_except_keep_payload_types_distinct():
+    for candidates, value, matches in [
+        ([0, 1], 1, True),
+        ([0, 1], True, False),
+        ([0, 1], False, False),
+        ([0, 1], 1.0, False),
+        ([0, 1], "1", False),
+        (["0", "1"], "1", True),
+        (["0", "1"], 1, False),
+        ([], 1, False),
+        ([], None, False),
+    ]:
+        include = models.MatchAny(any=candidates)
+        exclude = models.MatchExcept(**{"except": candidates})
+        assert check_match(include, value) is matches
+        assert check_match(exclude, value) is (value is not None and not matches)
+
+
 def text(query: str) -> models.MatchText:
     return models.MatchText(text=query)
 

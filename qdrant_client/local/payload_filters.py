@@ -213,6 +213,12 @@ def values_match(value: Any, other: Any) -> bool:
     return value == other
 
 
+def _matches_any(value: Any, candidates: models.AnyVariants) -> bool:
+    # AnyVariants contains only strings or only integers. Rule out Python's
+    # True == 1 == 1.0 once per payload value, then let list membership do the scan.
+    return not isinstance(value, (bool, float)) and value in candidates
+
+
 def unindexed_text_tokens(text: str) -> list[str]:
     # Mirrors the server's default word tokenizer, used for text and phrase filters on
     # fields without a text index: split on non-alphanumeric characters, lowercase.
@@ -258,13 +264,13 @@ def check_match(condition: models.Match, value: Any) -> bool:
         # like `MatchPrefix`, but anywhere in the value
         return isinstance(value, str) and condition.substring in value
     if isinstance(condition, models.MatchAny):
-        return any(values_match(value, v) for v in condition.any)
+        return _matches_any(value, condition.any)
     if isinstance(condition, models.MatchExcept):
         # A null payload value is absence, not a value that happens to differ from
         # everything in the list. The server drops nulls before matching, so a field
         # whose only value is null does not satisfy an "except" condition — without
         # this guard the negation turns absence into a match.
-        return value is not None and not any(values_match(value, v) for v in condition.except_)
+        return value is not None and not _matches_any(value, condition.except_)
     raise ValueError(f"Unknown match condition: {condition}")
 
 
