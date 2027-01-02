@@ -46,6 +46,27 @@ class TestContextHeaders:
                 assert h["x-request-id"] == "req-1"
             assert get_context_headers() == {"x-tracing-id": "trace-1"}
 
+    def test_nested_headers_case_insensitive_override(self):
+        with headers({"x-tracing-id": "v1"}):
+            with headers({"X-Tracing-Id": "v2"}):
+                assert get_context_headers() == {"X-Tracing-Id": "v2"}
+                with headers({"x-tracing-id": "v3"}):
+                    assert get_context_headers() == {"x-tracing-id": "v3"}
+                assert get_context_headers() == {"X-Tracing-Id": "v2"}
+            assert get_context_headers() == {"x-tracing-id": "v1"}
+        assert get_context_headers() == {}
+
+    @pytest.mark.asyncio
+    async def test_nested_async_headers_case_insensitive_override(self):
+        async with async_headers({"x-tracing-id": "v1"}):
+            async with async_headers({"X-Tracing-Id": "v2"}):
+                assert get_context_headers() == {"X-Tracing-Id": "v2"}
+                async with async_headers({"x-tracing-id": "v3"}):
+                    assert get_context_headers() == {"x-tracing-id": "v3"}
+                assert get_context_headers() == {"X-Tracing-Id": "v2"}
+            assert get_context_headers() == {"x-tracing-id": "v1"}
+        assert get_context_headers() == {}
+
     def test_sync_headers_resets_on_exception(self):
         with pytest.raises(RuntimeError):
             with headers({"x-tracing-id": "error-trace"}):
@@ -127,6 +148,17 @@ class TestHttpMiddleware:
             await async_rest_headers_middleware(request2, call_next)
             assert request2.headers["x-tracing-id"] == "async-123"
 
+    def test_sync_middleware_nested_mixed_case_override(self):
+        call_next = MagicMock(return_value="response")
+        request = Request("GET", "http://localhost:6333/collections")
+        with (
+            headers({"x-tracing-id": "v1"}),
+            headers({"X-Tracing-Id": "v2"}),
+            headers({"x-tracing-id": "v3"}),
+        ):
+            rest_headers_middleware(request, call_next)
+        assert request.headers["x-tracing-id"] == "v3"
+
 
 class TestGrpcInterceptor:
     def test_sync_grpc_context_headers(self):
@@ -160,6 +192,15 @@ class TestGrpcInterceptor:
         new_details, _, _ = intercept_fn(details, iter(["request"]), False, False)
         metadata_dict = dict(new_details.metadata)
         assert "x-tracing-id" not in metadata_dict
+
+        # Nested mixed-case overrides keep the innermost value
+        with (
+            headers({"x-tracing-id": "v1"}),
+            headers({"X-Tracing-Id": "v2"}),
+            headers({"x-tracing-id": "v3"}),
+        ):
+            new_details, _, _ = intercept_fn(details, iter(["request"]), False, False)
+            assert dict(new_details.metadata)["x-tracing-id"] == "v3"
 
     @pytest.mark.asyncio
     async def test_async_grpc_context_headers(self):
