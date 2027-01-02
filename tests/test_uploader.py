@@ -1,6 +1,6 @@
 import os
 import pickle
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -43,6 +43,23 @@ def test_upload_batch_retries_then_raises(prefer_grpc: bool) -> None:
         "Batch upload failed 1 times. Retrying...",
         "Batch upload failed 2 times. Retrying...",
     ]
+
+
+def test_upload_batches_consume_falsy_id_iterator() -> None:
+    class IdStream(Iterator[int]):
+        def __init__(self) -> None:
+            self.ids = iter([1, 2, 3])
+
+        def __next__(self) -> int:
+            return next(self.ids)
+
+        def __bool__(self) -> bool:
+            return False
+
+    batches = BaseUploader.iterate_batches(
+        vectors=iter([[0.1], [0.2], [0.3]]), payload=None, ids=IdStream(), batch_size=2
+    )
+    assert list(batches) == [([1, 2], [[0.1], [0.2]], None), ([3], [[0.3]], None)]
 
 
 def test_upload_rejects_negative_max_retries() -> None:
