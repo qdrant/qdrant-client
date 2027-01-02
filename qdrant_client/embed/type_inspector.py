@@ -1,5 +1,6 @@
 from typing import Any, Iterable, get_args
 
+import numpy as np
 from pydantic import BaseModel
 
 from qdrant_client._pydantic_compat import model_fields_set
@@ -10,6 +11,7 @@ from qdrant_client.embed.utils import FieldPath
 
 _INFERENCE_OBJECT_TYPES = get_args(INFERENCE_OBJECT_TYPES)
 
+_NUMBER_TYPES = {int, float}
 # the inspection finds nothing in numbers, and doesn't look into lists inside lists
 _NUMBER_OR_LIST_TYPES = {int, float, list}
 
@@ -34,7 +36,7 @@ class Inspector:
     def __init__(self, parser: ModelSchemaParser | None = None) -> None:
         self.parser = ModelSchemaParser() if parser is None else parser
 
-    def inspect(self, points: Iterable[BaseModel] | BaseModel) -> bool:
+    def inspect(self, points: Iterable[Any] | BaseModel) -> bool:
         """Looks for at least one occurrence of an object requiring inference in the received models
 
         Args:
@@ -47,19 +49,24 @@ class Inspector:
             self.parser.parse_model(points.__class__)
             return self._inspect_model(points)
 
-        elif isinstance(points, dict):
-            for value in points.values():
-                if self.inspect(value):
-                    return True
+        if isinstance(points, (str, bytes, bytearray, memoryview)):
+            return False
 
-        elif isinstance(points, Iterable):
-            for point in points:
-                if isinstance(point, BaseModel):
-                    self.parser.parse_model(point.__class__)
-                    if self._inspect_model(point):
-                        return True
-                else:
-                    return False
+        if isinstance(points, dict):
+            return any(self.inspect(value) for value in points.values())
+
+        if isinstance(points, np.ndarray):
+            if points.dtype != object:
+                return False
+            if points.ndim == 0:
+                return self.inspect(points.item())
+
+        if isinstance(points, (list, tuple)) and set(map(type, points)) <= _NUMBER_TYPES:
+            return False
+
+        if isinstance(points, Iterable):
+            return any(self.inspect(point) for point in points)
+
         return False
 
     def _inspect_model(self, model: BaseModel, paths: list[FieldPath] | None = None) -> bool:
