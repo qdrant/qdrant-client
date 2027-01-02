@@ -1,9 +1,12 @@
 from enum import Enum
 
 from pydantic import BaseModel
+import regex
 
 
 U64_MAX = 2**64 - 1
+# Rust uses Unicode Alphabetic + Number, including some combining marks.
+RAW_KEY_PATTERN = regex.compile(r"[\p{Alphabetic}\p{Number}_-]+")
 
 
 class JsonPathItemType(str, Enum):
@@ -99,17 +102,13 @@ def match_quote(path: str) -> tuple[JsonPathItem | None, str]:
 
 
 def match_key(path: str) -> tuple[JsonPathItem | None, str]:
-    char_counter = 0
-    for char in path:
-        if not char.isalnum() and char not in ["_", "-"]:
-            break
-        char_counter += 1
-    if char_counter == 0:
+    match = RAW_KEY_PATTERN.match(path)
+    if match is None:
         return None, path
 
     return (
-        JsonPathItem(item_type=JsonPathItemType.KEY, key=path[:char_counter]),
-        path[char_counter:],
+        JsonPathItem(item_type=JsonPathItemType.KEY, key=match.group()),
+        path[match.end() :],
     )
 
 
