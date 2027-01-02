@@ -53,8 +53,7 @@ cd "$GENERATOR_PATH"
 git clone git@github.com:qdrant/pydantic_openapi_v3.git
 cd pydantic_openapi_v3
 
-# the generator is still a poetry project, poetry installs into the active virtualenv
-uvx poetry install
+uv sync --active --inexact --locked
 
 cp "$OPENAPI_PATH" openapi-qdrant.yaml
 
