@@ -381,3 +381,29 @@ def test_reupserting_identical_cosine_vector_stores_identical_vectors(qdrant: Qd
     updated = qdrant.retrieve("test_collection", [1], with_vectors=True)[0].vector
 
     assert updated == inserted
+
+
+def test_scroll_by_id_after_writes(qdrant: QdrantClient):
+    uuid_id = "bbf1e7b1-5df0-49dc-89f7-35a71d70a10b"
+    qdrant.create_collection("docs", vectors_config={})
+    qdrant.upsert("docs", [models.PointStruct(id=i, vector={}) for i in (uuid_id, 8, 1, 3)])
+
+    page, offset = qdrant.scroll("docs", limit=1)
+    assert [p.id for p in page] == [1]
+    assert offset == 3
+
+    qdrant.delete("docs", points_selector=[3])
+    qdrant.upsert("docs", [models.PointStruct(id=5, vector={})])
+    page, offset = qdrant.scroll("docs", offset=offset, limit=1)
+    assert [p.id for p in page] == [5]
+    assert offset == 8
+
+    qdrant.upsert("docs", [models.PointStruct(id=3, vector={})])
+    exclude_five = models.Filter(must_not=[models.HasIdCondition(has_id=[5])])
+    page, offset = qdrant.scroll("docs", offset=2, limit=2, scroll_filter=exclude_five)
+    assert [p.id for p in page] == [3, 8]
+    assert offset == uuid_id
+
+    page, offset = qdrant.scroll("docs", offset=offset, limit=1)
+    assert [p.id for p in page] == [uuid_id]
+    assert offset is None

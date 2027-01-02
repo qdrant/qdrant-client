@@ -1,6 +1,7 @@
 import json
 import math
 import uuid
+from bisect import bisect_left
 from collections import OrderedDict, defaultdict
 from typing import (
     Any,
@@ -284,6 +285,7 @@ class LocalCollection:
         }
         self.ids: dict[models.ExtendedPointId, int] = {}  # Mapping from external id to internal id
         self.ids_inv: list[models.ExtendedPointId] = []  # Mapping from internal id to external id
+        self._sorted_ids: list[models.ExtendedPointId] = []
         self.persistent = location is not None
         self.storage = None
         self.config = config
@@ -2415,23 +2417,25 @@ class LocalCollection:
         with_payload: types.WithPayloadInterface = True,
         with_vectors: types.WithVector = False,
     ) -> tuple[list[types.Record], types.PointId | None]:
-        sorted_ids = sorted(self.ids.items(), key=lambda x: self._universal_id(x[0]))
+        # Deleted points stay in self.ids, so only new IDs change the ordering.
+        if len(self._sorted_ids) != len(self.ids):
+            self._sorted_ids = sorted(self.ids, key=self._universal_id)
+
+        sorted_ids = self._sorted_ids
+        mask = self._payload_and_non_deleted_mask(scroll_filter)
+        start = 0
+        if offset is not None:
+            offset_id = self._universal_id(normalize_point_id(offset))
+            start = bisect_left(sorted_ids, offset_id, key=self._universal_id)
 
         result: list[types.Record] = []
-
-        mask = self._payload_and_non_deleted_mask(scroll_filter)
-
-        offset_id = None if offset is None else self._universal_id(normalize_point_id(offset))
-
-        for point_id, idx in sorted_ids:
-            if offset_id is not None and self._universal_id(point_id) < offset_id:
-                continue
-
-            if len(result) >= limit + 1:
-                break
-
+        for pos in range(start, len(sorted_ids)):
+            point_id = sorted_ids[pos]
+            idx = self.ids[point_id]
             if not mask[idx]:
                 continue
+            if len(result) == limit:
+                return result, point_id
 
             result.append(
                 models.Record(
@@ -2441,10 +2445,7 @@ class LocalCollection:
                 )
             )
 
-        if len(result) > limit:
-            return result[:limit], result[limit].id
-        else:
-            return result, None
+        return result, None
 
     def _scroll_by_value(
         self,
