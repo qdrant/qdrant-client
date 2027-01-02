@@ -1355,6 +1355,7 @@ timestamp.FromDatetime(datetime.datetime.now())
 snapshot_description = grpc.SnapshotDescription(
     name="my_snapshot", creation_time=timestamp, size=100500
 )
+snapshot_description_without_time = grpc.SnapshotDescription(name="my_snapshot", size=100500)
 snapshot_description_checksum = grpc.SnapshotDescription(
     name="my_snapshot",
     creation_time=timestamp,
@@ -2149,7 +2150,11 @@ fixtures = {
         retrieved_point_shard_key_order_value_falsy_value,
     ],
     "CountResult": [count_result],
-    "SnapshotDescription": [snapshot_description, snapshot_description_checksum],
+    "SnapshotDescription": [
+        snapshot_description,
+        snapshot_description_without_time,
+        snapshot_description_checksum,
+    ],
     "VectorParams": [
         vector_param,
         vector_param_with_hnsw,
