@@ -1,7 +1,7 @@
 import os
 import sys
 from collections import defaultdict
-from copy import deepcopy
+from copy import copy, deepcopy
 from multiprocessing import get_all_start_methods
 from typing import Iterable, Any, Type, get_args
 
@@ -166,29 +166,27 @@ class ModelEmbedder:
         if not self._is_builtin_embedder_available:
             FastEmbedMisc.import_fastembed()  # fail fast if fastembed is required
 
-        # an abandoned generator which is still referenced has not run its `finally` yet
-        self._batch_accumulator.clear()
-        self._embed_storage.clear()
-        try:
-            for raw_model in raw_models:
-                self._process_model(raw_model, is_query=is_query, accumulating=True)
+        # the state of a batch lives in its own copy, `self` can be shared between threads, and
+        # a failed or abandoned batch must not leak into the next call
+        batch_embedder = copy(self)
+        batch_embedder._batch_accumulator = {}
+        batch_embedder._embed_storage = {}
 
-            if not self._batch_accumulator:
-                yield from raw_models
-            else:
-                yield from (
-                    self._process_model(
-                        raw_model,
-                        is_query=is_query,
-                        accumulating=False,
-                        inference_batch_size=inference_batch_size,
-                    )
-                    for raw_model in raw_models
+        for raw_model in raw_models:
+            batch_embedder._process_model(raw_model, is_query=is_query, accumulating=True)
+
+        if not batch_embedder._batch_accumulator:
+            yield from raw_models
+        else:
+            yield from (
+                batch_embedder._process_model(
+                    raw_model,
+                    is_query=is_query,
+                    accumulating=False,
+                    inference_batch_size=inference_batch_size,
                 )
-        finally:
-            # do not leak state of a failed or abandoned batch into the next call
-            self._batch_accumulator.clear()
-            self._embed_storage.clear()
+                for raw_model in raw_models
+            )
 
     def _process_model(
         self,
