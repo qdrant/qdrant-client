@@ -12,6 +12,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  UV_PYTHON_PREFERENCE: only-managed
 
 jobs:
   test:
@@ -19,10 +20,10 @@ jobs:
     strategy:
       matrix:
         python-version:
-          - '3.11.x'
-          - '3.12.x'
-          - '3.13.x'
-          - '3.14.x'
+          - '3.11'
+          - '3.12'
+          - '3.13'
+          - '3.14'
         os:
           - ubuntu-latest
 
@@ -34,47 +35,44 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install jq
         uses: dcarbone/install-jq-action@4fcb5062d7ce9bc4382d1a352d19ba3ba2c317c1 # v4.0.1
       - name: Install dependencies
-        run: |
-          python -m pip install poetry
-          poetry config virtualenvs.create false
-          poetry install --no-interaction --no-ansi --all-extras
+        run: uv sync --locked --extra fastembed
       - name: Run async client generation tests
         run: |
-          if [[ ${{ matrix.python-version }} == "3.11.x" ]]; then
-            ./tests/async-client-consistency-check.sh
+          if [[ ${{ matrix.python-version }} == "3.11" ]]; then
+            uv run --no-sync bash ./tests/async-client-consistency-check.sh
           fi
         shell: bash
       - name: Run inspection cache population tests
         run: |
-          if [[ ${{ matrix.python-version }} == "3.11.x" ]]; then
-            ./tests/inspection-cache-consistency-check.sh
+          if [[ ${{ matrix.python-version }} == "3.11" ]]; then
+            uv run --no-sync bash ./tests/inspection-cache-consistency-check.sh
           fi
         shell: bash
       - name: Check conversion coverage
         run: |
-          ./tests/coverage-test.sh
+          uv run --no-sync ./tests/coverage-test.sh
         shell: bash
       - name: Run Python doc tests
         run: |
-          python -m doctest qdrant_client/local/local_collection.py
+          uv run --no-sync python -m doctest qdrant_client/local/local_collection.py
       - name: Run integration tests
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          ./tests/integration-tests.sh
+          uv run --no-sync ./tests/integration-tests.sh
         shell: bash
       - name: Backward compatibility integration tests
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          QDRANT_VERSION='v1.20.0' ./tests/integration-tests.sh
+          QDRANT_VERSION='v1.20.0' uv run --no-sync ./tests/integration-tests.sh
         shell: bash
       - name: Upload failed snapshot if tests fail
         if: failure()

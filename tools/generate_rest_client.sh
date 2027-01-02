@@ -27,14 +27,15 @@ trap 'rm -rf "$TEMP_ENV"; rm -rf "$QDRANT_PATH"; rm -rf "$GENERATOR_PATH"' EXIT
 "$PYTHON_BIN" -m venv "$VENV_DIR"
 source "$VENV_DIR/bin/activate"
 
-if ! command -v poetry &>/dev/null; then
-    echo "Installing poetry in virtualenv..."
+if ! command -v uv &>/dev/null; then
+    echo "Installing uv in virtualenv..."
     "$VENV_DIR/bin/python" -m pip install --upgrade pip
-    pip install poetry
+    pip install uv
 fi
 
 cd "$PROJECT_ROOT"
-poetry install
+# --active: install into the temporary virtualenv, --inexact: keep uv if it was installed there
+uv sync --active --inexact --locked
 
 cd "$QDRANT_PATH"
 git clone --sparse --filter=blob:none --depth=1 -b dev git@github.com:qdrant/qdrant.git
@@ -52,7 +53,8 @@ cd "$GENERATOR_PATH"
 git clone git@github.com:qdrant/pydantic_openapi_v3.git
 cd pydantic_openapi_v3
 
-poetry install
+# the generator is still a poetry project, poetry installs into the active virtualenv
+uvx poetry install
 
 cp "$OPENAPI_PATH" openapi-qdrant.yaml
 
