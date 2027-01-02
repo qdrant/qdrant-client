@@ -3,6 +3,7 @@ import math
 import pytest
 
 from qdrant_client import QdrantClient, models
+from qdrant_client.local import payload_filters
 
 
 @pytest.fixture
@@ -54,6 +55,32 @@ def test_dense_in_memory_key_filter_returns_results(qdrant: QdrantClient):
     ).points
 
     assert [r.id for r in search_result] == [4, 2]
+
+
+def test_search_matrix_filters_payloads_only_when_sampling(qdrant: QdrantClient, mocker):
+    qdrant.create_collection(
+        "passages", vectors_config=models.VectorParams(size=1, distance=models.Distance.DOT)
+    )
+    qdrant.upsert(
+        "passages",
+        points=[
+            models.PointStruct(id=i, vector=[float(i)], payload={"split": split})
+            for i, split in [(1, "eval"), (2, "eval"), (3, "eval"), (100, "train")]
+        ],
+    )
+    check_match = mocker.spy(payload_filters, "check_match")
+    result = qdrant.search_matrix_pairs(
+        "passages",
+        query_filter=models.Filter(
+            must=models.FieldCondition(key="split", match=models.MatchValue(value="eval"))
+        ),
+        sample=3,
+        limit=1,
+    )
+
+    # The excluded point would be the nearest neighbor of every sampled point.
+    assert [(p.a, p.b, p.score) for p in result.pairs] == [(1, 3, 3.0), (2, 3, 6.0), (3, 2, 6.0)]
+    assert check_match.call_count == 4
 
 
 def test_sparse_in_memory_key_filter_returns_results(qdrant: QdrantClient):

@@ -2121,7 +2121,9 @@ class LocalCollection:
         # Query `limit` neighbors for each sample
         for sampled_id_index, sampled in enumerate(samples):
             ids_to_includes = [x for (i, x) in enumerate(ids) if i != sampled_id_index]
-            sampling_filter = _include_ids_in_filter(query_filter, ids_to_includes)
+            # Sampling already applied the payload filter. Only the other sampled
+            # IDs are eligible, so there is no need to recheck it for every row.
+            sampling_filter = _include_ids_in_filter(None, ids_to_includes)
             sampled_vector = sampled.vector
             search_vector = (
                 sampled_vector[search_in_vector_name]
