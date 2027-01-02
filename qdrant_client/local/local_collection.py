@@ -2273,6 +2273,13 @@ class LocalCollection:
             self._preprocess_context(context, collection, vector_name)
         )
 
+        if (
+            target_vector is not None
+            and context
+            and isinstance(target_vector, SparseVector) != bool(sparse_context_vectors)
+        ):
+            raise ValueError("Discovery target and context cannot mix sparse and dense vectors")
+
         if target_id is not None and collection == self:
             mentioned_ids.append(target_id)
 

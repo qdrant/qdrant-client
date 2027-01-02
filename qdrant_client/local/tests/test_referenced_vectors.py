@@ -68,6 +68,34 @@ def client():
 
 
 @pytest.mark.parametrize(
+    "using, positive, negative",
+    [
+        (
+            "",
+            models.SparseVector(indices=[0], values=[1.0]),
+            models.SparseVector(indices=[1], values=[1.0]),
+        ),
+        (
+            "colbert",
+            models.SparseVector(indices=[0], values=[1.0]),
+            models.SparseVector(indices=[1], values=[1.0]),
+        ),
+        ("sparse", [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]),
+        ("sparse", [[1.0, 0.0, 0.0, 0.0]], [[0.0, 1.0, 0.0, 0.0]]),
+    ],
+)
+def test_discovery_rejects_mixed_sparse_and_dense_vectors(client, using, positive, negative):
+    query = models.DiscoverQuery(
+        discover=models.DiscoverInput(
+            target=1, context=models.ContextPair(positive=positive, negative=negative)
+        )
+    )
+
+    with pytest.raises(ValueError, match="target and context"):
+        client.query_points("collection_multiple_vectors", query=query, using=using)
+
+
+@pytest.mark.parametrize(
     "query",
     [
         models.NearestQuery(nearest=1),
