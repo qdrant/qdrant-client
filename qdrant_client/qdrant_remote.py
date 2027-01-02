@@ -105,6 +105,31 @@ class QdrantRemote(QdrantBase):
                 # Which is not parsed correctly by urllib
                 url = f"//{url}"
 
+            # `parse_url` percent-encodes control characters in the path
+            # (e.g. "\t" -> "%09"), so the prefix check below would not see
+            # them. Check the raw url path before parsing instead.
+            raw_path = url.split("?", 1)[0].split("#", 1)[0]
+            # Only a leading "scheme://" is a scheme delimiter. A "://" later
+            # in the path (e.g. "localhost:6333/a/http://b\tc") is part of the
+            # path, control characters included.
+            scheme, separator, rest = raw_path.partition("://")
+            if (
+                separator
+                and scheme[:1].isalpha()
+                and all(char.isalnum() or char in "+-." for char in scheme)
+            ):
+                raw_path = rest
+            elif raw_path.startswith("//"):
+                raw_path = raw_path[2:]
+            if "/" in raw_path:
+                raw_path = "/" + raw_path.split("/", 1)[1]
+            else:
+                raw_path = ""
+            if any(ord(char) < 0x20 or ord(char) == 0x7F for char in raw_path):
+                raise ValueError(
+                    f"Prefix must not contain control characters. prefix is {raw_path!r}"
+                )
+
             parsed_url: Url = parse_url(url)
             self._host, self._port = parsed_url.host, parsed_url.port
 
@@ -133,6 +158,18 @@ class QdrantRemote(QdrantBase):
             except ValueError:  # a host name or an already bracketed address
                 pass
             self._port = port
+
+        if any(ord(char) < 0x20 or ord(char) == 0x7F for char in self._prefix):
+            # `urljoin` strips control characters, so a prefix like
+            # "/\t/other.example" would end up pointing at another host.
+            raise ValueError(
+                f"Prefix must not contain control characters. prefix is {self._prefix!r}"
+            )
+        if self._prefix.startswith("//"):
+            # `urljoin` below reads a leading "//" as a new host, so a prefix
+            # of "//api" would send requests to http://api instead of the
+            # configured host. A prefix is a path, collapse the extra slashes.
+            self._prefix = "/" + self._prefix.lstrip("/")
 
         _timeout = (
             math.ceil(timeout) if timeout is not None else None

@@ -18,6 +18,57 @@ DIM = 32
 COLLECTION_NAME = "async_test_collection"
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"host": "localhost", "prefix": "//api"},
+        {"host": "localhost", "prefix": "///api/v1"},
+        {"url": "http://localhost:6333//api"},
+    ],
+)
+def test_async_client_init_double_slash_prefix(kwargs):
+    # A prefix starting with "//" is a path, not a host: the client must keep
+    # talking to the configured host instead of e.g. http://api.
+    client = AsyncQdrantClient(check_compatibility=False, **kwargs)
+    expected_prefix = "/api/v1" if "v1" in str(kwargs) else "/api"
+    assert client._client._prefix == expected_prefix
+    assert client._client.rest_uri == f"http://localhost:6333{expected_prefix}"
+
+
+@pytest.mark.parametrize("prefix", ["//\t/other.example", "/\t/api", "/api\n", "/api\x7f"])
+def test_async_client_init_control_character_prefix(prefix):
+    with pytest.raises(ValueError, match="control characters"):
+        AsyncQdrantClient(host="localhost", prefix=prefix, check_compatibility=False)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:6333/api\tfoo",
+        "http://localhost:6333//\t/other.example",
+        "http://localhost:6333/api\n",
+        "http://localhost:6333/api\x7f",
+        "localhost:6333/api\tfoo",
+        # A "://" in the path is not a scheme delimiter, so the tab after it
+        # is still a raw control character in the path.
+        "localhost:6333/a/http://b\tc",
+    ],
+)
+def test_async_client_init_control_character_url_path(url):
+    # parse_url percent-encodes control characters in the path ("/api\tfoo"
+    # -> "/api%09foo"), so the raw url path is checked before parsing, same
+    # as a prefix passed directly.
+    with pytest.raises(ValueError, match="control characters"):
+        AsyncQdrantClient(url=url, check_compatibility=False)
+
+
+def test_async_client_init_percent_encoded_url_path():
+    # Only raw control characters are rejected; an encoded path is fine.
+    client = AsyncQdrantClient(url="http://localhost:6333/api%09foo", check_compatibility=False)
+    assert client._client._prefix == "/api%09foo"
+    assert client._client.rest_uri == "http://localhost:6333/api%09foo"
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prefer_grpc", [True, False])
 async def test_async_qdrant_client(prefer_grpc):

@@ -93,6 +93,24 @@ class AsyncQdrantRemote(AsyncQdrantBase):
         elif url:
             if url.startswith("localhost"):
                 url = f"//{url}"
+            raw_path = url.split("?", 1)[0].split("#", 1)[0]
+            scheme, separator, rest = raw_path.partition("://")
+            if (
+                separator
+                and scheme[:1].isalpha()
+                and all((char.isalnum() or char in "+-." for char in scheme))
+            ):
+                raw_path = rest
+            elif raw_path.startswith("//"):
+                raw_path = raw_path[2:]
+            if "/" in raw_path:
+                raw_path = "/" + raw_path.split("/", 1)[1]
+            else:
+                raw_path = ""
+            if any((ord(char) < 32 or ord(char) == 127 for char in raw_path)):
+                raise ValueError(
+                    f"Prefix must not contain control characters. prefix is {raw_path!r}"
+                )
             parsed_url: Url = parse_url(url)
             self._host, self._port = (parsed_url.host, parsed_url.port)
             if parsed_url.scheme:
@@ -115,6 +133,12 @@ class AsyncQdrantRemote(AsyncQdrantBase):
             except ValueError:
                 pass
             self._port = port
+        if any((ord(char) < 32 or ord(char) == 127 for char in self._prefix)):
+            raise ValueError(
+                f"Prefix must not contain control characters. prefix is {self._prefix!r}"
+            )
+        if self._prefix.startswith("//"):
+            self._prefix = "/" + self._prefix.lstrip("/")
         _timeout = math.ceil(timeout) if timeout is not None else None
         self._api_key = api_key
         self._auth_token_provider = auth_token_provider
