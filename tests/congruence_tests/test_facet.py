@@ -261,3 +261,37 @@ def test_mixed_scalar_types():
             (type(hit.value), hit.value, hit.count) for hit in remote_hits
         ]
         assert remote_hits, f"no {value_type.__name__} values were faceted for {key}"
+
+
+def test_mixed_scalar_types_indexed():
+    """With a payload index created on both clients, local mode filters facet values by type."""
+    collection_name = f"{COLLECTION_NAME}_mixed_facet_indexed"
+    points = [
+        models.PointStruct(
+            id=idx,
+            vector=[0.1, 0.2],
+            payload={key: values for key, _, _ in MIXED_TYPE_INDEXES},
+        )
+        for idx, values in enumerate(MIXED_TYPE_VALUES)
+    ]
+    vectors_config = models.VectorParams(size=2, distance=models.Distance.DOT)
+
+    local_client = init_local()
+    remote_client = init_remote()
+    for client in (local_client, remote_client):
+        init_client(client, points, collection_name, vectors_config=vectors_config)
+        for key, schema, _ in MIXED_TYPE_INDEXES:
+            client.create_payload_index(collection_name, key, field_schema=schema)
+
+    def hits(client: QdrantBase, facet_key: str) -> list[models.FacetValueHit]:
+        return client.facet(
+            collection_name=collection_name, key=facet_key, limit=100, exact=True
+        ).hits
+
+    for key, _, value_type in MIXED_TYPE_INDEXES:
+        local_hits = hits(local_client, key)
+        remote_hits = hits(remote_client, key)
+        assert [(type(hit.value), hit.value, hit.count) for hit in local_hits] == [
+            (type(hit.value), hit.value, hit.count) for hit in remote_hits
+        ]
+        assert remote_hits, f"no {value_type.__name__} values were faceted for {key}"

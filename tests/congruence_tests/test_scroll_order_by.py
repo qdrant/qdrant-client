@@ -272,3 +272,52 @@ def test_scroll_order_by_date_start_from() -> None:
 
         compare_client_results(grpc_client, http_client, scroll_from_date, direction=direction)
         compare_client_results(local_client, http_client, scroll_from_date, direction=direction)
+
+
+def test_scroll_order_by_mixed_types_indexed() -> None:
+    """With a payload index created on both clients, local order_by skips mismatched JSON types."""
+    mixed_values = [
+        "2024-01-01T00:00:00Z",
+        1704067200,
+        "2024-06-01T00:00:00Z",
+        10,
+        10.5,
+        20.0,
+        True,
+    ]
+    index_fields = [
+        ("mixed_dt", models.PayloadSchemaType.DATETIME),
+        ("mixed_int", models.PayloadSchemaType.INTEGER),
+        ("mixed_float", models.PayloadSchemaType.FLOAT),
+    ]
+    fixture_points = [
+        models.PointStruct(
+            id=idx + 1,
+            vector=[],
+            payload={field: value for field, _ in index_fields},
+        )
+        for idx, value in enumerate(mixed_values)
+    ]
+
+    local_client = init_local()
+    http_client = init_remote()
+    grpc_client = init_remote(prefer_grpc=True)
+
+    for client in (local_client, http_client):
+        init_client(client, fixture_points, vectors_config={})
+        for field, schema in index_fields:
+            client.create_payload_index(COLLECTION_NAME, field, schema, wait=True)
+
+    def scroll_key(client: QdrantBase, key: str) -> list[models.Record]:
+        records, next_page = client.scroll(
+            collection_name=COLLECTION_NAME,
+            limit=20,
+            order_by=key,
+            with_payload=True,
+        )
+        assert next_page is None
+        return records
+
+    for field, _ in index_fields:
+        compare_client_results(grpc_client, http_client, scroll_key, key=field)
+        compare_client_results(local_client, http_client, scroll_key, key=field)
