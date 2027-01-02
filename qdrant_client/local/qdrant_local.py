@@ -1342,6 +1342,9 @@ class QdrantLocal(QdrantBase):
             "Sharding is not supported in the local Qdrant. Please use server Qdrant if you need sharding."
         )
 
+    def health_check(self) -> bool:
+        return not getattr(self, "_closed", True)
+
     def info(self) -> types.VersionInfo:
         version = importlib.metadata.version("qdrant-client")
         return rest_models.VersionInfo(

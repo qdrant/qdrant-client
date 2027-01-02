@@ -407,6 +407,9 @@ class QdrantBase:
     ) -> bool:
         raise NotImplementedError()
 
+    def health_check(self) -> bool:
+        raise NotImplementedError()
+
     def info(self) -> types.VersionInfo:
         raise NotImplementedError()
 

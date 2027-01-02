@@ -99,6 +99,17 @@ def test_vectors_and_payloads_are_not_copied() -> None:
     assert parsed.result.groups[0].lookup.vector is raw["result"]["groups"][0]["lookup"]["vector"]
 
 
+def test_status_only_response_ignores_body() -> None:
+    assert parse_response(b"\xff", None) is None
+
+
+def test_plain_text_is_only_accepted_for_string_responses() -> None:
+    assert parse_response(b"healthz check passed", str) == "healthz check passed"
+    assert parse_response(b'"quoted"', str) == "quoted"
+    with pytest.raises(json.JSONDecodeError):
+        parse_response(b"healthz check passed", QUERY_TYPE)
+
+
 def test_invalid_body_raises_the_regular_error() -> None:
     type_ = QUERY_TYPE
     body = response({"points": [scored(1.5, vector=DENSE)]})

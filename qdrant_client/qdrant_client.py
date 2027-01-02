@@ -2634,6 +2634,16 @@ class QdrantClient(QdrantFastembedMixin):
             **kwargs,
         )
 
+    def health_check(self) -> bool:
+        """Check liveness via REST `/healthz`, even when gRPC is preferred.
+
+        Returns False if the request fails or the client is closed. In local mode,
+        returns True while the client is open. This does not check collection readiness.
+        """
+        if not hasattr(self, "_client"):
+            return False
+        return self._client.health_check()
+
     def info(self) -> types.VersionInfo:
         """Returns information about the running Qdrant instance like version and commit id
 

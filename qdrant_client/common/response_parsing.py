@@ -8,7 +8,7 @@ objects are identical to the ones ``parse_as_type(json.loads(body), type_)`` bui
 
 import json
 from functools import lru_cache
-from typing import Any, Callable, TypeVar
+from typing import Any, Callable, TypeVar, overload
 
 from pydantic import create_model
 
@@ -35,15 +35,33 @@ _ANY_LIST = {"type": "is-instance", "cls": list}
 _ANY_DICT = {"type": "is-instance", "cls": dict}
 
 
-def parse_response(content: bytes, type_: type[T]) -> T:
+@overload
+def parse_response(content: bytes, type_: None) -> None: ...
+
+
+@overload
+def parse_response(content: bytes, type_: type[T]) -> T: ...
+
+
+def parse_response(content: bytes, type_: type[T] | None) -> T | None:
     """Parse a successful REST response body into ``type_``."""
+    if type_ is None:
+        # The caller requested a status-only response.
+        return None
     if PYDANTIC_V2:
         try:
             return _validator(type_)(_loads(content))  # type: ignore[arg-type]
         except ValueError:
             # a validation or JSON error: the old path below raises the same error as before
             pass
-    return parse_as_type(json.loads(content), type_)
+    try:
+        obj = json.loads(content)
+    except json.JSONDecodeError:
+        # The service probes (e.g. /healthz) return plain text.
+        if type_ is not str:
+            raise
+        obj = content.decode()
+    return parse_as_type(obj, type_)
 
 
 def parse_as_type(obj: Any, type_: type[T]) -> T:
