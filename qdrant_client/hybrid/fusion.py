@@ -7,6 +7,19 @@ from qdrant_client.http import models
 DEFAULT_RANKING_CONSTANT_K = 2
 
 
+def _top_scored_points(
+    scores: dict[models.ExtendedPointId, float],
+    points: dict[models.ExtendedPointId, models.ScoredPoint],
+    limit: int,
+) -> list[models.ScoredPoint]:
+    # Sort IDs in first-seen order for ties and copy only points that survive the limit.
+    ranked_ids = sorted(scores, key=scores.__getitem__, reverse=True)
+    return [
+        model_copy(points[point_id], update={"score": scores[point_id]})
+        for point_id in ranked_ids[:limit]
+    ]
+
+
 def reciprocal_rank_fusion(
     responses: list[list[models.ScoredPoint]],
     limit: int = 10,
@@ -36,11 +49,7 @@ def reciprocal_rank_fusion(
                 point_pile[scored_point.id] = scored_point
                 scores[scored_point.id] = compute_score(i, weight)
 
-    sorted_scores = sorted(scores.items(), key=lambda item: item[1], reverse=True)
-    sorted_points = []
-    for point_id, score in sorted_scores[:limit]:
-        sorted_points.append(model_copy(point_pile[point_id], update={"score": score}))
-    return sorted_points
+    return _top_scored_points(scores, point_pile, limit)
 
 
 def distribution_based_score_fusion(
@@ -66,6 +75,7 @@ def distribution_based_score_fusion(
         high = mean + 3 * std_dev
         return [(point.score - low) / (high - low) for point in response]
 
+    scores: dict[models.ExtendedPointId, float] = {}
     points_map: dict[models.ExtendedPointId, models.ScoredPoint] = {}
     for i, response in enumerate(responses):
         if not response:
@@ -73,12 +83,10 @@ def distribution_based_score_fusion(
         weight = weights[i] if weights is not None else 1.0
         for point, normalized in zip(response, normalize(response)):
             score = normalized * weight
-            entry = points_map.get(point.id)
-            if entry is None:
-                points_map[point.id] = model_copy(point, update={"score": score})
+            if point.id in scores:
+                scores[point.id] += score
             else:
-                entry.score += score
+                points_map[point.id] = point
+                scores[point.id] = score
 
-    sorted_points = sorted(points_map.values(), key=lambda item: item.score, reverse=True)
-
-    return sorted_points[:limit]
+    return _top_scored_points(scores, points_map, limit)
