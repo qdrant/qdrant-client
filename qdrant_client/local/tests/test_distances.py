@@ -6,14 +6,53 @@ from qdrant_client.local.distances import (
     ContextPair,
     DiscoveryQuery,
     RecoQuery,
+    calculate_discovery_ranks,
     calculate_distance,
 )
 from qdrant_client.local.multi_distances import (
+    MultiContextPair,
     MultiDiscoveryQuery,
     MultiRecoQuery,
+    calculate_multi_discovery_ranks,
     calculate_multi_distance,
 )
-from qdrant_client.local.sparse_distances import calculate_distance_sparse, sparse_avg
+from qdrant_client.local.sparse_distances import (
+    SparseContextPair,
+    calculate_distance_sparse,
+    calculate_sparse_discovery_ranks,
+    sparse_avg,
+)
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_discovery_ranks(empty: bool) -> None:
+    # Each context pair votes according to the sign of one coordinate.
+    x, y = [1.0, 0.0], [0.0, 1.0]
+    origin = [0.0, 0.0]
+    points = [] if empty else [[1.0, 1.0], x, [1.0, -1.0], origin, [0.0, -1.0], [-1.0, -1.0]]
+    expected = np.array([] if empty else [2, 1, 0, 0, -1, -2], dtype=np.int32)
+
+    def sparse(point: list[float]) -> models.SparseVector:
+        return models.SparseVector(indices=[0, 1], values=point)
+
+    dense_ranks = calculate_discovery_ranks(
+        [ContextPair(axis, origin) for axis in (x, y)],
+        np.array(points).reshape(-1, 2),
+        models.Distance.DOT,
+    )
+    multi_ranks = calculate_multi_discovery_ranks(
+        [MultiContextPair([axis], [origin]) for axis in (x, y)],
+        [np.array([point]) for point in points],
+        models.Distance.DOT,
+    )
+    sparse_ranks = calculate_sparse_discovery_ranks(
+        [SparseContextPair(sparse(axis), sparse(origin)) for axis in (x, y)],
+        [sparse(point) for point in points],
+    )
+    for ranks in (dense_ranks, multi_ranks, sparse_ranks):
+        assert ranks.dtype == expected.dtype
+        assert ranks.shape == expected.shape
+        np.testing.assert_array_equal(ranks, expected)
 
 
 def test_distances() -> None:

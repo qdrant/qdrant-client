@@ -12,6 +12,7 @@ from qdrant_client.local.distances import (
     NAIVE_FEEDBACK_CONFIDENCE_MARGIN,
     FeedbackItem,
     NaiveFeedbackCoefficients,
+    accumulate_discovery_ranks,
     fast_sigmoid,
 )
 
@@ -200,15 +201,7 @@ def calculate_multi_discovery_ranks(
         pos = calculate_multi_distance_core(pair.positive, matrices, distance_type)
         neg = calculate_multi_distance_core(pair.negative, matrices, distance_type)
 
-        pair_ranks = np.array(
-            [
-                1 if is_bigger else 0 if is_equal else -1
-                for is_bigger, is_equal in zip(pos > neg, pos == neg)
-            ],
-            dtype=np.int32,
-        )
-
-        overall_ranks += pair_ranks
+        accumulate_discovery_ranks(overall_ranks, pos, neg)
 
     return overall_ranks
 
