@@ -179,3 +179,61 @@ def test_grpc_uploader_rejects_unknown_named_vectors(value: Any) -> None:
     # used to be skipped, uploading the point without the vector
     with pytest.raises(ValueError, match="invalid VectorStruct model: vector 'dense'"):
         convert_vector_struct({"dense": value, "sparse": sparse})
+
+
+@pytest.mark.parametrize(
+    "vectors",
+    [
+        {
+            "dense": np.arange(15, dtype=np.float32).reshape(5, 3),
+            "sparse": [models.SparseVector(indices=[i], values=[float(i + 1)]) for i in range(5)],
+        },
+        {
+            "dense": np.arange(15, dtype=np.float32).reshape(5, 3),
+            "other": [[float(i), float(i + 1)] for i in range(5)],
+        },
+    ],
+    ids=["dense-and-sparse", "dense-and-list"],
+)
+def test_rest_uploader_mixed_numpy_and_list_named_vectors(vectors: Any) -> None:
+    def points(uploader: type[BaseUploader]) -> list[Any]:
+        batches = uploader.iterate_batches(
+            vectors=vectors, payload=None, ids=list(range(5)), batch_size=2
+        )
+        return [batch_to_points(pickle.loads(pickle.dumps(batch))) for batch in batches]
+
+    rest_points = points(RestBatchUploader)
+    base_points = points(BaseUploader)
+    assert rest_points == base_points
+    assert [len(batch) for batch in rest_points] == [2, 2, 1]
+
+
+def test_grpc_uploader_mixed_numpy_and_sparse_named_vectors() -> None:
+    vectors = {
+        "dense": np.arange(15, dtype=np.float32).reshape(5, 3),
+        "sparse": [models.SparseVector(indices=[i], values=[float(i + 1)]) for i in range(5)],
+    }
+
+    def converted(uploader: type[BaseUploader], convert: Callable[[Any], Any]) -> list[list[Any]]:
+        batches = uploader.iterate_batches(vectors=vectors, payload=None, ids=None, batch_size=2)
+        return [
+            [_serialized_or_error(convert, vector) for vector in vectors_batch]
+            for _, vectors_batch, _ in batches
+        ]
+
+    assert converted(GrpcBatchUploader, convert_vector_struct) == converted(
+        BaseUploader, RestToGrpc.convert_vector_struct
+    )
+
+
+@pytest.mark.parametrize("uploader", [BaseUploader, RestBatchUploader])
+def test_mixed_named_vectors_length_mismatch_raises(uploader: type[BaseUploader]) -> None:
+    vectors = {
+        "dense": np.ones((3, 2), dtype=np.float32),
+        "sparse": [models.SparseVector(indices=[0], values=[1.0])],
+    }
+
+    with pytest.raises(
+        ValueError, match="Each named vector should have the same number of vectors"
+    ):
+        list(uploader.iterate_batches(vectors=vectors, payload=None, ids=None, batch_size=2))
