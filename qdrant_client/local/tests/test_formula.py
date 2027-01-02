@@ -136,3 +136,72 @@ def test_formula_rejects_invalid_slice(
             prefetch=models.Prefetch(query=[1.0, 1.0]),
             query=models.FormulaQuery(formula=models.SumExpression(sum=["$score", condition])),
         )
+
+
+def test_geo_distance_rejects_nested_empty_list() -> None:
+    """A nested empty list unwraps to [] and must raise a validation error, not min() error."""
+    origin = models.GeoPoint(lon=0.0, lat=0.0)
+    expression = models.GeoDistance(geo_distance=models.GeoDistanceParams(origin=origin, to="loc"))
+
+    with pytest.raises(ValueError, match="Expected geo point for loc"):
+        evaluate_expression(expression, 1, [], {"loc": [[]]}, {}, {})
+
+    # An explicit empty nested list in defaults also unwraps to [] and must raise validation error.
+    with pytest.raises(ValueError, match="Expected geo point for loc"):
+        evaluate_expression(expression, 1, [], {}, {}, {"loc": [[]]})
+
+    # Matches Qdrant core: [[]] is an explicit payload value, not a missing value.
+    with pytest.raises(ValueError, match="Expected geo point for loc"):
+        evaluate_expression(
+            expression, 1, [], {"loc": [[]]}, {}, {"loc": {"lon": 0.0, "lat": 0.0}}
+        )
+
+    # Valid single point, single-element list, and multi-point list still evaluate properly.
+    single_distance = evaluate_expression(
+        expression, 1, [], {"loc": {"lon": 0.0, "lat": 1.0}}, {}, {}
+    )
+    singleton_distance = evaluate_expression(
+        expression, 1, [], {"loc": [{"lon": 0.0, "lat": 1.0}]}, {}, {}
+    )
+    multi_distance = evaluate_expression(
+        expression,
+        1,
+        [],
+        {"loc": [{"lon": 10.0, "lat": 10.0}, {"lon": 0.0, "lat": 1.0}]},
+        {},
+        {},
+    )
+    assert single_distance > 0.0
+    assert singleton_distance == pytest.approx(single_distance)
+    assert multi_distance == pytest.approx(single_distance)
+
+    # Mixed invalid entry still raises the validation error.
+    with pytest.raises(ValueError, match="Expected geo point for loc"):
+        evaluate_expression(expression, 1, [], {"loc": [{"lon": 0.0, "lat": 1.0}, "bad"]}, {}, {})
+
+
+def test_formula_query_geo_distance_rejects_nested_empty_list() -> None:
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        "test_collection",
+        vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT),
+    )
+    client.upsert(
+        "test_collection",
+        points=[
+            models.PointStruct(id=1, vector=[1.0, 0.0], payload={"loc": [[]]}),
+        ],
+    )
+
+    with pytest.raises(ValueError, match="Expected geo point for loc"):
+        client.query_points(
+            "test_collection",
+            prefetch=models.Prefetch(query=[1.0, 0.0]),
+            query=models.FormulaQuery(
+                formula=models.GeoDistance(
+                    geo_distance=models.GeoDistanceParams(
+                        origin=models.GeoPoint(lon=0.0, lat=0.0), to="loc"
+                    )
+                )
+            ),
+        )
