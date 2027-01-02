@@ -1,6 +1,7 @@
 import os
 import pickle
-from typing import Any, Callable
+import threading
+from typing import Any, Callable, Iterable
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -73,6 +74,42 @@ def test_parallel_upload_reports_worker_error(prefer_grpc: bool, error: str) -> 
             max_retries=0,
             parallel=2,
         )
+
+
+class FailsToStart(Worker):
+    @classmethod
+    def start(cls, *args: Any, **kwargs: Any) -> "FailsToStart":
+        # larger than a pipe buffer, so the worker can't exit until it is read
+        raise ValueError("a" * 200_000)
+
+
+def _map_with_time_limit(pool: ParallelWorkerPool, items: Iterable[Any]) -> list[Any]:
+    def stop_workers() -> None:
+        for process in pool.processes:
+            process.terminate()
+
+    watchdog = threading.Timer(30, stop_workers)
+    watchdog.start()
+    try:
+        return list(pool.unordered_map(items))
+    finally:
+        in_time = watchdog.is_alive()
+        watchdog.cancel()
+        assert in_time, "the pool hung until its workers were terminated"
+
+
+def test_long_worker_error_with_full_input_queue() -> None:
+    # spawned workers start slowly enough for the item to fill the queue before the error
+    pool = ParallelWorkerPool(1, FailsToStart, start_method="spawn", max_internal_batch_size=1)
+
+    with pytest.raises(RuntimeError, match="ValueError: a{200000}$"):
+        _map_with_time_limit(pool, [1])
+
+
+def test_long_worker_error_with_no_results_to_read() -> None:
+    pool = ParallelWorkerPool(1, FailsToStart, start_method="spawn")
+
+    assert _map_with_time_limit(pool, []) == []
 
 
 def test_negative_parallel_raises() -> None:

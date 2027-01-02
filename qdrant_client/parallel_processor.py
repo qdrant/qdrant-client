@@ -134,7 +134,9 @@ class ParallelWorkerPool:
         self.num_active_workers: BaseValue | None = None
 
     def start(self, **kwargs: Any) -> None:
-        self.input_queue = self.ctx.Queue(self.queue_size)
+        # Leave room for the stop signals: waiting to put one while a failed worker waits for its
+        # error to be read would block both.
+        self.input_queue = self.ctx.Queue(self.queue_size + self.num_workers)
         # An emergency shutdown unblocks the feeder thread with EPIPE (see unordered_map), let it
         # exit quietly instead of printing a traceback. ProcessPoolExecutor does the same.
         self.input_queue._ignore_epipe = True  # type: ignore[attr-defined]
@@ -319,8 +321,16 @@ class ParallelWorkerPool:
         self.processes.clear()
 
     def join(self) -> None:
+        assert self.output_queue is not None, "Output queue was not initialized"
         for process in self.processes:
-            process.join()
+            process.join(timeout=0.1)
+            while process.is_alive():
+                # All results have been read, but a worker that failed to start can't exit until
+                # its error is read too, if the error is larger than the pipe buffer.
+                try:
+                    self.output_queue.get(timeout=0.1)
+                except Empty:
+                    pass
         self.processes.clear()
 
     def __del__(self) -> None:
