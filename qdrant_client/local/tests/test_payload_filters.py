@@ -228,6 +228,15 @@ def test_phrase_match_requires_token_order():
     assert not check_match(phrase("alpha"), None)
 
 
+def test_phrase_match_preserves_both_token_boundaries():
+    query = phrase("red fox")
+    assert not check_match(query, "infrared fox")
+    assert not check_match(query, "red foxes")
+    assert check_match(query, "infrared foxes RED_fox")
+    assert check_match(phrase("α α β"), "α α α,β")
+    assert not check_match(phrase("..."), "...")
+
+
 def test_text_any_match_needs_only_one_token():
     """Like text and phrase, `MatchTextAny` on an unindexed field matches whole tokens
     rather than substrings (qdrant#10526), but one query token is enough.
