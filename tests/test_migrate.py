@@ -353,6 +353,27 @@ def test_action_on_collision(source_client, dest_client, request) -> None:
     )
 
 
+@pytest.mark.parametrize("batch_size", [1.5, float("nan")])
+def test_migrate_non_integer_batch_size_preserves_destination(
+    local_client: QdrantClient, second_local_client: QdrantClient, batch_size: float
+) -> None:
+    collection_name = "test_collection"
+    for client in (local_client, second_local_client):
+        initialize_fixture_collection(client, collection_name)
+    local_client.upload_points(collection_name, generate_fixtures(5), wait=True)
+    second_local_client.upload_points(collection_name, generate_fixtures(1), wait=True)
+    before = second_local_client.scroll(collection_name, with_vectors=True)
+
+    with pytest.raises(TypeError):
+        local_client.migrate(
+            second_local_client,
+            batch_size=batch_size,  # type: ignore[arg-type]
+            recreate_on_collision=True,
+        )
+
+    assert second_local_client.scroll(collection_name, with_vectors=True) == before
+
+
 def test_vector_params(
     local_client: QdrantClient,
     second_local_client: QdrantClient,
