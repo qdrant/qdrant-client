@@ -836,18 +836,20 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         for vector_name in sparse_vectors_config or {}:
             if vector_name not in _collection.sparse_vectors:
                 raise ValueError(f"Vector {vector_name} does not exist in the collection")
-        updated = False
-        if sparse_vectors_config is not None:
-            for vector_name, vector_params in sparse_vectors_config.items():
-                _collection.update_sparse_vectors_config(vector_name, vector_params)
-            updated = True
-        if metadata is not None:
-            if _collection.config.metadata is None:
-                _collection.config.metadata = {}
-            merge_payload(_collection.config.metadata, metadata)
-            updated = True
-        self._save()
-        return updated
+        previous_config = deepcopy(_collection.config)
+        try:
+            if sparse_vectors_config is not None:
+                for vector_name, vector_params in sparse_vectors_config.items():
+                    _collection.update_sparse_vectors_config(vector_name, vector_params)
+            if metadata is not None:
+                if _collection.config.metadata is None:
+                    _collection.config.metadata = {}
+                merge_payload(_collection.config.metadata, metadata)
+            self._save()
+        except Exception:
+            _collection.config = previous_config
+            raise
+        return sparse_vectors_config is not None or metadata is not None
 
     @staticmethod
     def _validate_new_collection_name(collection_name: str) -> None:
