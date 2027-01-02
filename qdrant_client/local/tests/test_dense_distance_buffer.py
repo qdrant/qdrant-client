@@ -1,0 +1,147 @@
+import numpy as np
+import pytest
+
+from qdrant_client.http import models
+from qdrant_client.local import distances
+
+
+def _reference(query: np.ndarray, vectors: np.ndarray, *, euclidean: bool) -> np.ndarray:
+    differences = vectors - query
+    if euclidean:
+        return np.linalg.norm(differences, axis=-1)
+    return np.sum(np.abs(differences), axis=-1)
+
+
+def test_large_public_distance_buffer_matches_numpy_and_preserves_inputs() -> None:
+    rng = np.random.default_rng(2701)
+    # Exceeds the element guard and leaves a partial final block.
+    vectors = rng.standard_normal((8193, 128)).astype(np.float32)
+    query = rng.standard_normal(128).astype(np.float64)
+    vectors_before = vectors.copy()
+    query_before = query.copy()
+
+    for euclidean, metric in (
+        (True, models.Distance.EUCLID),
+        (False, models.Distance.MANHATTAN),
+    ):
+        actual = distances.calculate_distance(query, vectors, metric)
+        expected = _reference(query, vectors, euclidean=euclidean)
+        assert actual.dtype == expected.dtype == np.float64
+        # Both paths subtract in float64 and reduce each row with NumPy's sum.
+        np.testing.assert_array_equal(actual, expected)
+
+    np.testing.assert_array_equal(vectors, vectors_before)
+    np.testing.assert_array_equal(query, query_before)
+
+
+def test_chunked_distance_bounds_subtract_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
+    vectors = np.ones((8193, 128), dtype=np.float32)
+    query = np.zeros(128, dtype=np.float64)
+    workspace_bytes: list[int] = []
+    original_subtract = np.subtract
+
+    def record_subtract(
+        first: np.ndarray, second: np.ndarray, /, *, out: np.ndarray | None = None
+    ) -> np.ndarray:
+        if out is not None:
+            workspace_bytes.append(out.nbytes)
+        return original_subtract(first, second, out=out)
+
+    monkeypatch.setattr(np, "subtract", record_subtract)
+    actual = distances.manhattan_distance(query, vectors)
+    monkeypatch.undo()
+
+    expected = np.sum(np.abs(vectors - query), axis=-1)
+    np.testing.assert_array_equal(actual, expected)
+    assert len(workspace_bytes) > 1
+    assert max(workspace_bytes) <= 512 * 1024
+    assert workspace_bytes[-1] < workspace_bytes[0]
+
+
+def test_large_public_distance_buffer_handles_permuted_ties_and_zero_query() -> None:
+    query = np.zeros(128, dtype=np.float64)
+    base = np.linspace(1e-6, 1e6, 128, dtype=np.float32)
+    vectors = np.tile(base, (8193, 1))
+    vectors[1::2] = vectors[1::2, ::-1]
+
+    for metric, euclidean in (
+        (models.Distance.EUCLID, True),
+        (models.Distance.MANHATTAN, False),
+    ):
+        actual = distances.calculate_distance(query, vectors, metric)
+        expected = _reference(query, vectors, euclidean=euclidean)
+        np.testing.assert_array_equal(actual, expected)
+        assert np.array_equal(np.argsort(actual), np.argsort(expected))
+
+
+def test_chunked_public_distance_handles_eligible_odd_width() -> None:
+    rng = np.random.default_rng(2702)
+    vectors = rng.standard_normal((4097, 257)).astype(np.float32)
+    query = rng.standard_normal(257).astype(np.float64)
+
+    for metric, euclidean in (
+        (models.Distance.EUCLID, True),
+        (models.Distance.MANHATTAN, False),
+    ):
+        actual = distances.calculate_distance(query, vectors, metric)
+        expected = _reference(query, vectors, euclidean=euclidean)
+        np.testing.assert_array_equal(actual, expected)
+
+
+def test_public_distance_fallback_shapes_match_numpy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rng = np.random.default_rng(2703)
+    below_threshold_vectors = rng.standard_normal((8191, 128)).astype(np.float32)
+    large_vectors = rng.standard_normal((8192, 128)).astype(np.float32)
+    non_contiguous_vectors = rng.standard_normal((8192, 256)).astype(np.float32)[:, ::2]
+    wide_vectors = rng.standard_normal((1366, 769)).astype(np.float32)
+    query = rng.standard_normal(128).astype(np.float64)
+
+    def fail_if_chunked(query: np.ndarray, vectors: np.ndarray, *, euclidean: bool) -> np.ndarray:
+        raise AssertionError("fallback input reached the chunked distance path")
+
+    monkeypatch.setattr(distances, "_chunked_public_distance", fail_if_chunked)
+    scratch_calls: list[np.ndarray] = []
+    original_subtract = np.subtract
+
+    def record_subtract(
+        first: np.ndarray, second: np.ndarray, /, *, out: np.ndarray | None = None
+    ) -> np.ndarray:
+        if out is not None:
+            scratch_calls.append(out)
+        return original_subtract(first, second, out=out)
+
+    monkeypatch.setattr(np, "subtract", record_subtract)
+    for candidate_query, vectors in (
+        (query.astype(np.float32), large_vectors),
+        (query, non_contiguous_vectors),
+        (rng.standard_normal(769).astype(np.float64), wide_vectors),
+        (query, below_threshold_vectors),
+        (query, np.empty((0, 128), dtype=np.float32)),
+        (query, rng.standard_normal((1, 128)).astype(np.float32)),
+    ):
+        for metric, euclidean in (
+            (models.Distance.EUCLID, True),
+            (models.Distance.MANHATTAN, False),
+        ):
+            actual = distances.calculate_distance(candidate_query, vectors, metric)
+            expected = _reference(candidate_query, vectors, euclidean=euclidean)
+            np.testing.assert_array_equal(actual, expected)
+    assert not scratch_calls
+
+    # 2D queries and small workloads continue through the existing expressions.
+    small_vectors = np.arange(12, dtype=np.float32).reshape(3, 4)
+    small_query = np.arange(8, dtype=np.float64).reshape(2, 4)
+    for metric, euclidean in (
+        (models.Distance.EUCLID, True),
+        (models.Distance.MANHATTAN, False),
+    ):
+        actual = distances.calculate_distance(small_query, small_vectors, metric)
+        differences = small_vectors - small_query[:, np.newaxis]
+        expected = (
+            np.linalg.norm(differences, axis=-1)
+            if euclidean
+            else np.sum(np.abs(differences), axis=-1)
+        )
+        np.testing.assert_array_equal(actual, expected)
