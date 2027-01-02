@@ -7,6 +7,7 @@ from qdrant_client.local.distances import (
     DiscoveryQuery,
     RecoQuery,
     calculate_distance,
+    cosine_similarity,
 )
 from qdrant_client.local.multi_distances import (
     MultiDiscoveryQuery,
@@ -140,3 +141,13 @@ def test_nan_rejected() -> None:
 
     with pytest.raises(ValueError, match="Target vector must not contain NaN"):
         MultiDiscoveryQuery(target=[nan_vector], context=[])
+
+
+def test_cosine_similarity_does_not_modify_stored_vectors() -> None:
+    vectors = np.array([[3.0, 4.0], [0.0, 0.0], [2.0, 0.0]], dtype=np.float32)
+    original = vectors.copy()
+
+    for query in (np.array([1.0, 0.0]), np.array([[1.0, 0.0], [0.0, 1.0]])):
+        scores = cosine_similarity(query.astype(np.float32), vectors)
+        assert np.allclose(np.atleast_2d(scores)[0], [0.6, 0.0, 1.0])
+        assert np.array_equal(vectors, original)
