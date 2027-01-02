@@ -1,5 +1,5 @@
 from functools import partial
-from typing import Any, Awaitable, Callable, Dict, Generic, Type, TypeVar, overload
+from typing import Any, Awaitable, Callable, Dict, Generic, Optional, Type, TypeVar, overload
 from urllib.parse import quote, urljoin
 
 from httpx import URL, AsyncClient, Client, Request, Response
@@ -20,6 +20,16 @@ from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedR
 
 ClientT = TypeVar("ClientT", bound="ApiClient")
 AsyncClientT = TypeVar("AsyncClientT", bound="AsyncApiClient")
+
+
+def _parse_retry_after(response: Response) -> Optional[int]:
+    retry_after = response.headers.get("Retry-After")
+    if not retry_after:
+        return None
+    value = retry_after.strip()
+    if not (value.isascii() and value.isdigit()):
+        return None
+    return int(value)
 
 
 class AsyncApis(Generic[AsyncClientT]):
@@ -136,14 +146,13 @@ class ApiClient:
         response = self.middleware(request, self.send_inner)
 
         if response.status_code == 429:
-            retry_after_s = response.headers.get("Retry-After", None)
-            try:
-                resp = response.json()
-                message = resp["status"]["error"] if resp["status"] and resp["status"]["error"] else ""
-            except Exception:
-                message = ""
-
-            if retry_after_s:
+            retry_after_s = _parse_retry_after(response)
+            if retry_after_s is not None:
+                try:
+                    resp = response.json()
+                    message = resp["status"]["error"] if resp["status"] and resp["status"]["error"] else ""
+                except Exception:
+                    message = ""
                 raise ResourceExhaustedResponse(message, retry_after_s)
 
         if response.status_code in [200, 201, 202]:
@@ -213,14 +222,13 @@ class AsyncApiClient:
         response = await self.middleware(request, self.send_inner)
 
         if response.status_code == 429:
-            retry_after_s = response.headers.get("Retry-After", None)
-            try:
-                resp = response.json()
-                message = resp["status"]["error"] if resp["status"] and resp["status"]["error"] else ""
-            except Exception:
-                message = ""
-
-            if retry_after_s:
+            retry_after_s = _parse_retry_after(response)
+            if retry_after_s is not None:
+                try:
+                    resp = response.json()
+                    message = resp["status"]["error"] if resp["status"] and resp["status"]["error"] else ""
+                except Exception:
+                    message = ""
                 raise ResourceExhaustedResponse(message, retry_after_s)
 
         if response.status_code in [200, 201, 202]:
