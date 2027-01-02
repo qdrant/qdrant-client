@@ -1,3 +1,4 @@
+import multiprocessing
 import os
 import pickle
 from typing import Any, Callable
@@ -179,3 +180,139 @@ def test_grpc_uploader_rejects_unknown_named_vectors(value: Any) -> None:
     # used to be skipped, uploading the point without the vector
     with pytest.raises(ValueError, match="invalid VectorStruct model: vector 'dense'"):
         convert_vector_struct({"dense": value, "sparse": sparse})
+
+
+class _FailingProcessWorker(Worker):
+    @classmethod
+    def start(cls, *args: Any, **kwargs: Any) -> "_FailingProcessWorker":
+        return cls()
+
+    def process(self, items: Any) -> Any:
+        for _ in items:
+            raise ValueError("Collection missing doesn't exist!")
+        return iter(())
+
+
+class _FailingStartWorker(Worker):
+    @classmethod
+    def start(cls, *args: Any, **kwargs: Any) -> "_FailingStartWorker":
+        raise RuntimeError("worker startup boom")
+
+    def process(self, items: Any) -> Any:
+        yield from items
+
+
+class _TuplePayloadWorker(Worker):
+    @classmethod
+    def start(cls, *args: Any, **kwargs: Any) -> "_TuplePayloadWorker":
+        return cls()
+
+    def process(self, items: Any) -> Any:
+        for item in items:
+            yield ("error", item)
+
+
+def test_parallel_worker_pool_propagates_worker_error() -> None:
+    pool = ParallelWorkerPool(2, _FailingProcessWorker)
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"Thread unexpectedly terminated: ValueError: Collection missing doesn't exist!",
+    ):
+        list(pool.unordered_map(range(4)))
+
+
+def test_parallel_worker_pool_propagates_start_error_when_input_queue_full() -> None:
+    pool = ParallelWorkerPool(
+        1, _FailingStartWorker, max_internal_batch_size=1
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"Thread unexpectedly terminated: RuntimeError: worker startup boom",
+    ):
+        list(pool.unordered_map(range(2)))
+
+
+def test_parallel_worker_pool_allows_error_tuple_payloads() -> None:
+    pool = ParallelWorkerPool(2, _TuplePayloadWorker)
+
+    results = sorted(pool.unordered_map([1, 2, 3]))
+    assert results == [("error", 1), ("error", 2), ("error", 3)]
+
+
+class _LargeFailingStartWorker(Worker):
+    @classmethod
+    def start(cls, *args: Any, **kwargs: Any) -> "_LargeFailingStartWorker":
+        raise RuntimeError("boom:" + "x" * 100_000)
+
+    def process(self, items: Any) -> Any:
+        yield from items
+
+
+@pytest.mark.parametrize(
+    "start_method",
+    [m for m in ("fork", "spawn") if m in multiprocessing.get_all_start_methods()],
+)
+def test_parallel_worker_pool_large_start_error_does_not_deadlock(
+    start_method: str,
+) -> None:
+    pool = ParallelWorkerPool(
+        2,
+        _LargeFailingStartWorker,
+        start_method=start_method,
+        max_internal_batch_size=1,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"Thread unexpectedly terminated: RuntimeError: boom:x{100,}",
+    ):
+        list(pool.unordered_map(range(2)))
+
+
+@pytest.mark.parametrize(
+    "start_method",
+    [m for m in ("fork", "spawn") if m in multiprocessing.get_all_start_methods()],
+)
+def test_parallel_worker_pool_large_start_error_empty_stream_does_not_deadlock(
+    start_method: str,
+) -> None:
+    pool = ParallelWorkerPool(
+        2,
+        _LargeFailingStartWorker,
+        start_method=start_method,
+        max_internal_batch_size=1,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"Thread unexpectedly terminated: RuntimeError: boom:x{100,}",
+    ):
+        list(pool.unordered_map([]))
+
+
+class _BrokenStrError(Exception):
+    def __str__(self) -> str:
+        raise RuntimeError("str failed")
+
+
+class _BrokenStrWorker(Worker):
+    @classmethod
+    def start(cls, *args: Any, **kwargs: Any) -> "_BrokenStrWorker":
+        return cls()
+
+    def process(self, items: Any) -> Any:
+        for _ in items:
+            raise _BrokenStrError()
+        yield from ()
+
+
+def test_parallel_worker_pool_handles_broken_exception_str() -> None:
+    pool = ParallelWorkerPool(1, _BrokenStrWorker)
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"^Thread unexpectedly terminated: _BrokenStrError$",
+    ):
+        list(pool.unordered_map([1]))

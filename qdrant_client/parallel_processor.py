@@ -2,6 +2,7 @@ import logging
 import os
 import time
 from collections import defaultdict
+from dataclasses import dataclass
 from enum import Enum
 from multiprocessing import Queue, get_context
 from multiprocessing.context import BaseContext
@@ -24,6 +25,11 @@ class QueueSignals(str, Enum):
     stop = "stop"
     confirm = "confirm"
     error = "error"
+
+
+@dataclass(frozen=True)
+class _WorkerError:
+    message: str
 
 
 class Worker:
@@ -69,8 +75,13 @@ def _worker(
             for processed_item in worker.process(input_queue_iterable()):
                 output_queue.put(processed_item)
     except Exception as e:  # pylint: disable=broad-except
-        logging.exception(e)
-        output_queue.put(QueueSignals.error)
+        try:
+            detail = str(e)
+        except Exception:  # pylint: disable=broad-except
+            detail = ""
+        error_message = f"{type(e).__name__}: {detail}" if detail else type(e).__name__
+        logging.exception(error_message)
+        output_queue.put(_WorkerError(error_message))
     finally:
         # It's important that we close and join the queue here before
         # decrementing num_active_workers. Otherwise our parent may join us
@@ -187,24 +198,43 @@ class ParallelWorkerPool:
                         raise e
 
                 if out_item is not None:
-                    if out_item == QueueSignals.error:
+                    if self._is_error_signal(out_item):
                         self.join_or_terminate()
-                        raise RuntimeError("Thread unexpectedly terminated")
+                        raise self._format_worker_error(out_item)
                     yield out_item
                     read += 1
                 self.input_queue.put(item)
                 pushed += 1
 
             for _ in range(self.num_workers):
-                self._put_stop_signal()
+                for out_item in self._put_stop_signal():
+                    yield out_item
+                    read += 1
 
             while read < pushed:
                 out_item = self._get_output()
-                if out_item == QueueSignals.error:
+                if self._is_error_signal(out_item):
                     self.join_or_terminate()
-                    raise RuntimeError("Thread unexpectedly terminated")
+                    raise self._format_worker_error(out_item)
                 yield out_item
                 read += 1
+
+            while True:
+                for out_item in self._drain_output_nowait():
+                    yield out_item
+                self.check_worker_health()
+                if not any(process.is_alive() for process in self.processes):
+                    for out_item in self._drain_output_nowait():
+                        yield out_item
+                    break
+                try:
+                    out_item = self.output_queue.get(timeout=0.05)
+                except Empty:
+                    continue
+                if self._is_error_signal(out_item):
+                    self.join_or_terminate()
+                    raise self._format_worker_error(out_item)
+                yield out_item
             completed = True
         finally:
             if completed:
@@ -269,21 +299,49 @@ class ParallelWorkerPool:
             if remaining <= 1.0:
                 raise Empty
 
-    def _put_stop_signal(self) -> None:
-        """Send a stop signal, failing instead of blocking forever if no worker is left to make room."""
+    def _drain_output_nowait(self) -> list[Any]:
+        """Drain any immediately available output items, raising on worker errors."""
+        drained: list[Any] = []
+        if self.output_queue is None:
+            return drained
+        while True:
+            try:
+                out_item = self.output_queue.get_nowait()
+            except Empty:
+                return drained
+            if self._is_error_signal(out_item):
+                self.join_or_terminate()
+                raise self._format_worker_error(out_item)
+            drained.append(out_item)
+
+    def _put_stop_signal(self) -> list[Any]:
+        """Send a stop signal, draining output and failing instead of blocking forever."""
         assert self.input_queue is not None, "Input queue was not initialized"
+        drained: list[Any] = []
         while True:
             try:
                 self.input_queue.put(QueueSignals.stop, timeout=1.0)
-                return
+                return drained
             except Full:
                 pass
             self.check_worker_health()
+            drained.extend(self._drain_output_nowait())
             # A worker that fails to start reports an error and exits with code 0, which the health
             # check accepts. While the queue is full no worker can have taken a stop signal yet, so
             # if none is alive, nothing will ever make room.
             if not any(process.is_alive() for process in self.processes):
+                drained.extend(self._drain_output_nowait())
                 raise RuntimeError("Thread unexpectedly terminated")
+
+    @staticmethod
+    def _is_error_signal(item: Any) -> bool:
+        return isinstance(item, _WorkerError) or item == QueueSignals.error
+
+    @staticmethod
+    def _format_worker_error(item: Any) -> RuntimeError:
+        if isinstance(item, _WorkerError) and item.message:
+            return RuntimeError(f"Thread unexpectedly terminated: {item.message}")
+        return RuntimeError("Thread unexpectedly terminated")
 
     def check_worker_health(self) -> None:
         """
