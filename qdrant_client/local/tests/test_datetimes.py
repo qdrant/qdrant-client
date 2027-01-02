@@ -92,6 +92,9 @@ def test_parse_dates(date_str: str, expected: datetime):
         # an hour on its own is not an accepted format in core, but the
         # hour-only offset fallback used to complete it into one
         "2021-01-01 00",
+        # Non-ASCII digits after microseconds must not disappear during truncation.
+        "2021-01-01T00:00:00.123456²Z",
+        "2021-01-01T00:00:00.1234567０+01:00",
         "not a date",
         "",
     ],
