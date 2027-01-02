@@ -100,6 +100,9 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         return self._closed
 
     async def close(self, **kwargs: Any) -> None:
+        self._close()
+
+    def _close(self) -> None:
         self._closed = True
         for collection in self.collections.values():
             if collection is not None:
@@ -119,13 +122,10 @@ class AsyncQdrantLocal(AsyncQdrantBase):
         except TypeError:
             pass
 
-    def _load(self) -> None:
+    def _load_collections(self) -> None:
         deprecated_config_fields = ("init_from",)
-        if not self.persistent:
-            return
         meta_path = os.path.join(self.location, META_INFO_FILENAME)
         if not os.path.exists(meta_path):
-            os.makedirs(self.location, exist_ok=True)
             with open(meta_path, "w") as f:
                 f.write(json.dumps({"collections": {}, "aliases": {}}))
         else:
@@ -154,6 +154,10 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                         field_name: rest_models.TextIndexParams(**params)
                         for field_name, params in indexes.items()
                     }
+
+    def _load(self) -> None:
+        if not self.persistent:
+            return
         lock_file_path = os.path.join(self.location, ".lock")
         if not os.path.exists(lock_file_path):
             os.makedirs(self.location, exist_ok=True)
@@ -168,9 +172,15 @@ class AsyncQdrantLocal(AsyncQdrantBase):
                 portalocker.LockFlags.EXCLUSIVE | portalocker.LockFlags.NON_BLOCKING,
             )
         except portalocker.exceptions.LockException:
+            self._flock_file.close()
             raise RuntimeError(
                 f"Storage folder {self.location} is already accessed by another instance of Qdrant client. If you require concurrent access, use Qdrant server instead."
             )
+        try:
+            self._load_collections()
+        except BaseException:
+            self._close()
+            raise
 
     def _save(self, aliases: dict[str, str] | None = None) -> None:
         if not self.persistent:

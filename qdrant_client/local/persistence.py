@@ -4,8 +4,9 @@ import enum
 import io
 import pickle
 import sqlite3
+from contextlib import closing
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Generator
 
 from pydantic import BaseModel
 
@@ -166,7 +167,7 @@ class CollectionPersistence:
             )
         self._legacy_keys.pop(point_id, None)
 
-    def load(self) -> Iterable[models.PointStruct]:
+    def load(self) -> Generator[models.PointStruct, None, None]:
         """
         Load a point from the local storage.
 
@@ -176,12 +177,16 @@ class CollectionPersistence:
         Returns:
             point: loaded point
         """
-        cursor = self.storage.cursor()
+        # A retained traceback can keep an unfinished SELECT locked even after close().
+        with closing(self.storage.cursor()) as cursor:
+            yield from self._load_points(cursor)
+
+    def _load_points(self, cursor: sqlite3.Cursor) -> Generator[models.PointStruct, None, None]:
         cursor.execute("SELECT rowid, id, point FROM points ORDER BY rowid DESC")
         self._legacy_keys = {}
         loaded = set()
         outdated = []
-        for rowid, key, value in cursor.fetchall():
+        for rowid, key, value in cursor:
             try:
                 point = load_point(value)
             except pickle.UnpicklingError as e:
