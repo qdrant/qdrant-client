@@ -110,7 +110,11 @@ def _recreate_collection(
         on_disk_payload=src_config.params.on_disk_payload,
         hnsw_config=models.HnswConfigDiff(**to_dict(src_config.hnsw_config)),
         optimizers_config=models.OptimizersConfigDiff(**to_dict(src_config.optimizer_config)),
-        wal_config=models.WalConfigDiff(**to_dict(src_config.wal_config)),
+        wal_config=(
+            models.WalConfigDiff(**to_dict(src_config.wal_config))
+            if src_config.wal_config is not None
+            else None
+        ),
         quantization_config=src_config.quantization_config,
         strict_mode_config=strict_mode_config,
         metadata=src_config.metadata,

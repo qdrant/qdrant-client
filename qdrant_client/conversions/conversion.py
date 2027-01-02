@@ -327,7 +327,9 @@ class GrpcToRest:
             hnsw_config=cls.convert_hnsw_config(model.hnsw_config),
             optimizer_config=cls.convert_optimizer_config(model.optimizer_config),
             params=cls.convert_collection_params(model.params),
-            wal_config=cls.convert_wal_config(model.wal_config),
+            wal_config=(
+                cls.convert_wal_config(model.wal_config) if model.HasField("wal_config") else None
+            ),
             quantization_config=(
                 cls.convert_quantization_config(model.quantization_config)
                 if model.HasField("quantization_config")
@@ -3610,7 +3612,9 @@ class RestToGrpc:
             params=cls.convert_collection_params(model.params),
             hnsw_config=cls.convert_hnsw_config(model.hnsw_config),
             optimizer_config=cls.convert_optimizers_config(model.optimizer_config),
-            wal_config=cls.convert_wal_config(model.wal_config),
+            wal_config=(
+                cls.convert_wal_config(model.wal_config) if model.wal_config is not None else None
+            ),
             quantization_config=(
                 cls.convert_quantization_config(model.quantization_config)
                 if model.quantization_config is not None
