@@ -326,6 +326,13 @@ class QdrantRemote(QdrantBase):
                 stacklevel=2,
             )
 
+    def _connection_repr(self) -> str:
+        # Only show the host and port, never URL credentials or the path.
+        return f"host={parse_url(self.rest_uri).netloc!r} prefer_grpc={self._prefer_grpc}"
+
+    def __repr__(self) -> str:
+        return f"<{type(self).__name__} scheme={self._scheme} {self._connection_repr()}>"
+
     @property
     def closed(self) -> bool:
         return self._closed

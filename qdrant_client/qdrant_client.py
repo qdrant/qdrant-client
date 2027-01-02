@@ -175,6 +175,13 @@ class QdrantClient(QdrantFastembedMixin):
         # Otherwise, they might be passed to QdrantRemote as httpx kwargs.
         # Httpx has specific set of params, which it accepts and will raise an error if it receives any other params.
 
+    def __repr__(self) -> str:
+        if isinstance(self._client, QdrantLocal):
+            return f"<{type(self).__name__} mode=local location={self._client.location!r}>"
+        if isinstance(self._client, QdrantRemote):
+            return f"<{type(self).__name__} mode=remote {self._client._connection_repr()}>"
+        return super().__repr__()
+
     def __del__(self) -> None:
         self.close()
 
