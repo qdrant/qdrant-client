@@ -91,8 +91,16 @@ class QdrantLocal(QdrantBase):
         self.collections: dict[str, LocalCollection] = {}
         self.aliases: dict[str, str] = {}
         self._flock_file: TextIOWrapper | None = None
-        self._load()
         self._closed: bool = False
+        if self.persistent:
+            # before anything in the folder is read or created: another client may be using it
+            self._lock_storage()
+        try:
+            self._load()
+        except BaseException:
+            # whoever keeps the exception also keeps this client, and the folder would stay locked
+            self._release_storage()
+            raise
 
     @property
     def closed(self) -> bool:
@@ -100,6 +108,9 @@ class QdrantLocal(QdrantBase):
 
     def close(self, **kwargs: Any) -> None:
         self._closed = True
+        self._release_storage()
+
+    def _release_storage(self) -> None:
         for collection in self.collections.values():
             if collection is not None:
                 collection.close()
@@ -108,7 +119,7 @@ class QdrantLocal(QdrantBase):
                     message=f"Collection appears to be None before closing. The existing collections are: "
                     f"{list(self.collections.keys())}",
                     category=UserWarning,
-                    stacklevel=4,
+                    stacklevel=5,
                 )
 
         try:
@@ -129,9 +140,7 @@ class QdrantLocal(QdrantBase):
             return
         meta_path = os.path.join(self.location, META_INFO_FILENAME)
         if not os.path.exists(meta_path):
-            os.makedirs(self.location, exist_ok=True)
-            with open(meta_path, "w") as f:
-                f.write(json.dumps({"collections": {}, "aliases": {}}))
+            self._save()
         else:
             with open(meta_path, "r") as f:
                 meta = json.load(f)
@@ -167,6 +176,7 @@ class QdrantLocal(QdrantBase):
                         for field_name, params in indexes.items()
                     }
 
+    def _lock_storage(self) -> None:
         lock_file_path = os.path.join(self.location, ".lock")
         if not os.path.exists(lock_file_path):
             os.makedirs(self.location, exist_ok=True)
