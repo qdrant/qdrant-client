@@ -2907,7 +2907,9 @@ class LocalCollection:
         # `_validate_point` already made a JSON copy of the payload
         self.payload.append(point.payload if point.payload is not None else {})
         assert len(self.payload) == len(self.ids_inv), "Payload and ids_inv must be the same size"
-        self.deleted = np.append(self.deleted, 0)
+        # Append booleans to keep the deletion masks boolean. With integer masks,
+        # inverting a missing vector's flag gives ~1 == -2, which is still truthy.
+        self.deleted = np.append(self.deleted, False)
 
         if isinstance(point.vector, list):
             vectors = {DEFAULT_VECTOR_NAME: point.vector}
@@ -2925,15 +2927,12 @@ class LocalCollection:
                 # Add fake vector and mark as removed
                 fake_vector = np.ones(named_vectors.shape[1])
                 named_vectors[idx] = fake_vector
-                self.deleted_per_vector[vector_name] = np.append(
-                    self.deleted_per_vector[vector_name], 1
-                )
             else:
                 named_vectors[idx] = self._to_stored_vector(vector, vector_name)
-                self.deleted_per_vector[vector_name] = np.append(
-                    self.deleted_per_vector[vector_name], 0
-                )
 
+            self.deleted_per_vector[vector_name] = np.append(
+                self.deleted_per_vector[vector_name], vector is None
+            )
             self.vectors[vector_name] = named_vectors
 
         # sparse vectors
@@ -2948,17 +2947,14 @@ class LocalCollection:
                 # Add fake vector and mark as removed
                 fake_vector = empty_sparse_vector()
                 named_vectors[idx] = fake_vector
-                self.deleted_per_vector[vector_name] = np.append(
-                    self.deleted_per_vector[vector_name], 1
-                )
             else:
                 stored_vector = copy_sparse_vector(vector)
                 named_vectors[idx] = stored_vector
                 self._update_idf_append(stored_vector, vector_name)
-                self.deleted_per_vector[vector_name] = np.append(
-                    self.deleted_per_vector[vector_name], 0
-                )
 
+            self.deleted_per_vector[vector_name] = np.append(
+                self.deleted_per_vector[vector_name], vector is None
+            )
             self.sparse_vectors[vector_name] = named_vectors
 
         # multi vectors
@@ -2976,15 +2972,12 @@ class LocalCollection:
                 named_vectors[idx] = np.ones(
                     (1, self.get_vector_params(vector_name).size), dtype=np.float32
                 )
-                self.deleted_per_vector[vector_name] = np.append(
-                    self.deleted_per_vector[vector_name], 1
-                )
             else:
                 named_vectors[idx] = self._to_stored_vector(vector, vector_name)
-                self.deleted_per_vector[vector_name] = np.append(
-                    self.deleted_per_vector[vector_name], 0
-                )
 
+            self.deleted_per_vector[vector_name] = np.append(
+                self.deleted_per_vector[vector_name], vector is None
+            )
             self.multivectors[vector_name] = named_vectors
 
     def _validate_point(self, point: models.PointStruct) -> models.PointStruct:
