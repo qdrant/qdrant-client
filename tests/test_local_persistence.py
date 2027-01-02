@@ -345,6 +345,24 @@ def test_alias_persistence():
         client.close()
 
 
+def test_failed_create_is_not_persisted_by_later_save(tmp_path):
+    with closing(QdrantClient(path=str(tmp_path))) as client:
+        client.create_collection("existing", vectors_config={})
+        # Block the catalog write without disturbing the committed metadata.
+        blocker = tmp_path / "meta.json.tmp"
+        blocker.mkdir()
+        with pytest.raises(OSError):
+            client.create_collection("pending", vectors_config={})
+        blocker.rmdir()
+
+        assert not client.collection_exists("pending")
+        client.create_collection("other", vectors_config={})
+
+    with closing(QdrantClient(path=str(tmp_path))) as client:
+        assert {c.name for c in client.get_collections().collections} == {"existing", "other"}
+        assert client.create_collection("pending", vectors_config={})
+
+
 def test_failed_alias_save_keeps_aliases():
     """A batch whose save fails must not change the aliases in memory either."""
     with tempfile.TemporaryDirectory() as tmpdir:

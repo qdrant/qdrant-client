@@ -1076,7 +1076,13 @@ class QdrantLocal(QdrantBase):
         )
         self.collections[collection_name] = collection
 
-        self._save()
+        try:
+            self._save()
+        except Exception:
+            # A later save must not commit a collection whose creation failed.
+            del self.collections[collection_name]
+            collection.close()
+            raise
         return True
 
     def recreate_collection(
