@@ -12,17 +12,10 @@ For fixes:
 ---
 
 * [ ] Create python virtual environment and install dependencies
-  * Install pyenv https://github.com/pyenv/pyenv#automatic-installer
-  * Install system pyenv dependencies https://github.com/pyenv/pyenv/wiki#suggested-build-environment
-  * `pyenv install 3.11.4` - install python 3.11.4
-  * `pyenv local 3.11.4` - set python version
-  * `pip install grpcio==1.59.3` - install grpcio
-  * `pip install grpcio-tools==1.59.3` - install grpcio-tools
-  * `pip install virtualenv` - install venv manager
-  * `virtualenv venv` - create virtual env
-  * `source venv/bin/activate` - enter venv
-  * `pip install poetry` - install package manager
-  * `poetry install` - install all dependencies
+  * Install uv https://docs.astral.sh/uv/getting-started/installation/
+  * `uv sync --python 3.11.4` - install python 3.11.4 (required by the code generation scripts), create `.venv` and install all dependencies
+  * `source .venv/bin/activate` - enter venv
+* [ ] After changing dependencies or the version in `pyproject.toml`, run `uv lock` and commit `uv.lock`
 * [ ] Generate REST code: `bash -x tools/generate_rest_client.sh` - will automatically fetch openapi from `qdrant:dev`.
 * [ ] Generate gRPC code: `bash -x tools/generate_grpc_client.sh` - will automatically fetch proto from `qdrant:dev`.
 * [ ] Populate inspection cache: `bash -x tools/populate_inspection_cache.sh`

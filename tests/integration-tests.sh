@@ -70,7 +70,7 @@ fi
 
 echo "Running inference tests without fastembed"
 
-pip3 uninstall fastembed -y
+uv pip uninstall fastembed
 
 pytest -x tests/test_fastembed.py
 pytest -x tests/embed_tests/test_local_inference.py
