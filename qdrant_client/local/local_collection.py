@@ -1745,11 +1745,23 @@ class LocalCollection:
             for example in examples:
                 if isinstance(example, get_args(types.PointId)):
                     vec: Any = collection._vector_by_point_id(vector_name, example)
-                    acc.append(vec)
                     if collection == self:
                         mentioned_ids.append(example)
                 else:
-                    acc.append(example)
+                    vec = example
+
+                # Examples are grouped by the lookup vector's kind below, so a sparse
+                # example for a dense/multivector field (or the other way around) would
+                # otherwise crash while building the query vector. The server rejects
+                # the mismatch, like `_validate_vector_kind` does on the write path.
+                if isinstance(vec, SparseVector) != (
+                    search_in_vector_name in self.sparse_vectors
+                ):
+                    raise ValueError(
+                        "Wrong input: Conversion between sparse and regular vectors failed "
+                        f"for vector '{search_in_vector_name}'"
+                    )
+                acc.append(vec)
 
         collection = lookup_from_collection if lookup_from_collection is not None else self
         search_in_vector_name = using if using is not None else DEFAULT_VECTOR_NAME
