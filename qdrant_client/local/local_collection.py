@@ -1,5 +1,7 @@
 import json
 import math
+import os
+import threading
 import uuid
 from collections import OrderedDict, defaultdict
 from typing import (
@@ -101,6 +103,7 @@ from qdrant_client.local.sparse import (
     sort_sparse_vector,
     validate_sparse_vector,
 )
+from qdrant_client.local.sparse_cache import SparsePostingCache
 from qdrant_client.local.sparse_distances import (
     SparseContextPair,
     SparseContextQuery,
@@ -287,6 +290,27 @@ class LocalCollection:
         self.persistent = location is not None
         self.storage = None
         self.config = config
+        raw_cache_budget = os.environ.get("QDRANT_LOCAL_SPARSE_CACHE_BYTES", "")
+        try:
+            requested_cache_budget = int(raw_cache_budget, 10)
+            self._sparse_cache_budget = (
+                min(requested_cache_budget, 256 * 1024 * 1024)
+                if requested_cache_budget > 0
+                and raw_cache_budget.strip() == str(requested_cache_budget)
+                else 0
+            )
+        except ValueError:
+            self._sparse_cache_budget = 0
+        self._sparse_posting_caches: dict[str, SparsePostingCache] = {}
+        self._sparse_cache_dirty: dict[str, set[int]] = {}
+        self._sparse_cache_generation: dict[str, int] = defaultdict(int)
+        self._sparse_cache_unbuildable: dict[str, tuple[int, int, int]] = {}
+        self._sparse_cache_bytes = 0
+        self._sparse_cache_owner_thread = threading.get_ident()
+        self._sparse_cache_disabled = self._sparse_cache_budget == 0
+        # This lock protects only the optional sparse posting cache. LocalCollection
+        # itself is not generally thread-safe.
+        self._sparse_cache_lock = threading.RLock()
         if location is not None:
             self.storage = CollectionPersistence(location, force_disable_check_same_thread)
         try:
@@ -294,6 +318,117 @@ class LocalCollection:
         except Exception:
             self.close()
             raise
+
+    def _disable_sparse_posting_caches(self) -> None:
+        with self._sparse_cache_lock:
+            self._sparse_posting_caches.clear()
+            self._sparse_cache_dirty.clear()
+            self._sparse_cache_unbuildable.clear()
+            self._sparse_cache_generation.clear()
+            self._sparse_cache_bytes = 0
+            self._sparse_cache_disabled = True
+
+    def _check_sparse_cache_thread(self) -> bool:
+        with self._sparse_cache_lock:
+            if self._sparse_cache_disabled:
+                return False
+            if threading.get_ident() != self._sparse_cache_owner_thread:
+                # LocalCollection mutation and query state are not generally synchronized.
+                # Do not let a snapshot race another thread's writes.
+                self._disable_sparse_posting_caches()
+                return False
+            return True
+
+    def _discard_sparse_posting_cache(self, vector_name: str) -> None:
+        with self._sparse_cache_lock:
+            if not self._check_sparse_cache_thread():
+                return
+            cache = self._sparse_posting_caches.pop(vector_name, None)
+            if cache is not None:
+                self._sparse_cache_bytes -= cache.nbytes
+            self._sparse_cache_dirty.pop(vector_name, None)
+            self._sparse_cache_unbuildable.pop(vector_name, None)
+            self._sparse_cache_generation[vector_name] += 1
+
+    def _mark_sparse_posting_dirty(self, vector_name: str, idx: int) -> None:
+        with self._sparse_cache_lock:
+            if not self._check_sparse_cache_thread():
+                return
+            self._sparse_cache_generation[vector_name] += 1
+            cache = self._sparse_posting_caches.get(vector_name)
+            if cache is not None:
+                dirty = self._sparse_cache_dirty.setdefault(vector_name, set())
+                dirty.add(idx)
+                dirty_limit = min(4096, max(128, cache.row_count // 3))
+                if len(dirty) > dirty_limit:
+                    self._discard_sparse_posting_cache(vector_name)
+
+    def _invalidate_sparse_posting_caches(self) -> None:
+        with self._sparse_cache_lock:
+            if not self._check_sparse_cache_thread():
+                return
+            for vector_name in tuple(self.sparse_vectors):
+                self._discard_sparse_posting_cache(vector_name)
+
+    def _score_sparse_with_postings(
+        self, vector_name: str, query: SparseVector, vectors: list[SparseVector]
+    ) -> types.NumpyArray | None:
+        with self._sparse_cache_lock:
+            if not self._check_sparse_cache_thread():
+                return None
+            generation = self._sparse_cache_generation[vector_name]
+            available_bytes = self._sparse_cache_budget - self._sparse_cache_bytes
+            if self._sparse_cache_unbuildable.get(vector_name) == (
+                generation,
+                len(vectors),
+                available_bytes,
+            ):
+                return None
+            if not np.isfinite(query.values).all():
+                return None
+            cache = self._sparse_posting_caches.get(vector_name)
+            if cache is None:
+                try:
+                    cache = SparsePostingCache.build(vectors, available_bytes)
+                except MemoryError:
+                    cache = None
+                if cache is None:
+                    self._sparse_cache_unbuildable[vector_name] = (
+                        generation,
+                        len(vectors),
+                        available_bytes,
+                    )
+                    return None
+                self._sparse_posting_caches[vector_name] = cache
+                self._sparse_cache_bytes += cache.nbytes
+                self._sparse_cache_dirty[vector_name] = set()
+                self._sparse_cache_unbuildable.pop(vector_name, None)
+            elif cache.row_count != len(vectors):
+                self._discard_sparse_posting_cache(vector_name)
+                return None
+
+            dirty = self._sparse_cache_dirty.get(vector_name, set())
+            generation = self._sparse_cache_generation[vector_name]
+            slots = sorted(idx for idx in dirty if 0 <= idx < len(vectors))
+            scores, _hits = cache.score(query, slots)
+            if (
+                self._sparse_cache_disabled
+                or generation != self._sparse_cache_generation[vector_name]
+                or self._sparse_posting_caches.get(vector_name) is not cache
+            ):
+                return None
+            if dirty:
+                if slots:
+                    rescored = calculate_distance_sparse(query, [vectors[idx] for idx in slots])
+                    scores[slots] = rescored
+                # A failed rescore leaves the set intact for the next attempt.
+                if (
+                    self._sparse_cache_disabled
+                    or generation != self._sparse_cache_generation[vector_name]
+                    or self._sparse_posting_caches.get(vector_name) is not cache
+                ):
+                    return None
+            return scores
 
     @staticmethod
     def _resolve_vectors_config(
@@ -317,6 +452,7 @@ class LocalCollection:
         return vectors_config, multivectors_config
 
     def close(self) -> None:
+        self._disable_sparse_posting_caches()
         if self.storage is not None:
             self.storage.close()
 
@@ -880,7 +1016,9 @@ class LocalCollection:
                 query_vector = self._rescore_idf(query_vector, name, idf_corpus)
             # sparse vector query must be sorted by indices for dot product to work with persisted vectors
             query_vector = sort_sparse_vector(query_vector)
-            scores = calculate_distance_sparse(query_vector, vectors)
+            scores = self._score_sparse_with_postings(name, query_vector, vectors)
+            if scores is None:
+                scores = calculate_distance_sparse(query_vector, vectors)
         elif isinstance(query_vector, NaiveFeedbackQuery):
             scores = calculate_naive_feedback_query(query_vector, vectors, distance)
         elif isinstance(query_vector, SparseNaiveFeedbackQuery):
@@ -2851,6 +2989,8 @@ class LocalCollection:
         if isinstance(point.id, uuid.UUID):
             point.id = str(point.id)
         idx = self.ids[point.id]
+        for vector_name in self.sparse_vectors:
+            self._mark_sparse_posting_dirty(vector_name, idx)
         # `_validate_point` already made a JSON copy of the payload
         self.payload[idx] = point.payload if point.payload is not None else {}
 
@@ -2897,6 +3037,9 @@ class LocalCollection:
         self.deleted[idx] = 0
 
     def _add_point(self, point: models.PointStruct) -> None:
+        # Postings are row-slot based. An append changes the snapshot shape and
+        # cannot be represented by the changed-row path.
+        self._invalidate_sparse_posting_caches()
         idx = len(self.ids)
         if isinstance(point.id, uuid.UUID):
             point.id = str(point.id)
@@ -3181,6 +3324,7 @@ class LocalCollection:
         """Apply already validated named vectors. Call `_validate_named_vectors` first."""
         for vector_name, vector_np in validated:
             if isinstance(vector_np, SparseVector):
+                self._mark_sparse_posting_dirty(vector_name, idx)
                 # this has to come first: the deletion flag is what tells
                 # `_drop_idf_contribution` whether this point counts at all, and the stored
                 # vector is the one it takes back out of the counters
@@ -3268,6 +3412,7 @@ class LocalCollection:
                 continue
             self._persist_by_id(point_id, vectors=dict.fromkeys(vectors))
             for vector_name in vectors:
+                self._mark_sparse_posting_dirty(vector_name, idx)
                 if vector_name in self.sparse_vectors:
                     self._drop_idf_contribution(idx, vector_name)
                 self.deleted_per_vector[vector_name][idx] = 1
@@ -3284,6 +3429,7 @@ class LocalCollection:
                     self.storage.delete(point_id)
                 idx = self.ids[point_id]
                 for vector_name in self.sparse_vectors:
+                    self._mark_sparse_posting_dirty(vector_name, idx)
                     self._drop_idf_contribution(idx, vector_name)
                 self.deleted[idx] = 1
 
@@ -3619,6 +3765,8 @@ class LocalCollection:
         if vector_name not in self.sparse_vectors:
             raise ValueError(f"Vector {vector_name} does not exist in the collection")
 
+        self._discard_sparse_posting_cache(vector_name)
+
         # like the server, unset fields keep their values, `index` is merged field by field
         config = to_dict(self.config.sparse_vectors[vector_name], exclude_none=True)
         update = to_dict(new_config, exclude_none=True)
@@ -3694,6 +3842,7 @@ class LocalCollection:
         num_points = len(self.ids_inv)
 
         self.sparse_vectors[vector_name] = [empty_sparse_vector() for _ in range(num_points)]
+        self._discard_sparse_posting_cache(vector_name)
         self.deleted_per_vector[vector_name] = np.ones(num_points, dtype=bool)
         self._all_vectors_keys.append(vector_name)
 
@@ -3705,6 +3854,8 @@ class LocalCollection:
         # like the server, deleting a vector that does not exist is a no-op
         if vector_name not in self._all_vectors_keys:
             return
+
+        self._discard_sparse_posting_cache(vector_name)
 
         if vector_name == DEFAULT_VECTOR_NAME and isinstance(
             self.config.vectors, models.VectorParams
@@ -3723,6 +3874,10 @@ class LocalCollection:
 
         self._all_vectors_keys.remove(vector_name)
         self.deleted_per_vector.pop(vector_name, None)
+        with self._sparse_cache_lock:
+            self._sparse_cache_generation.pop(vector_name, None)
+            self._sparse_cache_dirty.pop(vector_name, None)
+            self._sparse_cache_unbuildable.pop(vector_name, None)
 
         if vector_name in self.vectors:
             del self.vectors[vector_name]
