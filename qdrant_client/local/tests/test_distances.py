@@ -50,7 +50,9 @@ def test_discovery_ranks(empty: bool) -> None:
         [sparse(point) for point in points],
     )
     for ranks in (dense_ranks, multi_ranks, sparse_ranks):
-        np.testing.assert_array_equal(ranks, expected, strict=True)
+        assert ranks.dtype == expected.dtype
+        assert ranks.shape == expected.shape
+        np.testing.assert_array_equal(ranks, expected)
 
 
 def test_distances() -> None:
