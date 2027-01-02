@@ -298,6 +298,15 @@ def calculate_recommend_sum_scores(
     return pos - neg
 
 
+def accumulate_discovery_ranks(
+    ranks: types.NumpyArray, pos: types.NumpyArray, neg: types.NumpyArray
+) -> None:
+    """Add one context pair's votes to the candidate ranks in place."""
+    np.add(ranks, pos > neg, out=ranks)
+    # Ties contribute zero. Keep the -1 fallback for unordered scores (NaN).
+    np.subtract(ranks, ~(pos >= neg), out=ranks)
+
+
 def calculate_discovery_ranks(
     context: list[ContextPair],
     vectors: types.NumpyArray,
@@ -309,15 +318,7 @@ def calculate_discovery_ranks(
         pos = calculate_distance_core(pair.positive, vectors, distance_type)
         neg = calculate_distance_core(pair.negative, vectors, distance_type)
 
-        pair_ranks = np.array(
-            [
-                1 if is_bigger else 0 if is_equal else -1
-                for is_bigger, is_equal in zip(pos > neg, pos == neg)
-            ],
-            dtype=np.int32,
-        )
-
-        overall_ranks += pair_ranks
+        accumulate_discovery_ranks(overall_ranks, pos, neg)
 
     return overall_ranks
 

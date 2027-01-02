@@ -10,6 +10,7 @@ from qdrant_client.local.distances import (
     EPSILON,
     NAIVE_FEEDBACK_CONFIDENCE_MARGIN,
     NaiveFeedbackCoefficients,
+    accumulate_discovery_ranks,
     fast_sigmoid,
     scaled_fast_sigmoid,
 )
@@ -203,15 +204,7 @@ def calculate_sparse_discovery_ranks(
         pos = calculate_distance_sparse(pair.positive, vectors, empty_is_zero=True)
         neg = calculate_distance_sparse(pair.negative, vectors, empty_is_zero=True)
 
-        pair_ranks = np.array(
-            [
-                1 if is_bigger else 0 if is_equal else -1
-                for is_bigger, is_equal in zip(pos > neg, pos == neg)
-            ],
-            dtype=np.int32,
-        )
-
-        overall_ranks += pair_ranks
+        accumulate_discovery_ranks(overall_ranks, pos, neg)
 
     return overall_ranks
 
