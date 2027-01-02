@@ -115,3 +115,35 @@ def test_distribution_based_score_fusion_zero_variance() -> None:
     fused = distribution_based_score_fusion(responses, limit=3)
     assert len(fused) == 3
     assert all([p.score == 0.5 for p in fused])
+
+
+def test_distribution_based_score_fusion_identical_float_scores() -> None:
+    # The mean of identical floats is not always exact (three 0.7 scores
+    # average to 0.6999999999999998), so tied scores must still normalize
+    # to 0.5 instead of being magnified by the tiny computed variance.
+    for tied_score in (0.1, 0.5, 0.7):
+        responses = [
+            [models.ScoredPoint(id=i, version=0, score=tied_score) for i in (1, 2, 3)],
+            [
+                models.ScoredPoint(id=4, version=0, score=0.9),
+                models.ScoredPoint(id=5, version=0, score=0.9),
+                models.ScoredPoint(id=6, version=0, score=0.9),
+                models.ScoredPoint(id=7, version=0, score=0.3),
+            ],
+        ]
+        fused = distribution_based_score_fusion(responses, limit=7)
+        assert [p.id for p in fused[:3]] == [4, 5, 6]
+        assert all(p.score == 0.5 for p in fused if p.id in (1, 2, 3))
+
+    # Genuinely distinct scores are not flattened to 0.5.
+    responses = [
+        [
+            models.ScoredPoint(id=1, version=0, score=0.7),
+            models.ScoredPoint(id=2, version=0, score=0.7),
+            models.ScoredPoint(id=3, version=0, score=0.71),
+        ]
+    ]
+    fused = distribution_based_score_fusion(responses, limit=3)
+    assert fused[0].id == 3
+    assert fused[0].score > 0.5
+    assert all(p.score < 0.5 for p in fused[1:])
