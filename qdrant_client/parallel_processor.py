@@ -70,7 +70,13 @@ def _worker(
                 output_queue.put(processed_item)
     except Exception as e:  # pylint: disable=broad-except
         logging.exception(e)
-        output_queue.put(QueueSignals.error)
+        # Send the error as text: strings always pickle, arbitrary exceptions may not.
+        # Without it the main process can only report a generic termination, hiding
+        # e.g. the server's response behind a parallel upload failure.
+        error_message = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+        # Keep it short: a message larger than the pipe buffer would block this worker
+        # on exit while the parent is still waiting to send stop signals.
+        output_queue.put((QueueSignals.error, error_message[:2000]))
     finally:
         # It's important that we close and join the queue here before
         # decrementing num_active_workers. Otherwise our parent may join us
@@ -104,8 +110,9 @@ class ParallelWorkerPool:
     - `semi_ordered_map` — same, but each result carries its source index.
     - `ordered_map` — yields in input order (buffers out-of-order results).
 
-    Worker failures surface as `QueueSignals.error`, causing the active map call
-    to raise `RuntimeError` after terminating remaining workers. Drain the map
+    Worker failures surface as `QueueSignals.error` carrying the worker exception
+    as text, causing the active map call to raise `RuntimeError` with that text
+    after terminating remaining workers. Drain the map
     generator, or close it (an early close terminates the workers), so cleanup
     runs in the `finally` block; relying on `__del__` for cleanup is a fallback only.
     """
@@ -131,8 +138,14 @@ class ParallelWorkerPool:
         self.queue_size = self.num_workers * max_internal_batch_size
         self.emergency_shutdown = False
         self.num_active_workers: BaseValue | None = None
+        # Output drained while sending stop signals (see _put_stop_signal):
+        # results still to yield, and a worker error to raise after them.
+        self._pending_results: list[Any] = []
+        self._pending_error: Any = None
 
     def start(self, **kwargs: Any) -> None:
+        self._pending_results = []
+        self._pending_error = None
         self.input_queue = self.ctx.Queue(self.queue_size)
         # An emergency shutdown unblocks the feeder thread with EPIPE (see unordered_map), let it
         # exit quietly instead of printing a traceback. ProcessPoolExecutor does the same.
@@ -187,22 +200,52 @@ class ParallelWorkerPool:
                         raise e
 
                 if out_item is not None:
-                    if out_item == QueueSignals.error:
-                        self.join_or_terminate()
-                        raise RuntimeError("Thread unexpectedly terminated")
+                    self._raise_if_worker_error(out_item)
                     yield out_item
                     read += 1
                 self.input_queue.put(item)
                 pushed += 1
 
             for _ in range(self.num_workers):
-                self._put_stop_signal()
+                if not self._put_stop_signal():
+                    break
 
-            while read < pushed:
-                out_item = self._get_output()
-                if out_item == QueueSignals.error:
-                    self.join_or_terminate()
-                    raise RuntimeError("Thread unexpectedly terminated")
+            while read < pushed or self._pending_results or self._pending_error is not None:
+                if self._pending_results:
+                    # Drained while sending stop signals; yield in queue order,
+                    # ahead of any error drained after them.
+                    out_item = self._pending_results.pop(0)
+                elif self._pending_error is not None:
+                    self._raise_if_worker_error(self._pending_error)
+                else:
+                    out_item = self._get_output()
+                self._raise_if_worker_error(out_item)
+                yield out_item
+                read += 1
+
+            # Workers can still be flushing output after every expected result
+            # was read: on an empty stream, for example, workers that failed in
+            # start() have error envelopes queued while read == pushed == 0.
+            # Joining without reading would hang once that output fills the
+            # pipe and blocks them in join_thread(), so keep draining until
+            # they finish. The short timeout keeps a worker exit that produces
+            # no output from delaying the caller.
+            while any(process.is_alive() for process in self.processes):
+                try:
+                    out_item = self.output_queue.get(timeout=0.05)
+                except Empty:
+                    self.check_worker_health()
+                    continue
+                self._raise_if_worker_error(out_item)
+                yield out_item
+                read += 1
+            # Anything flushed just before a worker exited may still be queued.
+            while True:
+                try:
+                    out_item = self.output_queue.get_nowait()
+                except Empty:
+                    break
+                self._raise_if_worker_error(out_item)
                 yield out_item
                 read += 1
             completed = True
@@ -249,6 +292,50 @@ class ParallelWorkerPool:
                 yield buffer.pop(next_expected)
                 next_expected += 1
 
+    @staticmethod
+    def _is_worker_error(out_item: Any) -> bool:
+        # Identity, not equality: QueueSignals is a str enum, so a successful
+        # ("error", value) result would match the envelope by equality.
+        return out_item is QueueSignals.error or (
+            isinstance(out_item, tuple)
+            and len(out_item) == 2
+            and out_item[0] is QueueSignals.error
+        )
+
+    def _raise_if_worker_error(self, out_item: Any) -> None:
+        """Raise `RuntimeError` carrying the worker's error text, if `out_item` is one."""
+        if (
+            isinstance(out_item, tuple)
+            and len(out_item) == 2
+            and out_item[0] is QueueSignals.error
+        ):
+            self.join_or_terminate()
+            # Keep the historical prefix so existing `except` blocks and message
+            # matching keep working; append what actually failed in the worker.
+            raise RuntimeError(f"Thread unexpectedly terminated: {out_item[1]}")
+        if out_item is QueueSignals.error:
+            self.join_or_terminate()
+            raise RuntimeError("Thread unexpectedly terminated")
+
+    def _drain_output(self) -> bool:
+        """
+        Move available output into `_pending_results`, stopping at a worker error.
+
+        Returns True if an error is pending in `_pending_error`, to be raised
+        once the results drained ahead of it have been yielded.
+        """
+        if self.output_queue is None:
+            return self._pending_error is not None
+        while True:
+            try:
+                out_item = self.output_queue.get_nowait()
+            except Empty:
+                return self._pending_error is not None
+            if self._is_worker_error(out_item):
+                self._pending_error = out_item
+                return True
+            self._pending_results.append(out_item)
+
     def _get_output(self) -> Any:
         """
         Wait for output, checking worker health after each one-second queue timeout.
@@ -269,21 +356,37 @@ class ParallelWorkerPool:
             if remaining <= 1.0:
                 raise Empty
 
-    def _put_stop_signal(self) -> None:
-        """Send a stop signal, failing instead of blocking forever if no worker is left to make room."""
+    def _put_stop_signal(self) -> bool:
+        """
+        Send a stop signal, failing instead of blocking forever if no worker is left to make room.
+
+        Returns False if a worker error is pending instead; the caller yields
+        any drained results and then raises it.
+        """
         assert self.input_queue is not None, "Input queue was not initialized"
         while True:
             try:
                 self.input_queue.put(QueueSignals.stop, timeout=1.0)
-                return
+                return True
             except Full:
                 pass
+            # Workers that failed (e.g. in start(), consuming no input) block in
+            # join_thread() until their error text is read: the per-worker cap
+            # bounds each message, not the total across workers, so together
+            # they can fill the output pipe. Nobody then consumes input, the
+            # queue stays full, and waiting here without reading output hangs.
+            # Drain it: results are retained for the caller to yield, and an
+            # error ends stop signalling.
+            if self._drain_output():
+                return False
             self.check_worker_health()
             # A worker that fails to start reports an error and exits with code 0, which the health
             # check accepts. While the queue is full no worker can have taken a stop signal yet, so
             # if none is alive, nothing will ever make room.
             if not any(process.is_alive() for process in self.processes):
-                raise RuntimeError("Thread unexpectedly terminated")
+                if not self._drain_output():
+                    self._pending_error = QueueSignals.error
+                return False
 
     def check_worker_health(self) -> None:
         """
