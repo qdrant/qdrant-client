@@ -94,6 +94,9 @@ def _selector_tree(keys: tuple[str, ...]) -> dict:
     return tree
 
 
+_MISSING = object()
+
+
 def _include(value: Any, tree: dict) -> Any:
     if isinstance(value, dict):
         result = {}
@@ -101,17 +104,24 @@ def _include(value: Any, tree: dict) -> Any:
             if key not in tree:
                 continue
             subtree = tree[key]
-            result[key] = item if subtree is True else _include(item, subtree)
+            if subtree is True:
+                result[key] = item
+            else:
+                included = _include(item, subtree)
+                if included is not _MISSING:
+                    result[key] = included
         return result
     if isinstance(value, list):
         # only `[]` applies to list items, `a[0]` matches nothing, same as in core
         if None not in tree:
-            return []
+            return _MISSING
         subtree = tree[None]
         if subtree is True:
             return value
-        return [_include(item, subtree) for item in value]
-    return value
+        return [
+            included for item in value if (included := _include(item, subtree)) is not _MISSING
+        ]
+    return _MISSING
 
 
 def _exclude(value: Any, tree: dict) -> Any:
