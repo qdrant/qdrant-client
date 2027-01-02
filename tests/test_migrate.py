@@ -353,6 +353,29 @@ def test_action_on_collision(source_client, dest_client, request) -> None:
     )
 
 
+@pytest.mark.parametrize("recreate", [False, True])
+def test_migrate_rejects_destination_alias_before_writes(
+    local_client: QdrantClient, second_local_client: QdrantClient, recreate: bool
+) -> None:
+    src, dst = local_client, second_local_client
+    src.create_collection("docs", vectors_config={})
+    src.create_collection("notes", vectors_config={})
+    dst.create_collection("docs_v1", vectors_config={})
+    alias = models.CreateAlias(collection_name="docs_v1", alias_name="docs")
+    dst.update_collection_aliases([models.CreateAliasOperation(create_alias=alias)])
+
+    with pytest.raises(ValueError, match="destination aliases.*docs"):
+        src.migrate(dst, recreate_on_collision=recreate)
+
+    assert not dst.collection_exists("notes")
+    assert dst.get_aliases().aliases == [
+        models.AliasDescription(collection_name="docs_v1", alias_name="docs")
+    ]
+
+    src.migrate(dst, collection_names=["notes"])
+    assert dst.collection_exists("notes")
+
+
 def test_vector_params(
     local_client: QdrantClient,
     second_local_client: QdrantClient,
