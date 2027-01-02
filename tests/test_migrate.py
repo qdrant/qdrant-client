@@ -40,6 +40,28 @@ def remote_client() -> QdrantClient:
     client.close()
 
 
+@pytest.mark.parametrize(
+    "batch_size,expected_limits",
+    [(1, [1, 1, 1]), (4, [2, 4])],
+)
+def test_migration_scroll_limits(
+    local_client: QdrantClient,
+    second_local_client: QdrantClient,
+    mocker,
+    batch_size: int,
+    expected_limits: list[int],
+) -> None:
+    collection = "migration_limits"
+    local_client.create_collection(collection, vectors_config={})
+    local_client.upsert(collection, [models.PointStruct(id=i, vector={}) for i in (1, 2, 3)])
+    scroll = mocker.spy(local_client, "scroll")
+
+    local_client.migrate(second_local_client, batch_size=batch_size)
+
+    assert [call.kwargs["limit"] for call in scroll.call_args_list] == expected_limits
+    assert second_local_client.count(collection).count == 3
+
+
 def delete_collections(client: QdrantClient) -> None:
     collection_names = [collection.name for collection in client.get_collections().collections]
     for collection_name in collection_names:
