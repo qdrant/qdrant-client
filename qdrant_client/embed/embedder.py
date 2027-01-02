@@ -1,4 +1,5 @@
 from collections import defaultdict
+import threading
 from typing import Sequence, Any, TypeVar, Generic
 
 from pydantic import BaseModel
@@ -45,6 +46,17 @@ class Embedder:
         ] = defaultdict(list)
         self._threads = threads
         self._use_core_bm25 = use_core_bm25
+        self._init_locks_guard = threading.Lock()
+        self._init_locks: dict[tuple[str, str], threading.Lock] = {}
+
+    def _get_init_lock(self, kind: str, model_name: str) -> threading.Lock:
+        key = (kind, model_name)
+        with self._init_locks_guard:
+            lock = self._init_locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._init_locks[key] = lock
+            return lock
 
     def get_or_init_model(
         self,
@@ -69,18 +81,19 @@ class Embedder:
             "device_ids": device_ids,
             **kwargs,
         }
-        for instance in self.embedding_models[model_name]:
-            if (deprecated and instance.deprecated) or (
-                not deprecated and instance.options == options
-            ):
-                return instance.model
+        with self._get_init_lock("dense", model_name):
+            for instance in self.embedding_models[model_name]:
+                if (deprecated and instance.deprecated) or (
+                    not deprecated and instance.options == options
+                ):
+                    return instance.model
 
-        model = TextEmbedding(model_name=model_name, **options)
-        model_instance: ModelInstance[TextEmbedding] = ModelInstance(
-            model=model, options=options, deprecated=deprecated
-        )
-        self.embedding_models[model_name].append(model_instance)
-        return model
+            model = TextEmbedding(model_name=model_name, **options)
+            model_instance: ModelInstance[TextEmbedding] = ModelInstance(
+                model=model, options=options, deprecated=deprecated
+            )
+            self.embedding_models[model_name].append(model_instance)
+            return model
 
     def get_or_init_sparse_model(
         self,
@@ -107,18 +120,19 @@ class Embedder:
             **kwargs,
         }
 
-        for instance in self.sparse_embedding_models[model_name]:
-            if (deprecated and instance.deprecated) or (
-                not deprecated and instance.options == options
-            ):
-                return instance.model
+        with self._get_init_lock("sparse", model_name):
+            for instance in self.sparse_embedding_models[model_name]:
+                if (deprecated and instance.deprecated) or (
+                    not deprecated and instance.options == options
+                ):
+                    return instance.model
 
-        model = SparseTextEmbedding(model_name=model_name, **options)
-        model_instance: ModelInstance[SparseTextEmbedding] = ModelInstance(
-            model=model, options=options, deprecated=deprecated
-        )
-        self.sparse_embedding_models[model_name].append(model_instance)
-        return model
+            model = SparseTextEmbedding(model_name=model_name, **options)
+            model_instance: ModelInstance[SparseTextEmbedding] = ModelInstance(
+                model=model, options=options, deprecated=deprecated
+            )
+            self.sparse_embedding_models[model_name].append(model_instance)
+            return model
 
     def get_or_init_late_interaction_model(
         self,
@@ -144,16 +158,17 @@ class Embedder:
             **kwargs,
         }
 
-        for instance in self.late_interaction_embedding_models[model_name]:
-            if instance.options == options:
-                return instance.model
+        with self._get_init_lock("late_interaction", model_name):
+            for instance in self.late_interaction_embedding_models[model_name]:
+                if instance.options == options:
+                    return instance.model
 
-        model = LateInteractionTextEmbedding(model_name=model_name, **options)
-        model_instance: ModelInstance[LateInteractionTextEmbedding] = ModelInstance(
-            model=model, options=options
-        )
-        self.late_interaction_embedding_models[model_name].append(model_instance)
-        return model
+            model = LateInteractionTextEmbedding(model_name=model_name, **options)
+            model_instance: ModelInstance[LateInteractionTextEmbedding] = ModelInstance(
+                model=model, options=options
+            )
+            self.late_interaction_embedding_models[model_name].append(model_instance)
+            return model
 
     def get_or_init_late_interaction_multimodal_model(
         self,
@@ -179,16 +194,17 @@ class Embedder:
             **kwargs,
         }
 
-        for instance in self.late_interaction_multimodal_embedding_models[model_name]:
-            if instance.options == options:
-                return instance.model
+        with self._get_init_lock("late_interaction_multimodal", model_name):
+            for instance in self.late_interaction_multimodal_embedding_models[model_name]:
+                if instance.options == options:
+                    return instance.model
 
-        model = LateInteractionMultimodalEmbedding(model_name=model_name, **options)
-        model_instance: ModelInstance[LateInteractionMultimodalEmbedding] = ModelInstance(
-            model=model, options=options
-        )
-        self.late_interaction_multimodal_embedding_models[model_name].append(model_instance)
-        return model
+            model = LateInteractionMultimodalEmbedding(model_name=model_name, **options)
+            model_instance: ModelInstance[LateInteractionMultimodalEmbedding] = ModelInstance(
+                model=model, options=options
+            )
+            self.late_interaction_multimodal_embedding_models[model_name].append(model_instance)
+            return model
 
     def get_or_init_image_model(
         self,
@@ -213,14 +229,17 @@ class Embedder:
             **kwargs,
         }
 
-        for instance in self.image_embedding_models[model_name]:
-            if instance.options == options:
-                return instance.model
+        with self._get_init_lock("image", model_name):
+            for instance in self.image_embedding_models[model_name]:
+                if instance.options == options:
+                    return instance.model
 
-        model = ImageEmbedding(model_name=model_name, **options)
-        model_instance: ModelInstance[ImageEmbedding] = ModelInstance(model=model, options=options)
-        self.image_embedding_models[model_name].append(model_instance)
-        return model
+            model = ImageEmbedding(model_name=model_name, **options)
+            model_instance: ModelInstance[ImageEmbedding] = ModelInstance(
+                model=model, options=options
+            )
+            self.image_embedding_models[model_name].append(model_instance)
+            return model
 
     def embed(
         self,
