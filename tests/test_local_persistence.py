@@ -369,6 +369,42 @@ def test_failed_alias_save_keeps_aliases():
         client.close()
 
 
+@pytest.mark.parametrize("kind", ["dense", "sparse", "existing"])
+def test_failed_create_vector_name_does_not_change_schema(tmp_path, kind):
+    name = "" if kind == "existing" else "new"
+    config = (
+        rest.SparseVectorNameConfig(sparse=rest.SparseVectorConfig())
+        if kind == "sparse"
+        else rest.DenseVectorNameConfig(
+            dense=rest.DenseVectorConfig(size=2, distance=rest.Distance.DOT)
+        )
+    )
+    with closing(QdrantClient(path=str(tmp_path))) as client:
+        client.create_collection(
+            "docs", vectors_config=rest.VectorParams(size=2, distance=rest.Distance.DOT)
+        )
+        client.upsert("docs", [rest.PointStruct(id=1, vector=[0.0, 1.0])])
+        before = client.get_collection("docs").config.params
+
+        blocked = tmp_path / "meta.json.tmp"
+        blocked.mkdir()
+        with pytest.raises(OSError):
+            client.create_vector_name("docs", name, config)
+        blocked.rmdir()
+
+        assert client.get_collection("docs").config.params == before
+        if name:
+            with pytest.raises(ValueError, match="Not existing vector name"):
+                client.retrieve("docs", ids=[1], with_vectors=[name])
+
+        # The next successful save writes the schemas of all collections.
+        client.create_collection("unrelated", vectors_config={})
+
+    with closing(QdrantClient(path=str(tmp_path))) as client:
+        assert client.get_collection("docs").config.params == before
+        assert client.retrieve("docs", ids=[1], with_vectors=True)[0].vector == [0.0, 1.0]
+
+
 @pytest.mark.parametrize(
     "commit_before_error", [True, False], ids=["after-commit", "before-commit"]
 )
