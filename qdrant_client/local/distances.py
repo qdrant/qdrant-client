@@ -1,6 +1,7 @@
+from collections.abc import Iterable
 from enum import Enum
-from typing import TypeAlias
 from itertools import permutations
+from typing import TypeAlias
 
 import numpy as np
 
@@ -243,24 +244,24 @@ def scaled_fast_sigmoid(x: np.float32) -> np.float32:
     return 0.5 * (np.add(fast_sigmoid(x), 1.0))
 
 
+def max_recommend_scores(
+    scores: Iterable[types.NumpyArray], vector_count: int
+) -> types.NumpyArray:
+    """Keep one maximum per candidate without stacking the example scores."""
+    best: types.NumpyArray = np.full(vector_count, -np.inf, dtype=np.float32)
+    for row in scores:
+        np.maximum(best, row, out=best, dtype=np.float32)
+    return best
+
+
 def calculate_recommend_best_scores(
     query: RecoQuery, vectors: types.NumpyArray, distance_type: models.Distance
 ) -> types.NumpyArray:
     def get_best_scores(examples: list[types.NumpyArray]) -> types.NumpyArray:
-        vector_count = vectors.shape[0]
-
-        # Get scores to all examples
-        scores: list[types.NumpyArray] = []
-        for example in examples:
-            score = calculate_distance_core(example, vectors, distance_type)
-            scores.append(score)
-
-        # Keep only max for each vector
-        if len(scores) == 0:
-            scores.append(np.full(vector_count, -np.inf))
-        best_scores = np.array(scores, dtype=np.float32).max(axis=0)
-
-        return best_scores
+        return max_recommend_scores(
+            (calculate_distance_core(example, vectors, distance_type) for example in examples),
+            vectors.shape[0],
+        )
 
     pos = get_best_scores(query.positive)
     neg = get_best_scores(query.negative)
@@ -274,23 +275,30 @@ def calculate_recommend_best_scores(
     )
 
 
+def sum_recommend_scores(
+    scores: Iterable[types.NumpyArray], vector_count: int
+) -> types.NumpyArray:
+    """Keep one sum per candidate without stacking the example scores."""
+    # With a single candidate, NumPy can use pairwise summation along the
+    # contiguous example axis. Preserve that reduction order for cancellation.
+    if vector_count == 1:
+        return np.fromiter((row[0] for row in scores), dtype=np.float32).sum(keepdims=True)
+
+    # Round each row to float32 before adding it, as the stacked matrix did.
+    total: types.NumpyArray = np.zeros(vector_count, dtype=np.float32)
+    for row in scores:
+        np.add(total, row, out=total, dtype=np.float32)
+    return total
+
+
 def calculate_recommend_sum_scores(
     query: RecoQuery, vectors: types.NumpyArray, distance_type: models.Distance
 ) -> types.NumpyArray:
     def get_sum_scores(examples: list[types.NumpyArray]) -> types.NumpyArray:
-        vector_count = vectors.shape[0]
-
-        scores: list[types.NumpyArray] = []
-        for example in examples:
-            score = calculate_distance_core(example, vectors, distance_type)
-            scores.append(score)
-
-        if len(scores) == 0:
-            scores.append(np.zeros(vector_count))
-
-        sum_scores = np.array(scores, dtype=np.float32).sum(axis=0)
-
-        return sum_scores
+        return sum_recommend_scores(
+            (calculate_distance_core(example, vectors, distance_type) for example in examples),
+            vectors.shape[0],
+        )
 
     pos = get_sum_scores(query.positive)
     neg = get_sum_scores(query.negative)
